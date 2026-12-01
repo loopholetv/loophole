@@ -54,6 +54,8 @@ import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.ui.common.okPress
+import io.github.loopholetv.ui.theme.OverlayTheme
+import io.github.loopholetv.ui.theme.LocalAppearance
 import io.github.loopholetv.ui.theme.Tokens
 import java.time.Instant
 
@@ -132,45 +134,48 @@ fun PreviewPane(
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
-        val message = notice ?: when (val s = state) {
-            is PlaybackState.Buffering -> "Loading…"
-            is PlaybackState.Error -> s.message
-            is PlaybackState.Idle -> if (previewing == null) "Press OK to preview" else null
-            else -> null
-        }
-        if (message != null) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = Tokens.Muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(8.dp),
-            )
-        }
-        if (previewing != null) {
-            Text(
-                text = channelLabel(previewing),
-                style = MaterialTheme.typography.labelMedium,
-                color = Tokens.OnBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .background(Color.Black.copy(alpha = 0.6f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-            if (focused) {
+        // The video box is dark in every theme, so its labels keep the dark colours.
+        OverlayTheme {
+            val message = notice ?: when (val s = state) {
+                is PlaybackState.Buffering -> "Loading…"
+                is PlaybackState.Error -> s.message
+                is PlaybackState.Idle -> if (previewing == null) "Press OK to preview" else null
+                else -> null
+            }
+            if (message != null) {
                 Text(
-                    text = "OK  Full screen",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Tokens.OnFocus,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .background(Tokens.Accent, RoundedCornerShape(50))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Tokens.Muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(8.dp),
                 )
+            }
+            if (previewing != null) {
+                Text(
+                    text = channelLabel(previewing, LocalAppearance.current.showNumbers),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Tokens.OnBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+                if (focused) {
+                    Text(
+                        text = "OK  Full screen",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Tokens.OnFocus,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .background(Tokens.Accent, RoundedCornerShape(50))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
     }
@@ -230,7 +235,7 @@ fun ProgrammeInfo(
             }
         }
         Text(
-            text = channelLabel(focused.channel),
+            text = channelLabel(focused.channel, LocalAppearance.current.showNumbers),
             style = MaterialTheme.typography.titleSmall,
             color = Tokens.OnBackground,
             maxLines = 1,

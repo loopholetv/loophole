@@ -43,7 +43,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Button
@@ -68,11 +67,14 @@ import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.ui.common.ChannelOption
 import io.github.loopholetv.ui.common.ChannelOptionsDialog
 import io.github.loopholetv.ui.common.StopPlaybackOnResume
+import io.github.loopholetv.ui.common.numberedName
 import io.github.loopholetv.ui.common.rememberAppPlayback
 import io.github.loopholetv.ui.guide.GuideFormat
 import io.github.loopholetv.ui.guide.rememberGuideFormat
 import io.github.loopholetv.ui.onboarding.Field
 import io.github.loopholetv.ui.onboarding.PillButton
+import io.github.loopholetv.ui.theme.LocalAppearance
+import io.github.loopholetv.ui.theme.LoopholeDialog
 import io.github.loopholetv.ui.theme.Tokens
 import io.github.loopholetv.ui.vod.OPTION_ADD_MY_LIST
 import io.github.loopholetv.ui.vod.OPTION_REMOVE_MY_LIST
@@ -304,15 +306,18 @@ private val resultColors
 
 @Composable
 private fun ChannelResult(channel: ChannelEntity, modifier: Modifier, onClick: () -> Unit) {
+    val appearance = LocalAppearance.current
     ListItem(
         selected = false,
         onClick = onClick,
-        leadingContent = {
+        leadingContent = if (appearance.showNumbers || appearance.showLogos) ({
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(channel.guideNumber.toString(), style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.width(48.dp))
-                ChannelLogo(channel.displayLogo)
+                if (appearance.showNumbers) {
+                    Text(channel.guideNumber.toString(), style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.width(48.dp))
+                }
+                if (appearance.showLogos) ChannelLogo(channel.displayLogo)
             }
-        },
+        }) else null,
         headlineContent = { Text(channel.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         modifier = modifier.fillMaxWidth(),
         colors = resultColors,
@@ -352,7 +357,7 @@ private fun ProgrammeResult(hit: ProgrammeHit, onNow: Boolean, format: GuideForm
         headlineContent = { Text(hit.programme.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Text(
-                "${hit.channelNumber}  ${hit.channelName} · ${format.range(hit.shown)}",
+                "${numberedName(hit.channelNumber, hit.channelName, LocalAppearance.current.showNumbers)} · ${format.range(hit.shown)}",
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -401,7 +406,7 @@ private fun ProgrammeDetailsDialog(hit: ProgrammeHit, format: GuideFormat, onClo
     val p = hit.shown
     val close = remember { FocusRequester() }
     LaunchedEffect(Unit) { close.tryFocus() }
-    Dialog(onDismissRequest = onClose) {
+    LoopholeDialog(onDismissRequest = onClose) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier

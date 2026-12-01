@@ -168,6 +168,20 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
             askedNotifications = this[ASKED_NOTIFICATIONS] ?: d.askedNotifications,
             tmdbKey = this[TMDB_KEY]?.trim() ?: d.tmdbKey,
             parental = readParental(),
+            appearance = readAppearance(),
+        )
+    }
+
+    private fun Preferences.readAppearance(): AppearanceSettings {
+        val d = AppearanceSettings()
+        return AppearanceSettings(
+            theme = this[APPEARANCE_THEME].validOr(d.theme),
+            textSize = this[APPEARANCE_TEXT_SIZE].validOr(d.textSize),
+            rowHeight = this[APPEARANCE_ROW_HEIGHT].validOr(d.rowHeight),
+            showLogos = this[APPEARANCE_SHOW_LOGOS] ?: d.showLogos,
+            showNumbers = this[APPEARANCE_SHOW_NUMBERS] ?: d.showNumbers,
+            panelOpacity = this[APPEARANCE_PANEL_OPACITY].validOr(d.panelOpacity),
+            panelHideSeconds = this[APPEARANCE_PANEL_HIDE_SECONDS].validOr(PANEL_HIDE_SECONDS, d.panelHideSeconds),
         )
     }
 
@@ -263,6 +277,17 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         this[ASKED_NOTIFICATIONS] = s.askedNotifications
         putOrRemove(TMDB_KEY, s.tmdbKey)
         writeParental(s.parental)
+        writeAppearance(s.appearance)
+    }
+
+    private fun MutablePreferences.writeAppearance(a: AppearanceSettings) {
+        this[APPEARANCE_THEME] = a.theme.name
+        this[APPEARANCE_TEXT_SIZE] = a.textSize.name
+        this[APPEARANCE_ROW_HEIGHT] = a.rowHeight.name
+        this[APPEARANCE_SHOW_LOGOS] = a.showLogos
+        this[APPEARANCE_SHOW_NUMBERS] = a.showNumbers
+        this[APPEARANCE_PANEL_OPACITY] = a.panelOpacity.name
+        this[APPEARANCE_PANEL_HIDE_SECONDS] = a.panelHideSeconds
     }
 
     private fun MutablePreferences.writeParental(p: ParentalSettings) {
@@ -371,6 +396,13 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         val VOD_FILL_SKIPPED = stringSetPreferencesKey("vod_fill_skipped")
         val PHONE_PAIRINGS = stringPreferencesKey("phone_pairings")
         val PHONE_PORT = intPreferencesKey("phone_port")
+        val APPEARANCE_THEME = stringPreferencesKey("appearance_theme")
+        val APPEARANCE_TEXT_SIZE = stringPreferencesKey("appearance_text_size")
+        val APPEARANCE_ROW_HEIGHT = stringPreferencesKey("appearance_row_height")
+        val APPEARANCE_SHOW_LOGOS = booleanPreferencesKey("appearance_show_logos")
+        val APPEARANCE_SHOW_NUMBERS = booleanPreferencesKey("appearance_show_numbers")
+        val APPEARANCE_PANEL_OPACITY = stringPreferencesKey("appearance_panel_opacity")
+        val APPEARANCE_PANEL_HIDE_SECONDS = intPreferencesKey("appearance_panel_hide_seconds")
         val RECORD_STORAGE = stringPreferencesKey("record_storage")
         val SMB_HOST = stringPreferencesKey("smb_host")
         val SMB_SHARE = stringPreferencesKey("smb_share")

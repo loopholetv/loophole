@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.tv.material3.Icon
@@ -64,7 +63,14 @@ import io.github.loopholetv.ui.common.KeyPhase
 import io.github.loopholetv.ui.common.isOkKey
 import io.github.loopholetv.ui.common.okPress
 import io.github.loopholetv.ui.guide.tryFocus
+import io.github.loopholetv.ui.theme.LocalAppearance
+import io.github.loopholetv.ui.theme.LocalLoopholeColors
+import io.github.loopholetv.ui.theme.LocalSizes
+import io.github.loopholetv.ui.theme.LoopholeDialog
+import io.github.loopholetv.ui.theme.PanelAlphas
 import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.panelAlphas
+import io.github.loopholetv.ui.theme.tileFill
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -90,7 +96,8 @@ fun QuickMenu(
     onDismiss: () -> Unit,
 ) {
     val gate = remember { HeldKeyGate() }
-    Dialog(
+    val alphas = panelAlphas(LocalAppearance.current.panelOpacity)
+    LoopholeDialog(
         onDismissRequest = { if (ui.panel != null) onClosePanel() else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
@@ -121,7 +128,7 @@ fun QuickMenu(
                     }
                     !gate.allows(phase, isOkKey(code), e.nativeKeyEvent.repeatCount)
                 }
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = alphas.bottomGradient))))
                 .padding(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 28.dp),
         ) {
             ui.panel?.let { panel ->
@@ -136,13 +143,13 @@ fun QuickMenu(
                     }
                 }
             }
-            Tiles(ui, onPick, onPosition = { item, x -> tileX[item] = x })
+            Tiles(ui, alphas, onPick, onPosition = { item, x -> tileX[item] = x })
         }
     }
 }
 
 @Composable
-private fun Tiles(ui: QuickMenuUi, onPick: (QuickItem) -> Unit, onPosition: (QuickItem, Int) -> Unit) {
+private fun Tiles(ui: QuickMenuUi, alphas: PanelAlphas, onPick: (QuickItem) -> Unit, onPosition: (QuickItem, Int) -> Unit) {
     val listState = rememberLazyListState()
     val requesters = remember { QuickItem.entries.associateWith { FocusRequester() } }
     val panelOpen = ui.panel != null
@@ -159,6 +166,7 @@ private fun Tiles(ui: QuickMenuUi, onPick: (QuickItem) -> Unit, onPosition: (Qui
         itemsIndexed(ui.entries, key = { _, e -> e.item }) { _, entry ->
             QuickTile(
                 entry = entry,
+                alphas = alphas,
                 modifier = Modifier
                     .focusRequester(requesters.getValue(entry.item))
                     .onGloballyPositioned { onPosition(entry.item, it.positionInRoot().x.roundToInt()) },
@@ -169,7 +177,7 @@ private fun Tiles(ui: QuickMenuUi, onPick: (QuickItem) -> Unit, onPosition: (Qui
 }
 
 @Composable
-private fun QuickTile(entry: QuickEntry, modifier: Modifier, onClick: () -> Unit) {
+private fun QuickTile(entry: QuickEntry, alphas: PanelAlphas, modifier: Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val primary = if (focused) Tokens.OnFocus else Tokens.OnBackground
@@ -177,10 +185,10 @@ private fun QuickTile(entry: QuickEntry, modifier: Modifier, onClick: () -> Unit
     Column(
         verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .size(TileWidth, TileHeight)
+            .size(TileWidth, LocalSizes.current.text(TileHeight))
             .okPress(onClick, null)
             .focusable(interactionSource = interaction)
-            .background(if (focused) Tokens.FocusFill else Tokens.Surface.copy(alpha = 0.92f), TileShape)
+            .background(tileFill(focused, LocalLoopholeColors.current, alphas), TileShape)
             .padding(12.dp),
     ) {
         Icon(quickIcon(entry.item), contentDescription = null, tint = primary, modifier = Modifier.size(26.dp))

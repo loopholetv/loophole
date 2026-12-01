@@ -51,7 +51,10 @@ import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.ui.common.okPress
 import io.github.loopholetv.ui.guide.tryFocus
 import io.github.loopholetv.ui.player.VideoSurface
+import io.github.loopholetv.ui.theme.LocalAppearance
+import io.github.loopholetv.ui.theme.OverlayTheme
 import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.panelAlphas
 import io.github.loopholetv.ui.vod.VOD_TICK_MS
 import io.github.loopholetv.ui.vod.VodBar
 import io.github.loopholetv.ui.vod.VodBarUi
@@ -130,83 +133,85 @@ fun RecordingPlayerScreen(
         }
     }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .onPreviewKeyEvent { e ->
-                val code = e.nativeKeyEvent.keyCode
-                val down = e.type == KeyEventType.KeyDown
-                val up = e.type == KeyEventType.KeyUp
-                if (!down && !up) return@onPreviewKeyEvent false
-                if (code == KeyEvent.KEYCODE_BACK) {
-                    if (down) consumed += code else if (consumed.remove(code)) vm.onBack()
-                    return@onPreviewKeyEvent true
-                }
-                val direction = when (code) {
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> -1
-                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> 1
-                    else -> 0
-                }
-                when {
-                    direction != 0 && error == null -> {
-                        if (down) {
-                            vm.onSeekKey(direction, e.nativeKeyEvent.repeatCount)
+    OverlayTheme {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .onPreviewKeyEvent { e ->
+                    val code = e.nativeKeyEvent.keyCode
+                    val down = e.type == KeyEventType.KeyDown
+                    val up = e.type == KeyEventType.KeyUp
+                    if (!down && !up) return@onPreviewKeyEvent false
+                    if (code == KeyEvent.KEYCODE_BACK) {
+                        if (down) consumed += code else if (consumed.remove(code)) vm.onBack()
+                        return@onPreviewKeyEvent true
+                    }
+                    val direction = when (code) {
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> -1
+                        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> 1
+                        else -> 0
+                    }
+                    when {
+                        direction != 0 && error == null -> {
+                            if (down) {
+                                vm.onSeekKey(direction, e.nativeKeyEvent.repeatCount)
+                                inputs++
+                            } else {
+                                vm.onSeekRelease()
+                            }
+                            true
+                        }
+                        down && code in PLAY_PAUSE_KEYS && error == null -> {
+                            val paused = playback.paused.value
+                            if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || (code == KeyEvent.KEYCODE_MEDIA_PLAY) == paused) {
+                                vm.onPlayPause()
+                            }
                             inputs++
-                        } else {
-                            vm.onSeekRelease()
+                            true
                         }
-                        true
+                        else -> false
                     }
-                    down && code in PLAY_PAUSE_KEYS && error == null -> {
-                        val paused = playback.paused.value
-                        if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || (code == KeyEvent.KEYCODE_MEDIA_PLAY) == paused) {
-                            vm.onPlayPause()
-                        }
-                        inputs++
-                        true
-                    }
-                    else -> false
                 }
+                .okPress(
+                    onClick = {
+                        if (error == null) {
+                            vm.onPlayPause()
+                            inputs++
+                        }
+                    },
+                    onLongClick = null,
+                )
+                .focusRequester(rootFocus)
+                .focusable(),
+        ) {
+            VideoSurface(
+                player = playback.player,
+                aspect = AspectMode.FIT,
+                subtitleStyle = settings.subtitleStyle,
+                autoFrameRate = settings.autoFrameRate,
+                frameRate = tracks.frameRate,
+                inPip = false,
+                onSurfaceAttached = playback::setFullScreenSurface,
+            )
+            if (state is PlaybackState.Buffering && error == null) {
+                CircularProgressIndicator(
+                    color = Tokens.Accent,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.align(Alignment.Center).size(40.dp),
+                )
             }
-            .okPress(
-                onClick = {
-                    if (error == null) {
-                        vm.onPlayPause()
-                        inputs++
-                    }
-                },
-                onLongClick = null,
-            )
-            .focusRequester(rootFocus)
-            .focusable(),
-    ) {
-        VideoSurface(
-            player = playback.player,
-            aspect = AspectMode.FIT,
-            subtitleStyle = settings.subtitleStyle,
-            autoFrameRate = settings.autoFrameRate,
-            frameRate = tracks.frameRate,
-            inPip = false,
-            onSurfaceAttached = playback::setFullScreenSurface,
-        )
-        if (state is PlaybackState.Buffering && error == null) {
-            CircularProgressIndicator(
-                color = Tokens.Accent,
-                strokeWidth = 3.dp,
-                modifier = Modifier.align(Alignment.Center).size(40.dp),
-            )
+            if (recording) {
+                Text(
+                    REC_BADGE,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Tokens.Error,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(32.dp),
+                )
+            }
+            BarHost(bar, recentInput, Modifier.align(Alignment.BottomCenter))
+            error?.let { Card(it, "Try again", vm::retry, retryFocus, Modifier.align(Alignment.Center)) }
         }
-        if (recording) {
-            Text(
-                REC_BADGE,
-                style = MaterialTheme.typography.titleMedium,
-                color = Tokens.Error,
-                modifier = Modifier.align(Alignment.TopEnd).padding(32.dp),
-            )
-        }
-        BarHost(bar, recentInput, Modifier.align(Alignment.BottomCenter))
-        error?.let { Card(it, "Try again", vm::retry, retryFocus, Modifier.align(Alignment.Center)) }
     }
 }
 
@@ -221,27 +226,30 @@ private fun barVisible(ui: VodBarUi?, recentInput: Boolean): Boolean =
 @Composable
 private fun BarHost(bar: State<VodBarUi?>, recentInput: Boolean, modifier: Modifier) {
     val ui = bar.value?.takeIf { barVisible(it, recentInput) } ?: return
+    val alphas = panelAlphas(LocalAppearance.current.panelOpacity)
     VodBar(
         ui,
         modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = alphas.bottomGradient))))
             .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 32.dp),
     )
 }
 
 /** The recording's other TV is not in the list any more: nothing to play, Back leaves. */
 @Composable
-private fun Unavailable(onExit: () -> Unit) {
+internal fun Unavailable(onExit: () -> Unit) {
     BackHandler(onBack = onExit)
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Text(
-            CANT_PLAY_RECORDING,
-            style = MaterialTheme.typography.titleMedium,
-            color = Tokens.OnBackground,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.align(Alignment.Center),
-        )
+    OverlayTheme {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Text(
+                CANT_PLAY_RECORDING,
+                style = MaterialTheme.typography.titleMedium,
+                color = Tokens.OnBackground,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
     }
 }
 

@@ -8,7 +8,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.width
 import io.github.loopholetv.setup.SetupState
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
+import io.github.loopholetv.data.settings.AppTheme
+import io.github.loopholetv.data.settings.AppearanceSettings
 import io.github.loopholetv.ui.theme.LoopholeTheme
+import io.github.loopholetv.ui.theme.OverlayColors
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +41,20 @@ class SetupContentTest {
             compose.setContent { LoopholeTheme { SetupContent(shown.value, pad, now = { 0L }) } }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun screenReadsTheOverlayPaletteUnderTheLightTheme() {
+        compose.setContent {
+            LoopholeTheme(AppearanceSettings(theme = AppTheme.LIGHT)) {
+                SetupContent(SetupState.EnterCode("Bedroom", asked = false, triesLeft = null, error = null), CodePad({}, {}), now = { 0L })
+            }
+        }
+        compose.waitForIdle()
+        val result = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Enter the code shown on Bedroom").fetchSemanticsNode().config
+            .getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(result)
+        assertEquals(OverlayColors.onBackground, result.single().layoutInput.style.color)
     }
 
     @Test

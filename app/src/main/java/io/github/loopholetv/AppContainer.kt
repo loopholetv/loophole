@@ -196,7 +196,11 @@ class AppContainer(context: Context) {
     @Volatile var activityStarted = false
 
     private val reminderOverlay by lazy {
-        io.github.loopholetv.record.ReminderOverlay(appContext, onAnswer = { id, watch -> reminders.answer(id, watch) })
+        io.github.loopholetv.record.ReminderOverlay(
+            appContext,
+            onAnswer = { id, watch -> reminders.answer(id, watch) },
+            textScale = { settingsSnapshot.current.appearance.textSize.factor },
+        )
     }
 
     /** Shows a booked reminder in Loophole, over another app or as a notification, when its alarm fires. */

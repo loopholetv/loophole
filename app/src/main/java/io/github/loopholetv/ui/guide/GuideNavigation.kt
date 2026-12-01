@@ -3,8 +3,12 @@ package io.github.loopholetv.ui.guide
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.loopholetv.data.db.ProgrammeEntity
+import io.github.loopholetv.ui.theme.GUIDE_ROW_BASE
 import java.time.Duration
 import java.time.Instant
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /** Guide rows on screen at 1080p. */
 const val GUIDE_ROWS = 8
@@ -21,8 +25,8 @@ val GROUP_NAME_HEIGHT = 22.dp
 /** The preview never gets smaller than this (a small screen shows fewer rows instead). */
 val PREVIEW_MIN_HEIGHT = 64.dp
 
-/** Height of [rows] guide rows and the gaps between them. */
-fun guideRowsHeight(rows: Int): Dp = ROW_HEIGHT * rows + ROW_GAP * (rows - 1)
+/** Height of [rows] guide rows [rowHeight] tall and the gaps between them. */
+fun guideRowsHeight(rows: Int, rowHeight: Dp = ROW_HEIGHT): Dp = rowHeight * rows + ROW_GAP * (rows - 1)
 
 /**
  * The preview row's height in a guide screen [contentHeight] tall: whatever is left once the group
@@ -32,6 +36,33 @@ fun guideRowsHeight(rows: Int): Dp = ROW_HEIGHT * rows + ROW_GAP * (rows - 1)
 fun guidePreviewHeight(contentHeight: Dp): Dp =
     (contentHeight - PREVIEW_GAP - GROUP_NAME_HEIGHT - HEADER_HEIGHT - guideRowsHeight(GUIDE_ROWS))
         .coerceAtLeast(PREVIEW_MIN_HEIGHT)
+
+/**
+ * [row] rounded to whole pixels at [density], the height layout actually gives a row, so the
+ * layout maths and the rows drawn agree and the last row isn't cut. The normal height is left as
+ * it is, so the default guide is laid out as before on every screen.
+ */
+internal fun snapRowHeight(row: Dp, density: Float): Dp =
+    if (row == GUIDE_ROW_BASE) row else ((row.value * density).roundToInt() / density).dp
+
+/** The guide screen's split: the preview row's height and the whole guide rows shown below it. */
+internal data class GuideLayout(val previewHeight: Dp, val rows: Int)
+
+/**
+ * The guide's layout in [contentHeight] with rows [rowHeight] tall and the group name and header
+ * grown by [textScale]. The preview is never smaller than at the normal sizes
+ * ([guidePreviewHeight]); the rows take the rest in whole rows (at least one), and the preview
+ * takes what is left over. At the normal sizes this is [guidePreviewHeight] and [GUIDE_ROWS] on
+ * every screen, small ones included (where the preview is clamped and the last row may be partial).
+ */
+internal fun guideLayout(contentHeight: Dp, rowHeight: Dp = ROW_HEIGHT, textScale: Float = 1f): GuideLayout {
+    if (rowHeight == ROW_HEIGHT && textScale == 1f) return GuideLayout(guidePreviewHeight(contentHeight), GUIDE_ROWS)
+    val chrome = PREVIEW_GAP + GROUP_NAME_HEIGHT * textScale + HEADER_HEIGHT * textScale
+    val least = guidePreviewHeight(contentHeight)
+    val rows = max(1, floor((contentHeight - chrome - least + ROW_GAP) / (rowHeight + ROW_GAP)).toInt())
+    val preview = maxOf(PREVIEW_MIN_HEIGHT, contentHeight - chrome - guideRowsHeight(rows, rowHeight))
+    return GuideLayout(preview, rows)
+}
 
 /**
  * The block a strip selects when focus enters it (Up/Down from another row, or any other way in):

@@ -34,10 +34,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemKey
@@ -58,13 +61,21 @@ import io.github.loopholetv.data.repo.GuideKey
 import io.github.loopholetv.data.repo.guideKey
 import io.github.loopholetv.ui.parental.LocalLockMarks
 import io.github.loopholetv.ui.parental.Padlock
+import io.github.loopholetv.ui.theme.GUIDE_ROW_BASE
+import io.github.loopholetv.ui.theme.LocalAppearance
+import io.github.loopholetv.ui.theme.LocalLoopholeColors
+import io.github.loopholetv.ui.theme.LocalSizes
+import io.github.loopholetv.ui.theme.LoopholeColors
 import io.github.loopholetv.ui.theme.Tokens
 import io.github.loopholetv.record.Mark
 import java.time.Instant
 import kotlin.math.roundToInt
 
-/** Thinner than 0.3.0's 48 dp so 8 rows fit under the header at 1080p; see guidePreviewHeight. */
-val ROW_HEIGHT = 37.dp
+/**
+ * A guide row at the normal sizes: thinner than 0.3.0's 48 dp so 8 rows fit under the header at
+ * 1080p; see guidePreviewHeight. The row drawn is [GuideCellStyle.rowHeight].
+ */
+val ROW_HEIGHT = GUIDE_ROW_BASE
 val CHANNEL_WIDTH = 210.dp
 private val CellShape = RoundedCornerShape(4.dp)
 
@@ -83,19 +94,21 @@ class GridActions(
 )
 
 @Composable
-private fun rememberStripStyle(anchor: MutableState<Instant?>): StripStyle {
+internal fun rememberStripStyle(anchor: MutableState<Instant?>): StripStyle {
     val density = LocalDensity.current
     val fontSize = MaterialTheme.typography.bodyMedium.fontSize
-    return remember(density, fontSize, anchor) {
+    val colors = LocalLoopholeColors.current
+    return remember(density, fontSize, anchor, colors) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             textSize = with(density) { fontSize.toPx() }
             typeface = Typeface.DEFAULT
         }
         StripStyle(
             paint = paint,
-            textColor = Tokens.OnBackground.toArgb(),
-            focusedTextColor = Tokens.OnFocus.toArgb(),
-            dimTextColor = Tokens.Muted.toArgb(),
+            colors = colors,
+            textColor = colors.onBackground.toArgb(),
+            focusedTextColor = colors.onFocus.toArgb(),
+            dimTextColor = colors.muted.toArgb(),
             anchor = anchor,
             rewind = with(density) {
                 RewindGlyph(REWIND_GLYPH_WIDTH.toPx(), REWIND_GLYPH_HEIGHT.toPx(), REWIND_GLYPH_GAP.toPx())
@@ -104,6 +117,33 @@ private fun rememberStripStyle(anchor: MutableState<Instant?>): StripStyle {
         )
     }
 }
+
+/** What a guide row and its channel cell draw with, made once per list. */
+internal data class GuideCellStyle(
+    val colors: LoopholeColors,
+    val rowHeight: Dp,
+    val numberWidth: Dp,
+    val showLogos: Boolean = true,
+    val showNumbers: Boolean = true,
+)
+
+/** The current theme's colours and sizes for the guide's rows, read once per list. */
+@Composable
+internal fun rememberGuideCellStyle(): GuideCellStyle {
+    val colors = LocalLoopholeColors.current
+    val sizes = LocalSizes.current
+    val density = LocalDensity.current.density
+    val appearance = LocalAppearance.current
+    return remember(colors, sizes, density, appearance.showLogos, appearance.showNumbers) {
+        GuideCellStyle(
+            colors, snapRowHeight(sizes.guideRow, density), sizes.text(NUMBER_WIDTH),
+            appearance.showLogos, appearance.showNumbers,
+        )
+    }
+}
+
+/** The channel number's column in a guide row, at the normal text size. */
+private val NUMBER_WIDTH = 40.dp
 
 /** Channels column + timeline in one vertical list, so both scroll together. */
 @Composable
@@ -166,6 +206,8 @@ fun GuideGrid(
         }
     }
     val stripStyle = rememberStripStyle(anchor)
+    val cellStyle = rememberGuideCellStyle()
+    val colors = cellStyle.colors
 
     Column(modifier) {
         GuideHeader(window, now, format)
@@ -175,12 +217,12 @@ fun GuideGrid(
                 verticalArrangement = Arrangement.spacedBy(ROW_GAP),
                 modifier = Modifier.fillMaxSize()
                     // No time line through the empty-state hint.
-                    .then(if (emptyHint != null && channels.itemCount == 0) Modifier else Modifier.nowLine(window, now)),
+                    .then(if (emptyHint != null && channels.itemCount == 0) Modifier else Modifier.nowLine(window, now, colors.accent)),
             ) {
                 items(count = channels.itemCount, key = channels.itemKey { it.id }) { index ->
                     val channel = channels[index]
                     if (channel == null) {
-                        Spacer(Modifier.fillMaxWidth().height(ROW_HEIGHT))
+                        Spacer(Modifier.fillMaxWidth().height(cellStyle.rowHeight))
                     } else {
                         GuideRow(
                             channel = channel,
@@ -188,6 +230,7 @@ fun GuideGrid(
                             window = window,
                             now = now,
                             style = stripStyle,
+                            cellStyle = cellStyle,
                             actions = actions,
                             favourite = channel.ref in favourites,
                             marks = marks,
@@ -257,6 +300,7 @@ private fun GuideRow(
     window: TimeWindow,
     now: Instant,
     style: StripStyle,
+    cellStyle: GuideCellStyle,
     actions: GridActions,
     favourite: Boolean,
     marks: Map<String, Map<Instant, Mark>>,
@@ -277,8 +321,8 @@ private fun GuideRow(
     // Own render layer per row: scrolling only moves layers, and a change in one row (selection,
     // focus) re-records that row alone instead of the whole list.
     Row(
-        Modifier.fillMaxWidth().height(ROW_HEIGHT).graphicsLayer()
-            .then(if (moving) Modifier.border(2.dp, Tokens.Accent, CellShape) else Modifier),
+        Modifier.fillMaxWidth().height(cellStyle.rowHeight).graphicsLayer()
+            .then(if (moving) Modifier.border(2.dp, cellStyle.colors.accent, CellShape) else Modifier),
     ) {
         // Display only, not a focus stop: the strip is the row's one focusable node.
         // Own layer: a window shift re-records the strip next to it, not the cell (only a ★
@@ -287,6 +331,7 @@ private fun GuideRow(
             channel = channel,
             favourite = favourite,
             catchup = catchup != null,
+            style = cellStyle,
             modifier = Modifier.graphicsLayer(),
         )
         Spacer(Modifier.width(3.dp))
@@ -310,42 +355,53 @@ private fun GuideRow(
 }
 
 @Composable
-private fun ChannelCell(channel: ChannelEntity, favourite: Boolean, catchup: Boolean, modifier: Modifier) {
+internal fun ChannelCell(
+    channel: ChannelEntity,
+    favourite: Boolean,
+    catchup: Boolean,
+    style: GuideCellStyle,
+    modifier: Modifier,
+) {
+    val colors = style.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .width(CHANNEL_WIDTH)
             .fillMaxHeight()
-            .background(Tokens.Surface, CellShape)
+            .background(colors.surface, CellShape)
             .padding(horizontal = 8.dp),
     ) {
-        Text(
-            text = channel.guideNumber.toString(),
-            style = MaterialTheme.typography.labelLarge,
-            color = Tokens.Muted,
-            maxLines = 1,
-            modifier = Modifier.width(40.dp),
-        )
-        ChannelLogo(channel.displayLogo)
-        Spacer(Modifier.width(8.dp))
+        if (style.showNumbers) {
+            Text(
+                text = channel.guideNumber.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.muted,
+                maxLines = 1,
+                modifier = Modifier.width(style.numberWidth),
+            )
+        }
+        if (style.showLogos) {
+            ChannelLogo(channel.displayLogo)
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             text = channel.displayName,
             style = MaterialTheme.typography.bodyMedium,
-            color = Tokens.OnBackground,
+            color = colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             // The name gives way to the markers, never the other way round.
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (catchup) RewindMark(Modifier.padding(start = 6.dp))
+        if (catchup) RewindMark(colors.accent, Modifier.padding(start = 6.dp))
         if (LocalLockMarks.current.channelOrGroup(channel.playlistId, channel.key, channel.groupTitle)) {
-            Padlock(Modifier.padding(start = 6.dp))
+            Padlock(Modifier.padding(start = 6.dp), tint = colors.accent)
         }
         if (favourite) {
             Text(
                 text = FAVOURITE_MARK,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Tokens.Accent,
+                color = colors.accent,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 6.dp),
             )
@@ -358,11 +414,11 @@ const val FAVOURITE_MARK = "\u2605"
 
 /** The catch-up mark (as on the strip's archived programmes), after a channel's name. */
 @Composable
-private fun RewindMark(modifier: Modifier = Modifier) {
+private fun RewindMark(color: Color, modifier: Modifier = Modifier) {
     Spacer(
         modifier.size(REWIND_GLYPH_WIDTH, REWIND_GLYPH_HEIGHT).drawWithCache {
             val path = rewindGlyphPath(size.width, size.height)
-            onDrawBehind { drawPath(path, Tokens.Accent) }
+            onDrawBehind { drawPath(path, color) }
         },
     )
 }
@@ -370,7 +426,7 @@ private fun RewindMark(modifier: Modifier = Modifier) {
 @Composable
 private fun ChannelLogo(url: String?) {
     val context = LocalPlatformContext.current
-    Box(Modifier.size(width = 44.dp, height = 28.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(width = 44.dp, height = 28.dp).testTag("channelLogo"), contentAlignment = Alignment.Center) {
         if (url != null) {
             val request = remember(url) {
                 ImageRequest.Builder(context).data(url).size(88, 56).crossfade(false).build()
@@ -381,11 +437,11 @@ private fun ChannelLogo(url: String?) {
 }
 
 /** The vertical "now" line across the timeline (drawn, not composed, so it costs no layout). */
-private fun Modifier.nowLine(window: TimeWindow, now: Instant): Modifier = drawWithContent {
+private fun Modifier.nowLine(window: TimeWindow, now: Instant, color: Color): Modifier = drawWithContent {
     drawContent()
     if (!window.contains(now)) return@drawWithContent
     val stripStart = (CHANNEL_WIDTH + 3.dp).toPx()
     val x = stripStart + fractionOf(now, window) * (size.width - stripStart)
     val stroke = 2.dp.toPx()
-    drawLine(Tokens.Accent, Offset(x.roundToInt().toFloat(), 0f), Offset(x.roundToInt().toFloat(), size.height), stroke)
+    drawLine(color, Offset(x.roundToInt().toFloat(), 0f), Offset(x.roundToInt().toFloat(), size.height), stroke)
 }

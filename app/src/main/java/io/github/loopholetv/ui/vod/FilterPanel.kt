@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -31,6 +30,7 @@ import io.github.loopholetv.data.vod.VodFilter
 import io.github.loopholetv.data.vod.VodSort
 import io.github.loopholetv.ui.common.RequestFocusOnOpen
 import io.github.loopholetv.ui.settings.ActionRow
+import io.github.loopholetv.ui.theme.LoopholeDialog
 import io.github.loopholetv.ui.theme.Tokens
 import java.time.Year
 
@@ -103,7 +103,7 @@ internal fun FilterPanel(
 ) {
     val first = remember { FocusRequester() }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    LoopholeDialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
             AnimatedVisibility(visibleState = shown, enter = slideInHorizontally { it }) {
                 Column(

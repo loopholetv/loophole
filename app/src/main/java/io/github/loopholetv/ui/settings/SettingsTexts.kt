@@ -348,3 +348,17 @@ fun settingsLockText(l: SettingsLock): String = when (l) {
     SettingsLock.ALL -> "All of Settings"
     SettingsLock.PLAYLISTS_EPG -> "Playlists and EPG"
 }
+
+internal const val AP_THEME = "Theme"
+internal const val AP_TEXT_SIZE = "Text size"
+internal const val AP_ROW_HEIGHT = "Guide row height"
+internal const val AP_LOGOS = "Channel logos"
+internal const val AP_NUMBERS = "Channel numbers"
+internal const val AP_PANEL = "Player panel"
+internal const val AP_HIDE = "Hide player panel after"
+
+/** The Appearance page's rows, top to bottom. */
+internal fun appearanceRowLabels(): List<String> =
+    listOf(AP_THEME, AP_TEXT_SIZE, AP_ROW_HEIGHT, AP_LOGOS, AP_NUMBERS, AP_PANEL, AP_HIDE)
+
+internal fun hideAfterText(seconds: Int): String = "$seconds seconds"

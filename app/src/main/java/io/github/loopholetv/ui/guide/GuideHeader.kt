@@ -20,10 +20,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.ui.theme.LocalSizes
 import io.github.loopholetv.ui.theme.Tokens
 import java.time.Instant
 import java.time.LocalDate
 
+/** The timeline header at the normal text size (it grows with the text). */
 val HEADER_HEIGHT = 28.dp
 
 /**
@@ -62,7 +64,7 @@ fun GuideHeader(window: TimeWindow, now: Instant, format: GuideFormat) {
     val today = now.atZone(format.zone).toLocalDate()
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().height(HEADER_HEIGHT),
+        modifier = Modifier.fillMaxWidth().height(LocalSizes.current.text(HEADER_HEIGHT)),
     ) {
         Box(Modifier.width(CHANNEL_WIDTH + 3.dp)) {
             Text(
@@ -92,10 +94,11 @@ fun GuideHeader(window: TimeWindow, now: Instant, format: GuideFormat) {
 private fun rememberMarkPaint(): Paint {
     val density = LocalDensity.current
     val fontSize = MaterialTheme.typography.labelMedium.fontSize
-    return remember(density, fontSize) {
+    val muted = Tokens.Muted
+    return remember(density, fontSize, muted) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = with(density) { fontSize.toPx() }
-            color = Tokens.Muted.toArgb()
+            color = muted.toArgb()
         }
     }
 }

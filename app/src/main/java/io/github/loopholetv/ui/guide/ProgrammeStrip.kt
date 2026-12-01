@@ -38,7 +38,7 @@ import io.github.loopholetv.ui.common.KeyPhase
 import io.github.loopholetv.ui.common.OkPressAction
 import io.github.loopholetv.ui.common.OkPressTracker
 import io.github.loopholetv.ui.common.isOkKey
-import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.LoopholeColors
 import java.time.Instant
 
 class StripKeys(
@@ -58,6 +58,7 @@ class StripKeys(
  */
 class StripStyle(
     val paint: Paint,
+    val colors: LoopholeColors,
     val textColor: Int,
     val focusedTextColor: Int,
     /** Labels of programmes that have ended and can't be played. */
@@ -300,11 +301,12 @@ private fun DrawScope.drawStrip(
     style: StripStyle,
     layouts: LayoutCache,
 ) {
+    val colors = style.colors
     val radius = CornerRadius(Radius.toPx())
     val gap = Gap.toPx()
     val inset = TextInset.toPx()
     if (programmes.isEmpty()) {
-        block(0f, size.width, if (focused) Tokens.FocusFill else Tokens.Surface, radius)
+        block(0f, size.width, if (focused) style.colors.focusFill else style.colors.surface, radius)
         if (!loading) label(NO_INFO_ID, NO_INFO, 0f, size.width, inset, LabelTone.Plain, focused, false, null, style, layouts)
         return
     }
@@ -319,10 +321,10 @@ private fun DrawScope.drawStrip(
         // Instant comparisons only: nothing is allocated per block.
         val archived = ended && playable != null && p.start in playable
         val fill = when {
-            isSelected -> Tokens.FocusFill
-            p.isAiring(now) -> Tokens.SurfaceRaised
-            ended && !archived -> Tokens.SurfaceDim
-            else -> Tokens.Surface
+            isSelected -> colors.focusFill
+            p.isAiring(now) -> colors.surfaceRaised
+            ended && !archived -> colors.surfaceDim
+            else -> colors.surface
         }
         block(x, w, fill, radius)
         val tone = if (ended && !archived) LabelTone.Dim else LabelTone.Plain
@@ -356,7 +358,7 @@ private fun DrawScope.label(
         val markers = style.markers
         val taken = markers.width(mark)
         if (room >= taken + 8) {
-            drawMark(mark, left, markers, highlighted)
+            drawMark(mark, left, markers, highlighted, style.colors)
             left += taken
             room -= taken.toInt()
         }
@@ -365,7 +367,7 @@ private fun DrawScope.label(
     // The rewind mark goes before the title, when the block has room for it.
     if (rewind && room >= glyph.width + glyph.gap + 8) {
         translate(left, (size.height - glyph.height) / 2f) {
-            drawPath(glyph.path, if (highlighted) Tokens.OnFocus else Tokens.Accent)
+            drawPath(glyph.path, if (highlighted) style.colors.onFocus else style.colors.accent)
         }
         left += glyph.width + glyph.gap
         room -= (glyph.width + glyph.gap).toInt()
@@ -382,12 +384,12 @@ private fun DrawScope.label(
     drawContext.canvas.nativeCanvas.drawText(shown, left, style.baseline(size.height), paint)
 }
 
-private fun DrawScope.drawMark(mark: Mark, left: Float, g: MarkGlyphs, highlighted: Boolean) {
+private fun DrawScope.drawMark(mark: Mark, left: Float, g: MarkGlyphs, highlighted: Boolean, colors: LoopholeColors) {
     val top = (size.height - g.size) / 2f
-    val red = Tokens.Error
+    val red = colors.error
     translate(left, top) {
         when (mark) {
-            Mark.REMINDER, Mark.REMINDER_SERIES -> drawPath(g.clock, if (highlighted) Tokens.OnFocus else Tokens.Accent)
+            Mark.REMINDER, Mark.REMINDER_SERIES -> drawPath(g.clock, if (highlighted) colors.onFocus else colors.accent)
             Mark.RECORDING, Mark.RECORDING_SERIES -> drawPath(g.disc, red)
             Mark.RECORDING_NOW -> {
                 drawPath(g.disc, red)
@@ -396,7 +398,7 @@ private fun DrawScope.drawMark(mark: Mark, left: Float, g: MarkGlyphs, highlight
         }
         if (mark.isSeries()) {
             translate(g.size + g.gap / 2f, g.size - g.seriesWidth) {
-                drawPath(g.seriesRing, if (mark == Mark.RECORDING_SERIES) red else if (highlighted) Tokens.OnFocus else Tokens.Accent)
+                drawPath(g.seriesRing, if (mark == Mark.RECORDING_SERIES) red else if (highlighted) colors.onFocus else colors.accent)
             }
         }
     }

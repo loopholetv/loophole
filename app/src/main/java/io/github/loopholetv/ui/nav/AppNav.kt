@@ -66,7 +66,6 @@ import androidx.navigation.navOptions
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.dialog
 import androidx.navigation.navArgument
 import io.github.loopholetv.ui.guide.GuideAt
 import io.github.loopholetv.ui.guide.GuideScreen
@@ -96,7 +95,9 @@ import io.github.loopholetv.ui.parental.PinPrompter
 import io.github.loopholetv.ui.setup.SetupOverlay
 import io.github.loopholetv.ui.backup.BackupRoute
 import io.github.loopholetv.ui.backup.RestoreRoute
+import io.github.loopholetv.ui.theme.OverlayTheme
 import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.appDialog
 import io.github.loopholetv.ui.vod.FilmScreen
 import io.github.loopholetv.ui.vod.MoviesScreen
 import io.github.loopholetv.ui.recordings.RecordingPlayerScreen
@@ -750,7 +751,7 @@ private fun AppNavContent(
                 )
             }
             // A dialog destination keeps the previous screen composed underneath; Back pops it.
-            dialog(
+            appDialog(
                 Routes.SETTINGS,
                 arguments = Routes.settingsArguments,
                 dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -776,7 +777,7 @@ private fun AppNavContent(
                     }
                 }
             }
-            dialog(
+            appDialog(
                 Routes.TVS,
                 dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
             ) {
@@ -789,21 +790,21 @@ private fun AppNavContent(
                 }
             }
             // Over Settings like the playlist form, so Done and Back return to the Phone page.
-            dialog(
+            appDialog(
                 Routes.PHONE_SETUP,
                 dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
             ) {
                 PhoneSetupScreen(onDone = dropUnlessResumed { navController.popBackStack() })
             }
             // Over Settings like the playlist form, so Done and Back return to General.
-            dialog(
+            appDialog(
                 Routes.BACKUP,
                 dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
             ) {
                 BackupRoute(onClose = dropUnlessResumed { navController.popBackStack() })
             }
             // Over Settings too; after a restore OK returns to the guide, which shows the new setup.
-            dialog(
+            appDialog(
                 Routes.RESTORE,
                 dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
             ) {
@@ -814,7 +815,7 @@ private fun AppNavContent(
             }
             // A full-screen dialog over Settings (not a composable: navigating to one pops every dialog),
             // so Settings stays open underneath, on the page it was on.
-            dialog(
+            appDialog(
                 Routes.PLAYLIST_FORM,
                 arguments = listOf(navArgument(Routes.ARG_EDIT) { type = NavType.LongType; defaultValue = NO_EDIT }),
                 dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -850,23 +851,26 @@ private fun AppNavContent(
     // A reminder behind a question waits: its time starts when its card is on screen.
     val reminderShowing = if (question == null) reminder?.id else null
     LaunchedEffect(reminderShowing) { reminderShowing?.let(container.reminders::shown) }
-    when (question) {
-        is RecordPrompt.Warning -> RecordWarningCard(
-            question,
-            onKeep = { coordinator.answer(question.id, PromptChoice.KEEP_WATCHING) },
-            onSwitch = { coordinator.answer(question.id, PromptChoice.SWITCH_NOW) },
-        )
-        is RecordPrompt.HoldsStream -> HoldsStreamDialog(
-            question,
-            onStop = { coordinator.answer(question.id, PromptChoice.STOP_RECORDING) },
-            onCancel = { coordinator.answer(question.id, PromptChoice.CANCEL) },
-        )
-        null -> reminder?.let { r ->
-            ReminderCard(
-                r,
-                onWatch = { container.reminders.answer(r.id, watch = true) },
-                onDismiss = { container.reminders.answer(r.id, watch = false) },
+    // These cards sit over video, so they keep the dark player colours in every theme.
+    OverlayTheme {
+        when (question) {
+            is RecordPrompt.Warning -> RecordWarningCard(
+                question,
+                onKeep = { coordinator.answer(question.id, PromptChoice.KEEP_WATCHING) },
+                onSwitch = { coordinator.answer(question.id, PromptChoice.SWITCH_NOW) },
             )
+            is RecordPrompt.HoldsStream -> HoldsStreamDialog(
+                question,
+                onStop = { coordinator.answer(question.id, PromptChoice.STOP_RECORDING) },
+                onCancel = { coordinator.answer(question.id, PromptChoice.CANCEL) },
+            )
+            null -> reminder?.let { r ->
+                ReminderCard(
+                    r,
+                    onWatch = { container.reminders.answer(r.id, watch = true) },
+                    onDismiss = { container.reminders.answer(r.id, watch = false) },
+                )
+            }
         }
     }
     // Copying a setup between TVs: a window of its own above every screen, panel and the card.

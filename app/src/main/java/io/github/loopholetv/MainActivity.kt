@@ -14,14 +14,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import android.graphics.drawable.ColorDrawable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.mutableStateOf
 import io.github.loopholetv.data.db.channelScopeFromArg
 import io.github.loopholetv.data.db.isChannelLocked
-import io.github.loopholetv.data.settings.AppSettings
 import io.github.loopholetv.data.settings.orDefaultsOnError
 import io.github.loopholetv.player.DisplayModeSwitcher
 import io.github.loopholetv.player.enterPictureInPicture
@@ -45,6 +46,7 @@ import io.github.loopholetv.ui.splash.SplashScreen
 import io.github.loopholetv.ui.splash.SplashSession
 import io.github.loopholetv.ui.splash.shouldShowSplash
 import io.github.loopholetv.ui.theme.LoopholeTheme
+import io.github.loopholetv.ui.theme.Palettes
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -139,9 +141,19 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            LoopholeTheme {
-                val settingsFlow = remember { app.container.settingsStore.settings.orDefaultsOnError() }
-                val settings by settingsFlow.collectAsState(initial = AppSettings())
+            val settingsFlow = remember { app.container.settingsStore.settings.orDefaultsOnError() }
+            // Starts from the stored settings, so a recreated activity opens in the right theme.
+            val settings by settingsFlow.collectAsState(initial = app.container.settingsSnapshot.current)
+            // The window shows behind the app while it starts and returns: it takes the theme's
+            // background, so a light theme doesn't flash dark. The opaque splash covers it, so then
+            // the fill is skipped.
+            val windowColor = Palettes.of(settings.appearance.theme).background.toArgb()
+            val splashVisible = session.visible
+            DisposableEffect(windowColor, splashVisible) {
+                window.setBackgroundDrawable(if (splashVisible) null else ColorDrawable(windowColor))
+                onDispose {}
+            }
+            LoopholeTheme(settings.appearance) {
                 val decided = hasPlaylist.value
                 Box(Modifier.fillMaxSize()) {
                     // The next screen composes under the splash (at launch, or once the logo has
@@ -160,14 +172,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    if (session.visible) {
-                        // The opaque splash covers the window: skip the window background fill.
-                        DisposableEffect(Unit) {
-                            window.setBackgroundDrawable(null)
-                            onDispose { window.setBackgroundDrawableResource(R.color.loophole_background) }
-                        }
-                        SplashScreen(session)
-                    }
+                    if (session.visible) SplashScreen(session)
                 }
             }
         }

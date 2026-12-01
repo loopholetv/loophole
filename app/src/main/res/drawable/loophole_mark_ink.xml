@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The light frame and stand of loophole_mark.xml, same viewport; tinted at draw time. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="32dp"
+    android:viewportWidth="108"
+    android:viewportHeight="96">
+    <group
+        android:translateX="-6"
+        android:translateY="-12">
+        <path
+            android:pathData="M26,16 L94,16 A16,16 0 0 1 110,32 L110,76 A16,16 0 0 1 94,92 L26,92 A16,16 0 0 1 10,76 L10,32 A16,16 0 0 1 26,16 Z"
+            android:strokeColor="#F4F6F7"
+            android:strokeWidth="6" />
+        <path
+            android:pathData="M46,104 L74,104"
+            android:strokeColor="#F4F6F7"
+            android:strokeWidth="6"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

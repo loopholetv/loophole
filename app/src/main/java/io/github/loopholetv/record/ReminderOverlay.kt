@@ -20,7 +20,7 @@ import androidx.core.app.NotificationCompat
 import io.github.loopholetv.MainActivity
 import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelRef
-import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.OverlayColors
 import java.time.ZoneId
 
 internal const val REMINDER_WATCH = "Watch"
@@ -35,16 +35,19 @@ fun playChannelIntent(context: Context, ref: ChannelRef): Intent =
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         .putExtra(EXTRA_PLAY_CHANNEL, playChannelExtra(ref))
 
+private const val BUTTON_TEXT_SP = 14f
+
 /**
  * The reminder as a small window over whatever app is in front: plain views (it must not need a Compose
  * host), focusable so the remote reaches its two buttons. [onAnswer] reports Watch (true) or Dismiss and Back
  * (false). Adding the window can fail (permission withdrawn, no display): [show] then throws, and the caller
- * falls back to the notification.
+ * falls back to the notification. [textScale] is the app's text size factor, read as each reminder shows.
  */
 class ReminderOverlay(
     context: Context,
     private val onAnswer: (id: Long, watch: Boolean) -> Unit,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    private val textScale: () -> Float = { 1f },
 ) : ReminderSurface {
     private val context = context.applicationContext
     private val windows = this.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -89,19 +92,20 @@ class ReminderOverlay(
 
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
 
-    private fun build(p: ReminderPrompt): View {
+    internal fun build(p: ReminderPrompt): View {
         val (headline, detail) = reminderText(p, zone())
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(20), dp(24), dp(20))
             background = GradientDrawable().apply {
-                setColor(Tokens.SurfaceRaised.toArgb())
+                setColor(OverlayColors.surfaceRaised.toArgb())
                 cornerRadius = dp(12).toFloat()
             }
             minimumWidth = dp(420)
         }
-        card.addView(text(headline, 20f, Tokens.OnBackground.toArgb()))
-        card.addView(text(detail, 16f, Tokens.Muted.toArgb()))
+        val scale = textScale()
+        card.addView(text(headline, 20f * scale, OverlayColors.onBackground.toArgb()))
+        card.addView(text(detail, 16f * scale, OverlayColors.muted.toArgb()))
         val buttons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(16), 0, 0)
@@ -112,8 +116,8 @@ class ReminderOverlay(
             if (isBack && event.action == KeyEvent.ACTION_UP) onAnswer(p.id, false)
             isBack
         }
-        buttons.addView(button(REMINDER_WATCH, back) { onAnswer(p.id, true) })
-        buttons.addView(button(REMINDER_DISMISS, back) { onAnswer(p.id, false) })
+        buttons.addView(button(REMINDER_WATCH, scale, back) { onAnswer(p.id, true) })
+        buttons.addView(button(REMINDER_DISMISS, scale, back) { onAnswer(p.id, false) })
         card.addView(buttons)
         return card
     }
@@ -125,8 +129,9 @@ class ReminderOverlay(
         maxLines = 2
     }
 
-    private fun button(label: String, keys: View.OnKeyListener, onClick: () -> Unit) = Button(context).apply {
+    private fun button(label: String, scale: Float, keys: View.OnKeyListener, onClick: () -> Unit) = Button(context).apply {
         text = label
+        textSize = BUTTON_TEXT_SP * scale
         tag = label
         isAllCaps = false
         setOnClickListener { onClick() }

@@ -19,6 +19,7 @@ import io.github.loopholetv.data.repo.errorCopy
 import io.github.loopholetv.data.settings.AUTO_PAST_DAYS
 import io.github.loopholetv.data.db.LockCounts
 import io.github.loopholetv.data.settings.AppSettings
+import io.github.loopholetv.data.settings.AppearanceSettings
 import io.github.loopholetv.data.settings.GuideAction
 import io.github.loopholetv.data.settings.KeyBindings
 import io.github.loopholetv.data.settings.PlayerAction
@@ -686,6 +687,10 @@ class SettingsViewModel(
     /** Changes only the player settings. */
     fun setPlayback(transform: (PlaybackSettings) -> PlaybackSettings) =
         setOption { it.copy(playback = transform(it.playback)) }
+
+    /** Changes only the appearance settings. */
+    fun setAppearance(transform: (AppearanceSettings) -> AppearanceSettings) =
+        setOption { it.copy(appearance = transform(it.appearance)) }
 
     /** Changes only the remote-control settings. */
     fun setRemote(transform: (RemoteSettings) -> RemoteSettings) =

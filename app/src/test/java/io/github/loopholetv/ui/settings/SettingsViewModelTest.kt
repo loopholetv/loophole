@@ -1138,6 +1138,22 @@ class SettingsViewModelTest {
         assertFalse("Playback" in DISABLED_SECTIONS)
     }
 
+    @Test fun setAppearancePersists() = runTest {
+        val f = Fakes(listOf(playlist(1)))
+        val vm = f.vm()
+        vm.setAppearance { it.copy(theme = io.github.loopholetv.data.settings.AppTheme.LIGHT, showNumbers = false) }
+        val a = f.settings.value.appearance
+        assertEquals(io.github.loopholetv.data.settings.AppTheme.LIGHT, a.theme)
+        assertFalse(a.showNumbers)
+        assertEquals(
+            io.github.loopholetv.data.settings.AppearanceSettings(
+                theme = io.github.loopholetv.data.settings.AppTheme.LIGHT, showNumbers = false,
+            ),
+            a,
+        )
+        assertEquals(a, vm.state.value.options.appearance)
+    }
+
     @Test fun pickingBufferWritesPreset() = runTest {
         val f = Fakes(listOf(playlist(1)))
         val vm = f.vm()
@@ -1201,7 +1217,7 @@ class SettingsViewModelTest {
     // --- Remote control page ---
 
     @Test fun remoteSectionEnabled() {
-        assertEquals(listOf("Appearance", "Other"), DISABLED_SECTIONS)
+        assertEquals(listOf("Other"), DISABLED_SECTIONS)
         assertEquals(SettingsPage.Remote, SettingsPage.fromKey("remote"))
         assertEquals(SettingsPage.RemoteButtons(BindingContext.GUIDE), SettingsPage.fromKey("remoteButtons:guide"))
         assertEquals(SettingsPage.Sections, SettingsPage.fromKey("remoteButtons:other"))

@@ -47,10 +47,10 @@ import io.github.loopholetv.ui.common.StopPlaybackOnResume
 import io.github.loopholetv.ui.onboarding.PillButton
 import io.github.loopholetv.ui.parental.LocalLockMarks
 import io.github.loopholetv.ui.parental.LocalPinPrompter
+import io.github.loopholetv.ui.theme.LocalLoopholeColors
 import io.github.loopholetv.ui.theme.Tokens
 
 private val DETAIL_POSTER_WIDTH = 200.dp
-private const val BACKDROP_ALPHA = 0.35f
 private const val FILM_OVERVIEW_LINES = 4
 
 /** The button that drops a wrong TMDB match. */
@@ -154,9 +154,20 @@ internal fun FilmContent(
     }
 }
 
+/**
+ * How strongly the TMDB backdrop shows: [alpha] over the page background, then a [scrim] of the
+ * background colour. A light page gets a fainter backdrop and a scrim, so that even a black
+ * backdrop leaves text on it at 4.5:1; the dark themes show it as they always did.
+ */
+internal class BackdropStyle(val alpha: Float, val scrim: Float)
+
+internal fun backdropStyle(lightTheme: Boolean) =
+    if (lightTheme) BackdropStyle(alpha = 0.2f, scrim = 0.7f) else BackdropStyle(alpha = 0.35f, scrim = 0f)
+
 /** The page background: [Tokens.Background], with the TMDB backdrop dimmed over it when there is one. */
 @Composable
 internal fun DetailBackground(backdropUrl: String?, content: @Composable () -> Unit) {
+    val style = backdropStyle(LocalLoopholeColors.current.isLight)
     Box(Modifier.fillMaxSize().background(Tokens.Background)) {
         if (backdropUrl != null) {
             val context = LocalPlatformContext.current
@@ -165,9 +176,10 @@ internal fun DetailBackground(backdropUrl: String?, content: @Composable () -> U
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alpha = BACKDROP_ALPHA,
+                alpha = style.alpha,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (style.scrim > 0f) Box(Modifier.fillMaxSize().background(Tokens.Background.copy(alpha = style.scrim)))
         }
         content()
     }

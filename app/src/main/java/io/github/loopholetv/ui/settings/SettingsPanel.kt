@@ -65,12 +65,13 @@ sealed interface SettingsPage {
     /** "Film and show details": the TMDB key. */
     data object Details : SettingsPage { override val key = "details" }
     data object Parental : SettingsPage { override val key = "parental" }
+    data object Appearance : SettingsPage { override val key = "appearance" }
     /** The buttons set up for [context], one row each. */
     data class RemoteButtons(val context: BindingContext) : SettingsPage { override val key = "remoteButtons:${context.key}" }
     data object About : SettingsPage { override val key = "about" }
 
     companion object {
-        private val fixed = listOf(Sections, General, Playlists, Epg, Playback, Recordings, Details, Remote, Phone, Parental, About).associateBy { it.key }
+        private val fixed = listOf(Sections, General, Playlists, Epg, Playback, Recordings, Details, Remote, Phone, Appearance, Parental, About).associateBy { it.key }
 
         /** Unknown or malformed keys give [Sections]. */
         fun fromKey(key: String): SettingsPage {
@@ -113,12 +114,14 @@ private fun SettingsPage.title(ui: SettingsUi): String = when (this) {
     SettingsPage.Recordings -> SECTION_RECORDINGS
     SettingsPage.Details -> SECTION_DETAILS
     SettingsPage.Parental -> SECTION_PARENTAL
+    SettingsPage.Appearance -> SECTION_APPEARANCE
     is SettingsPage.RemoteButtons -> context.title
     SettingsPage.About -> "About"
 }
 
 internal const val SECTION_PARENTAL = "Parental controls"
-internal val DISABLED_SECTIONS = listOf("Appearance", "Other")
+internal const val SECTION_APPEARANCE = "Appearance"
+internal val DISABLED_SECTIONS = listOf("Other")
 private const val COMING_LATER = "Coming in a later update"
 
 /**
@@ -260,6 +263,7 @@ fun SettingsPanel(
                 SettingsPage.Phone -> PhonePage(ui, vm, onShowQr = onShowPhoneQr)
                 SettingsPage.Recordings -> RecordingsPage(ui, vm, focusKey, consumeFocus)
                 SettingsPage.Details -> DetailsPage(ui, vm, focusKey, consumeFocus)
+                SettingsPage.Appearance -> AppearancePage(ui, vm, focusKey, consumeFocus)
                 SettingsPage.Parental -> ParentalPage(ui, vm, focusKey, consumeFocus, onTurnOff = vm::requestTurnOff)
                 SettingsPage.About -> AboutPage()
             }
@@ -277,7 +281,7 @@ internal fun playlistRowKey(id: Long) = "row:$id"
 internal fun PillButton(label: String, modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onClick: () -> Unit) =
     OnboardingPillButton(label, selected = false, modifier = modifier, containerColor = Tokens.Surface, onFocus = onFocus, onClick = onClick)
 
-private val SECTIONS = listOf(SettingsPage.General, SettingsPage.Playlists, SettingsPage.Epg, SettingsPage.Playback, SettingsPage.Recordings, SettingsPage.Details, SettingsPage.Remote, SettingsPage.Phone, SettingsPage.Parental, SettingsPage.About)
+private val SECTIONS = listOf(SettingsPage.General, SettingsPage.Playlists, SettingsPage.Epg, SettingsPage.Playback, SettingsPage.Recordings, SettingsPage.Details, SettingsPage.Remote, SettingsPage.Phone, SettingsPage.Appearance, SettingsPage.Parental, SettingsPage.About)
 
 @Composable
 private fun SectionList(focus: SettingsPage, refocus: Int, onOpen: (SettingsPage) -> Unit) {
@@ -293,10 +297,10 @@ private fun SectionList(focus: SettingsPage, refocus: Int, onOpen: (SettingsPage
         SectionItem(SECTION_DETAILS, requesters.getValue(SettingsPage.Details)) { onOpen(SettingsPage.Details) }
         SectionItem("Remote control", requesters.getValue(SettingsPage.Remote)) { onOpen(SettingsPage.Remote) }
         SectionItem(SECTION_COMPANION, requesters.getValue(SettingsPage.Phone)) { onOpen(SettingsPage.Phone) }
-        // Not focusable: D-pad skips them.
-        DISABLED_SECTIONS.take(1).forEach { DisabledSection(it) }
+        SectionItem(SECTION_APPEARANCE, requesters.getValue(SettingsPage.Appearance)) { onOpen(SettingsPage.Appearance) }
         SectionItem(SECTION_PARENTAL, requesters.getValue(SettingsPage.Parental)) { onOpen(SettingsPage.Parental) }
-        DISABLED_SECTIONS.drop(1).forEach { DisabledSection(it) }
+        // Not focusable: D-pad skips them.
+        DISABLED_SECTIONS.forEach { DisabledSection(it) }
         SectionItem("About", requesters.getValue(SettingsPage.About)) { onOpen(SettingsPage.About) }
     }
 }

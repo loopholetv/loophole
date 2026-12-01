@@ -37,7 +37,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -58,6 +57,8 @@ import io.github.loopholetv.ui.setup.PadKeys
 import io.github.loopholetv.ui.setup.Title
 import io.github.loopholetv.ui.setup.digitFor
 import io.github.loopholetv.ui.setup.PAD_GRID_WIDTH
+import io.github.loopholetv.ui.theme.LoopholeDialog
+import io.github.loopholetv.ui.theme.OverlayTheme
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -340,7 +341,7 @@ fun PinPromptHost(
             model.tick()
         }
     }
-    Dialog(
+    LoopholeDialog(
         onDismissRequest = {},
         properties = DialogProperties(
             dismissOnBackPress = false,
@@ -367,7 +368,7 @@ fun PinPromptHost(
                 .padding(horizontal = 48.dp, vertical = 32.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (model.confirming) Confirm(model.confirmFocus) else Entry(model)
+            OverlayTheme { if (model.confirming) Confirm(model.confirmFocus) else Entry(model) }
         }
     }
 }

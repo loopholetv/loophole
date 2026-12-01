@@ -38,6 +38,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import io.github.loopholetv.ui.common.okPress
 import io.github.loopholetv.ui.parental.Padlock
+import io.github.loopholetv.ui.theme.OverlayColors
 import io.github.loopholetv.ui.theme.Tokens
 
 val POSTER_WIDTH = 120.dp
@@ -114,7 +115,7 @@ fun PosterCard(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Tokens.OnBackground,
+                            color = OverlayColors.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -127,7 +128,7 @@ fun PosterCard(
         }
         if (badge != null) QualityBadge(badge, Modifier.align(Alignment.TopEnd))
         if (locked) {
-            Padlock(Modifier.align(Alignment.TopStart).padding(4.dp).background(Color(0xB3000000), BADGE_SHAPE).padding(2.dp))
+            Padlock(Modifier.align(Alignment.TopStart).padding(4.dp).background(Color(0xB3000000), BADGE_SHAPE).padding(2.dp), tint = OverlayColors.accent)
         }
     }
 }
@@ -138,7 +139,7 @@ internal fun QualityBadge(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
-        color = Tokens.OnBackground,
+        color = OverlayColors.onBackground,
         maxLines = 1,
         modifier = modifier.padding(4.dp).testTag(POSTER_BADGE_TAG)
             .background(Color(0xB3000000), BADGE_SHAPE).padding(horizontal = 4.dp, vertical = 1.dp),

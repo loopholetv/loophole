@@ -217,6 +217,7 @@ class PlayerViewModelTest {
         isLocked: suspend (ChannelEntity) -> Boolean = { false },
         schedule: ScheduleActions = NoSchedule,
         recordingChannels: Flow<Set<Long>> = flowOf(emptySet()),
+        hideAfterMs: () -> Long = { OVERLAY_TIMEOUT_MS },
     ): PlayerViewModel {
         source = FakeChannels(channels, favourites).also { it.labels = labels }
         return PlayerViewModel(
@@ -262,6 +263,7 @@ class PlayerViewModelTest {
             isLocked = isLocked,
             schedule = schedule,
             recordingChannels = recordingChannels,
+            hideAfterMs = hideAfterMs,
         )
     }
 
@@ -758,6 +760,56 @@ class PlayerViewModelTest {
         advanceTimeBy(1_001)
         runCurrent()
         assertFalse(vm.state().overlayVisible)
+    }
+
+    @Test fun hideAfterFollowsSetting() = runTest {
+        val vm = vm(FakePlayback(), hideAfterMs = { 8_000L })
+        runCurrent()
+        key(vm, chUp)
+        advanceTimeBy(7_999)
+        runCurrent()
+        assertTrue(vm.state().bannerVisible)
+        advanceTimeBy(2)
+        runCurrent()
+        assertFalse(vm.state().bannerVisible)
+
+        val quick = vm(FakePlayback(), hideAfterMs = { 3_000L })
+        runCurrent()
+        key(quick, chUp)
+        advanceTimeBy(3_001)
+        runCurrent()
+        assertFalse(quick.state().bannerVisible)
+    }
+
+    @Test fun newDelayAppliesOnNextKey() = runTest {
+        var delayMs = 8_000L
+        val vm = vm(FakePlayback(), hideAfterMs = { delayMs })
+        runCurrent()
+        key(vm, chUp)
+        delayMs = 3_000L
+        advanceTimeBy(2_000)
+        runCurrent()
+        vm.onUserInput()
+        advanceTimeBy(2_999)
+        runCurrent()
+        assertTrue(vm.state().bannerVisible)
+        advanceTimeBy(2)
+        runCurrent()
+        assertFalse(vm.state().bannerVisible)
+    }
+
+    @Test fun catchupBarHidesWithSetting() = catchupTest {
+        val playback = FakePlayback()
+        val vm = catchupVm(playback, archiveFrom = archiveStart, hideAfterMs = { 3_000L })
+        assertTrue(vm.barVisible.value)
+        advanceTimeBy(3_001)
+        runCurrent()
+        assertFalse(vm.barVisible.value)
+
+        assertTrue(key(vm, playPause))
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertTrue("paused: the bar stays", vm.barVisible.value)
     }
 
     @Test fun bannerAutoHidesAfterFiveSeconds() = runTest {
@@ -2234,9 +2286,11 @@ class PlayerViewModelTest {
         start: Long = 1,
         favouriteRefs: MutableStateFlow<Set<ChannelRef>> = MutableStateFlow(emptySet()),
         sleepTimer: SleepTimer? = null,
+        hideAfterMs: () -> Long = { OVERLAY_TIMEOUT_MS },
     ): PlayerViewModel = vm(
         playback, channels = catchupList, start = start, favouriteRefs = favouriteRefs, remote = remote,
         archiveFrom = archiveFrom, elapsedMs = { testScheduler.currentTime }, sleepTimer = sleepTimer,
+        hideAfterMs = hideAfterMs,
     ).also { catchupVms += it; runCurrent() }
 
     private val catchupVms = mutableListOf<PlayerViewModel>()

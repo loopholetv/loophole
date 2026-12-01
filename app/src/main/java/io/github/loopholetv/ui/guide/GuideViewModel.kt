@@ -44,6 +44,7 @@ import io.github.loopholetv.data.settings.KeyBindings
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.receiveAsFlow
+import io.github.loopholetv.ui.common.numberedName
 import io.github.loopholetv.ui.manage.EditActions
 import io.github.loopholetv.ui.manage.asEditActions
 import kotlinx.coroutines.CoroutineScope
@@ -133,8 +134,9 @@ fun hasGroupOptions(group: GroupItem): Boolean = group.scope is ChannelScope.Gro
 /** What Move mode reorders: favourites, a channel within its group, or a group. */
 enum class MoveKind { FAVOURITE, GROUP_CHANNEL, GROUP }
 
-/** "guide number  display name": how the preview and the info area name a channel. */
-fun channelLabel(channel: ChannelEntity): String = "${channel.guideNumber}  ${channel.displayName}"
+/** "guide number  display name" (just the name when [showNumber] is off): how the preview and the info area name a channel. */
+fun channelLabel(channel: ChannelEntity, showNumber: Boolean): String =
+    numberedName(channel.guideNumber, channel.displayName, showNumber)
 
 /** Shown in the grid area when playlists exist but every one is turned off. */
 const val ALL_PLAYLISTS_OFF = "All playlists are turned off. Turn one on in Settings \u2192 Playlists."

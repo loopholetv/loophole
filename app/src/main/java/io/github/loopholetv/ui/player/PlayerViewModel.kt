@@ -73,7 +73,7 @@ import java.time.ZoneId
  * Layers: a zap (channel keys, a number jump) shows the slim info banner, which takes no focus.
  * D-pad Up, Down and OK on bare video or under the banner open the full overlay (banner plus
  * channel row, focus on the current tile), where the D-pad navigates the row and OK on a tile
- * changes channel. Both hide after [OVERLAY_TIMEOUT_MS] without input. Held OK or Menu on bare
+ * changes channel. Both hide after [hideAfterMs] without input. Held OK or Menu on bare
  * video or the banner opens the quick menu ([quickMenu]); holding OK on a tile opens that
  * channel's options. A channel set to an external player is handed to that app when it is
  * opened here instead of playing.
@@ -129,6 +129,8 @@ class PlayerViewModel(
     private val schedule: ScheduleActions = NoSchedule,
     /** Ids of the channels recording now. */
     recordingChannels: Flow<Set<Long>> = flowOf(emptySet()),
+    /** How long the overlay, banner and catch-up bar stay up after the last input; read at each restart. */
+    private val hideAfterMs: () -> Long = { OVERLAY_TIMEOUT_MS },
 ) : ViewModel() {
 
     private val toggle = toggleFavourite
@@ -296,6 +298,7 @@ class PlayerViewModel(
             override fun openLive(channel: ChannelEntity) { viewModelScope.launch { open(channel, liveOnly = true) } }
         },
         beforeOpen = { beforePlay(it, false) },
+        hideAfterMs = hideAfterMs,
     )
 
     private val numbers = NumberEntry(viewModelScope, { _ui.value?.numberEntry }, { e -> update { it.copy(numberEntry = e) } }, ::jump)
@@ -795,7 +798,7 @@ class PlayerViewModel(
         update { it.copy(overlayVisible = false, bannerVisible = false, barFocused = false) }
     }
 
-    /** Any key while the banner, overlay or catch-up bar is up restarts its [OVERLAY_TIMEOUT_MS]. */
+    /** Any key while the banner, overlay or catch-up bar is up restarts its hide timer. */
     fun onUserInput() {
         stayAwake()
         catchup.onInput()
@@ -806,7 +809,7 @@ class PlayerViewModel(
     private fun restartHideTimer() {
         overlayJob?.cancel()
         overlayJob = viewModelScope.launch {
-            delay(OVERLAY_TIMEOUT_MS)
+            delay(hideAfterMs())
             overlayJob = null
             update { it.copy(overlayVisible = false, bannerVisible = false, barFocused = false) }
         }

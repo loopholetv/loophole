@@ -1136,10 +1136,10 @@ class GuideViewModelTest {
         backgroundScope.launch { vm.focused.collect {} }
         vm.onFocus(renamed, null)
         runCurrent()
-        assertEquals("101  My News", channelLabel(vm.focused.value!!.channel))
-        assertEquals("1  Ch 1", channelLabel(all[0]))
+        assertEquals("101  My News", channelLabel(vm.focused.value!!.channel, true))
+        assertEquals("1  Ch 1", channelLabel(all[0], true))
         vm.onOk(renamed, null)
-        assertEquals("101  My News", channelLabel(vm.previewing.value!!))
+        assertEquals("101  My News", channelLabel(vm.previewing.value!!, true))
     }
 
     @Test fun allPlaylistsOffShowsMessage() = runTest {
@@ -1224,7 +1224,7 @@ class GuideViewModelTest {
         lookups = listOf(renamed) + all.drop(1)
         vm.onChannelEdited(all[0].id)
         runCurrent()
-        assertEquals("1  Renamed", channelLabel(vm.focused.value!!.channel))
+        assertEquals("1  Renamed", channelLabel(vm.focused.value!!.channel, true))
         assertEquals(renamed, vm.previewing.value)
         assertEquals(listOf(1L), playback.played)
         // Another channel's edit leaves them alone.

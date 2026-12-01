@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The accent-coloured loop and arrowhead of loophole_mark.xml, same viewport; tinted at draw time. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="32dp"
+    android:viewportWidth="108"
+    android:viewportHeight="96">
+    <group
+        android:translateX="-6"
+        android:translateY="-12">
+        <group
+            android:scaleX="0.72"
+            android:scaleY="0.72"
+            android:translateX="17"
+            android:translateY="10">
+            <path
+                android:pathData="M28,82 C28,50 40,30 62,30 C84,30 92,52 80,64 C68,76 50,66 56,54 C62,42 84,46 94,59"
+                android:strokeColor="#0ABAB5"
+                android:strokeWidth="13"
+                android:strokeLineCap="round" />
+            <path
+                android:pathData="M85,63 L99,52 L103,73 Z"
+                android:fillColor="#0ABAB5"
+                android:strokeColor="#0ABAB5"
+                android:strokeWidth="8"
+                android:strokeLineJoin="round" />
+        </group>
+    </group>
+</vector>

@@ -46,10 +46,12 @@ fun VodBar(ui: VodBarUi, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SeekTrack(ui: VodBarUi) {
+    val outline = Tokens.Outline
+    val accent = Tokens.Accent
     Box(
         Modifier.fillMaxWidth().height(8.dp).drawBehind {
-            drawRect(Tokens.Outline, size = size)
-            drawRect(Tokens.Accent, size = Size(size.width * (ui.fraction ?: 0f), size.height))
+            drawRect(outline, size = size)
+            drawRect(accent, size = Size(size.width * (ui.fraction ?: 0f), size.height))
             ui.pendingFraction?.let {
                 val marker = MarkerWidth.toPx()
                 drawRect(Color.White, Offset((size.width * it - marker / 2).coerceIn(0f, size.width - marker), 0f), Size(marker, size.height))

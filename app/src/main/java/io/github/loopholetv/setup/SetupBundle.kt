@@ -8,8 +8,11 @@ import io.github.loopholetv.data.db.GroupSort
 import io.github.loopholetv.data.db.PlaylistType
 import io.github.loopholetv.data.parental.PinHasher
 import io.github.loopholetv.data.settings.AppSettings
+import io.github.loopholetv.data.settings.AppTheme
 import io.github.loopholetv.data.settings.AspectMode
 import io.github.loopholetv.data.settings.BufferPreset
+import io.github.loopholetv.data.settings.PANEL_HIDE_SECONDS
+import io.github.loopholetv.data.settings.PanelOpacity
 import io.github.loopholetv.data.settings.ParentalSettings
 import io.github.loopholetv.data.settings.RemoteSettings
 import io.github.loopholetv.data.settings.SettingsLock
@@ -223,6 +226,12 @@ data class SetupSettings(
     val tmdbKey: String = "",
     /** The PIN's hash and salt, the unlock period and the Settings lock; [ParentalSettings.toString] leaves the hash and salt out. */
     val parental: ParentalSettings = ParentalSettings(),
+    /** Null when the other TV sent none (an older bundle): this TV then keeps its own. */
+    val theme: AppTheme? = null,
+    val showLogos: Boolean? = null,
+    val showNumbers: Boolean? = null,
+    val panelOpacity: PanelOpacity? = null,
+    val panelHideSeconds: Int? = null,
 ) {
     fun applyTo(s: AppSettings): AppSettings = s.copy(
         playlistUpdateHours = playlistUpdateHours,
@@ -252,6 +261,13 @@ data class SetupSettings(
         padAfterMin = padAfterMin,
         tmdbKey = tmdbKey.trim().ifEmpty { s.tmdbKey },
         parental = parental,
+        appearance = s.appearance.copy(
+            theme = theme ?: s.appearance.theme,
+            showLogos = showLogos ?: s.appearance.showLogos,
+            showNumbers = showNumbers ?: s.appearance.showNumbers,
+            panelOpacity = panelOpacity ?: s.appearance.panelOpacity,
+            panelHideSeconds = panelHideSeconds ?: s.appearance.panelHideSeconds,
+        ),
     ).let(::applyStorageTo)
 
     /**
@@ -313,6 +329,11 @@ data class SetupSettings(
             padAfterMin = s.padAfterMin,
             tmdbKey = s.tmdbKey,
             parental = s.parental,
+            theme = s.appearance.theme,
+            showLogos = s.appearance.showLogos,
+            showNumbers = s.appearance.showNumbers,
+            panelOpacity = s.appearance.panelOpacity,
+            panelHideSeconds = s.appearance.panelHideSeconds,
         )
 
         private fun String.ifSmb(s: AppSettings) = if (s.recordStorage == StorageKind.SMB) this else ""
@@ -353,10 +374,17 @@ internal object SetupFields {
         "parental",
         // Split field by field below.
         "playback",
+        // Split field by field below.
+        "appearance",
     )
 
     /** This TV's identity and personal state, and the USB folder (a device-specific address). */
     val APP_NOT_COPIED = setOf("lastGuideScope", "castAllowJoin", "castTvName", "onboardingSkipped", "usbTreeUri", "askedNotifications", "openOnBoot", "openOnWake")
+
+    val APPEARANCE_COPIED = setOf("theme", "showLogos", "showNumbers", "panelOpacity", "panelHideSeconds")
+
+    /** Depends on this TV's screen size and distance. */
+    val APPEARANCE_NOT_COPIED = setOf("textSize", "rowHeight")
 
     val PLAYBACK_COPIED = setOf("bufferPreset", "audioLanguage", "subtitleLanguage", "subtitleStyle", "pipOnHome", "autoPlayNext")
 
@@ -648,6 +676,11 @@ object SetupJson {
         w.name("parentalPinSalt").value(s.parental.pinSalt)
         w.name("parentalUnlockMinutes").value(s.parental.unlockMinutes.toLong())
         w.name("parentalSettingsLock").value(s.parental.settingsLock.name)
+        w.name("appearanceTheme").value(s.theme?.name)
+        w.name("appearanceShowLogos").value(s.showLogos)
+        w.name("appearanceShowNumbers").value(s.showNumbers)
+        w.name("appearancePanelOpacity").value(s.panelOpacity?.name)
+        w.name("appearancePanelHideSeconds").value(s.panelHideSeconds?.toLong())
         w.endObject()
     }
 
@@ -832,6 +865,11 @@ object SetupJson {
             padAfterMin = v.int("padAfterMin")?.takeIf { it in AppSettings.PAD_CHOICES } ?: d.padAfterMin,
             tmdbKey = v.string("tmdbKey") ?: d.tmdbKey,
             parental = readParental(v),
+            theme = v.enumOrNull<AppTheme>("appearanceTheme"),
+            showLogos = v.bool("appearanceShowLogos"),
+            showNumbers = v.bool("appearanceShowNumbers"),
+            panelOpacity = v.enumOrNull<PanelOpacity>("appearancePanelOpacity"),
+            panelHideSeconds = v.int("appearancePanelHideSeconds")?.takeIf { it in PANEL_HIDE_SECONDS },
         )
     }
 
@@ -1063,6 +1101,10 @@ object SetupJson {
 
         /** An unknown name (a newer version's value) gives [default]. */
         inline fun <reified E : Enum<E>> enum(key: String, default: E): E =
-            string(key)?.let { s -> enumValues<E>().firstOrNull { it.name == s } } ?: default
+            enumOrNull<E>(key) ?: default
+
+        /** An unknown or missing name is null. */
+        inline fun <reified E : Enum<E>> enumOrNull(key: String): E? =
+            string(key)?.let { s -> enumValues<E>().firstOrNull { it.name == s } }
     }
 }

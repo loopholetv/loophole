@@ -50,6 +50,7 @@ internal fun playerViewModelFactory(channelId: Long, scope: ChannelScope, archiv
                 isLocked = { ch -> !c.parentalLock.isUnlocked && c.db.lockDao().isChannelLocked(ch.playlistId, ch.key) },
                 schedule = c.scheduleActions,
                 recordingChannels = c.recordingRunner.active.map { it.bookedChannelIds() },
+                hideAfterMs = { c.settingsSnapshot.current.appearance.panelHideMs },
             )
         }
     }

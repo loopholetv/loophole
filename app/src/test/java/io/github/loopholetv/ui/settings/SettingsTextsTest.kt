@@ -6,6 +6,20 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SettingsTextsTest {
+    @Test fun appearanceRowsInOrder() {
+        assertEquals(
+            listOf("Theme", "Text size", "Guide row height", "Channel logos", "Channel numbers", "Player panel", "Hide player panel after"),
+            appearanceRowLabels(),
+        )
+    }
+
+    @Test fun hideAfterTexts() {
+        assertEquals(
+            listOf("3 seconds", "5 seconds", "8 seconds", "15 seconds"),
+            io.github.loopholetv.data.settings.PANEL_HIDE_SECONDS.map(::hideAfterText),
+        )
+    }
+
     @Test fun settingsSectionIsCalledCompanion() {
         assertEquals("Companion", SECTION_COMPANION)
     }

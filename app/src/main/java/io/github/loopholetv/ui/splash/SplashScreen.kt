@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import io.github.loopholetv.R
-import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.Palettes
 import kotlin.math.sqrt
 
 /** Local radius of every gradient; shapes are scaled from it, so each brush is built once. */
@@ -153,7 +153,7 @@ private fun Modifier.smallScaledLayer(): Modifier = layout { measurable, constra
 }
 
 private fun DrawScope.drawBackground(t: Long) {
-    drawRect(Tokens.Background)
+    drawRect(Palettes.DarkTeal.background)
     drawGlows(t)
     drawVignette()
     drawHalo(SplashMotion.haloAlpha(t))

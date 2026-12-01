@@ -36,6 +36,11 @@ import io.github.loopholetv.ui.guide.GuideFormat
 import io.github.loopholetv.ui.guide.isAiring
 import io.github.loopholetv.ui.guide.minutesLeft
 import io.github.loopholetv.ui.guide.progress
+import io.github.loopholetv.ui.common.Badge
+import io.github.loopholetv.ui.common.ChannelBadge
+import io.github.loopholetv.ui.common.badgeFor
+import io.github.loopholetv.ui.common.numberedName
+import io.github.loopholetv.ui.theme.LocalAppearance
 import io.github.loopholetv.ui.theme.Tokens
 
 private val ChipShape = RoundedCornerShape(4.dp)
@@ -61,7 +66,9 @@ fun InfoBar(ui: PlayerUi, format: GuideFormat, modifier: Modifier = Modifier, ca
     // Read here, not by the caller: the replayed programme's state changes every second.
     val catchup = catchup()
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        ChannelBadge(ui.channel.displayLogo, ui.channel.guideNumber, width = 132.dp, height = 74.dp)
+        val appearance = LocalAppearance.current
+        val badge = badgeFor(ui.channel.displayLogo, ui.channel.guideNumber, appearance.showLogos, appearance.showNumbers)
+        ChannelBadge(badge, width = 132.dp, height = 74.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = catchup?.title ?: now?.title ?: "No information",
@@ -96,7 +103,7 @@ fun InfoBar(ui: PlayerUi, format: GuideFormat, modifier: Modifier = Modifier, ca
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "${ui.channel.guideNumber}  ${ui.channel.displayName}",
+                    text = numberedName(ui.channel.guideNumber, ui.channel.displayName, badge is Badge.Logo && appearance.showNumbers),
                     style = MaterialTheme.typography.titleMedium,
                     color = Tokens.OnBackground,
                     maxLines = 1,
@@ -134,25 +141,4 @@ private fun ProgressBar(fraction: Float, modifier: Modifier) {
 @Composable
 fun FavouriteStar(style: TextStyle, modifier: Modifier = Modifier) {
     Text("★", style = style, color = Tokens.Accent, maxLines = 1, modifier = modifier)
-}
-
-/** The channel's logo at a fixed size, or its number on a plain badge when it has none. */
-@Composable
-fun ChannelBadge(logo: String?, number: Int, width: Dp, height: Dp, modifier: Modifier = Modifier) {
-    val context = LocalPlatformContext.current
-    Box(
-        modifier.size(width, height).background(Tokens.SurfaceRaised, RoundedCornerShape(6.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (logo != null) {
-            val request = remember(logo) {
-                // Decode at about the on-screen size (2x for 1080p panels), never the source size.
-                ImageRequest.Builder(context).data(logo).size((width.value * 2).toInt(), (height.value * 2).toInt())
-                    .crossfade(false).build()
-            }
-            AsyncImage(model = request, contentDescription = null, modifier = Modifier.fillMaxSize().padding(6.dp))
-        } else {
-            Text(number.toString(), style = MaterialTheme.typography.headlineSmall, color = Tokens.OnBackground)
-        }
-    }
 }

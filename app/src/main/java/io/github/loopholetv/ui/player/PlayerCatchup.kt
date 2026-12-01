@@ -46,7 +46,7 @@ internal interface CatchupHost {
  * resume from after the app was in the background.
  *
  * The bar shows when an archive (or a live pause) starts and on [showBar] (OK, a seek, a pause);
- * it hides [OVERLAY_TIMEOUT_MS] after the last input while playing, but stays while paused.
+ * it hides [hideAfterMs] after the last input while playing, but stays while paused.
  */
 internal class PlayerCatchup(
     private val playback: Playback,
@@ -57,6 +57,7 @@ internal class PlayerCatchup(
     private val scope: CoroutineScope,
     private val host: CatchupHost,
     beforeOpen: suspend (ChannelEntity) -> Boolean = { true },
+    private val hideAfterMs: () -> Long = { OVERLAY_TIMEOUT_MS },
 ) {
     val controller = CatchupController(playback, programmes, clock, elapsedMs, format.zone, scope, host::openLive, beforeOpen)
 
@@ -218,7 +219,7 @@ internal class PlayerCatchup(
         _barVisible.value = false
     }
 
-    /** Any input while the bar shows keeps it up for another [OVERLAY_TIMEOUT_MS]. */
+    /** Any input while the bar shows keeps it up for another hide delay. */
     fun onInput() {
         if (_barVisible.value) restartHideTimer()
     }
@@ -226,7 +227,7 @@ internal class PlayerCatchup(
     private fun restartHideTimer() {
         hideJob?.cancel()
         hideJob = scope.launch {
-            delay(OVERLAY_TIMEOUT_MS)
+            delay(hideAfterMs())
             hideJob = null
             if (!paused) _barVisible.value = false
         }

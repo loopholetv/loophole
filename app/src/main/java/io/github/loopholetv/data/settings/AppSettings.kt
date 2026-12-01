@@ -105,6 +105,7 @@ data class AppSettings(
     /** Open Loophole when this TV wakes from standby or its screensaver. */
     val openOnWake: Boolean = false,
     val parental: ParentalSettings = ParentalSettings(),
+    val appearance: AppearanceSettings = AppearanceSettings(),
 ) {
     /** Leaves out the SMB password and the TMDB key; [parental] masks its own hash and salt. */
     override fun toString(): String =
@@ -118,7 +119,7 @@ data class AppSettings(
             "recordStorage=$recordStorage, smbHost=$smbHost, smbShare=$smbShare, smbFolder=$smbFolder, " +
             "smbUser=$smbUser, smbDomain=$smbDomain, nfsHost=$nfsHost, nfsExport=$nfsExport, nfsFolder=$nfsFolder, " +
             "usbTreeUri=$usbTreeUri, reminderLeadMin=$reminderLeadMin, reminderAutoSwitch=$reminderAutoSwitch, " +
-            "padBeforeMin=$padBeforeMin, padAfterMin=$padAfterMin, askedNotifications=$askedNotifications, openOnBoot=$openOnBoot, openOnWake=$openOnWake, parental=$parental)"
+            "padBeforeMin=$padBeforeMin, padAfterMin=$padAfterMin, askedNotifications=$askedNotifications, openOnBoot=$openOnBoot, openOnWake=$openOnWake, parental=$parental, appearance=$appearance)"
 
     companion object {
         val PAD_CHOICES = listOf(0, 1, 2, 5, 10, 15, 30)

@@ -26,6 +26,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -46,8 +48,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -68,6 +70,8 @@ import io.github.loopholetv.ui.parental.lockRailAction
 import io.github.loopholetv.ui.parental.lockRailLabel
 import io.github.loopholetv.ui.settings.allSettingsGuardsOutside
 import io.github.loopholetv.ui.settings.focusSoon
+import io.github.loopholetv.ui.theme.LocalAppearance
+import io.github.loopholetv.ui.theme.LocalSizes
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -104,6 +108,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.sign
 import java.time.Instant
 
 private const val CLOCK_TICK_MS = 15_000L
@@ -357,13 +362,16 @@ fun GuideScreen(
     val openSearch by rememberUpdatedState(onSearch)
     val openSettings by rememberUpdatedState(onSettings)
     val rows by rememberUpdatedState(channels)
+    // Whole guide rows on screen (set by the layout below): a page moves by that many.
+    val shownRows = remember { mutableIntStateOf(GUIDE_ROWS) }
     LaunchedEffect(vm) {
         vm.events.collect { event ->
             when (event) {
                 is GuideEvent.PageRows -> {
                     val focusedId = vm.focused.value?.channel?.id
                     val focusedIndex = rows.itemSnapshotList.indexOfFirst { it != null && it.id == focusedId }
-                    val target = pageTarget(listState.firstVisibleItemIndex, focusedIndex, rows.itemCount, event.rows)
+                    val page = shownRows.intValue
+                    val target = pageTarget(listState.firstVisibleItemIndex, focusedIndex, rows.itemCount, event.rows.sign * page, page)
                     if (target.focus < 0) return@collect
                     listState.scrollToItem(target.firstVisible)
                     focusTarget = rows.peek(target.focus)?.id
@@ -619,7 +627,8 @@ fun GuideScreen(
         }
     }
 
-    val moveTitle = movingGroup?.label ?: moving?.let(::channelLabel)
+    val showNumbers = LocalAppearance.current.showNumbers
+    val moveTitle = movingGroup?.label ?: moving?.let { channelLabel(it, showNumbers) }
 
     /**
      * Page, day and the other remappable buttons, wherever focus is (a row, the preview, the
@@ -640,6 +649,7 @@ fun GuideScreen(
     // No background here: the NavHost already paints it (avoids a full-screen overdraw layer).
     // The preview takes what is left once exactly 8 rows fit below the header: at 1080p
     // (540 dp tall) 12 + 141 preview + 8 + 22 group name + 28 header + 8 × 37 rows (3 apart) + 12.
+    // Other row heights and text sizes keep that preview at least and show whole rows (guideLayout).
     // Read in the layout phase only (below): the slide relayouts, it doesn't recompose the screen.
     val groupsWidth = animateDpAsState(
         targetValue = if (groupsShown) GROUPS_WIDTH else 0.dp,
@@ -651,7 +661,11 @@ fun GuideScreen(
     // without moving focus. Bound buttons are never arrows, OK, Back or Menu.
     Box(Modifier.fillMaxSize().onPreviewKeyEvent(::onGuideButton)) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = RAIL_WIDTH + 8.dp, end = 24.dp, top = 12.dp, bottom = 12.dp)) {
-            val previewHeight = guidePreviewHeight(maxHeight)
+            val sizes = LocalSizes.current
+            // The same snapped height the grid's rows get (rememberGuideCellStyle).
+            val layout = guideLayout(maxHeight, snapRowHeight(sizes.guideRow, LocalDensity.current.density), sizes.textScale)
+            val previewHeight = layout.previewHeight
+            SideEffect { shownRows.intValue = layout.rows }
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().height(previewHeight), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     PreviewPane(
@@ -726,7 +740,7 @@ fun GuideScreen(
                                 layout(width, placeable.height) { placeable.place(0, 0) }
                             }
                             .fillMaxHeight().clipToBounds()
-                            .padding(top = GROUP_NAME_HEIGHT + HEADER_HEIGHT, end = 8.dp)
+                            .padding(top = sizes.text(GROUP_NAME_HEIGHT + HEADER_HEIGHT), end = 8.dp)
                             .onFocusChanged {
                                 if (!it.hasFocus) focusedGroup = null
                                 if (it.hasFocus) focusMovedTo(GuideArea.Groups)
@@ -741,7 +755,7 @@ fun GuideScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             // At least its line; a larger font scale grows it (rather than clipping the name).
-                            modifier = Modifier.fillMaxWidth().heightIn(min = GROUP_NAME_HEIGHT).padding(start = 8.dp, top = 1.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = sizes.text(GROUP_NAME_HEIGHT)).padding(start = 8.dp, top = 1.dp),
                         )
                         GuideGrid(
                             channels = channels,
@@ -896,7 +910,7 @@ fun GuideScreen(
                 },
             )
         }
-        ChannelOptionsDialog(title = channelOptionsTitle(channel), options = list, onDismiss = { closeOptions(back) })
+        ChannelOptionsDialog(title = channelOptionsTitle(channel, LocalAppearance.current.showNumbers), options = list, onDismiss = { closeOptions(back) })
     }
 
     channelEdit?.let { pending ->

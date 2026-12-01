@@ -48,9 +48,11 @@ import io.github.loopholetv.ui.common.ChannelOptionsDialog
 import io.github.loopholetv.ui.common.HeldKeyGate
 import io.github.loopholetv.ui.common.KeyPhase
 import io.github.loopholetv.ui.common.channelOptionsTitle
+import io.github.loopholetv.ui.common.numberedName
 import io.github.loopholetv.ui.common.isOkKey
 import io.github.loopholetv.ui.guide.moveStepFor
 import io.github.loopholetv.ui.parental.LocalLockMarks
+import io.github.loopholetv.ui.theme.LocalAppearance
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -175,6 +177,7 @@ private fun GroupPage(vm: ManageViewModel, title: String, group: EditorGroupItem
         if (edit == GroupEdit.Move) onMoveGroup() else groupEdit = edit
     }
     val optionCount = groupOptions.size
+    val showNumbers = LocalAppearance.current.showNumbers
     val movingId = moving?.id
     KeepMovingRowInView(list, movingId, target) {
         // The channel rows come after the group's option rows.
@@ -215,7 +218,7 @@ private fun GroupPage(vm: ManageViewModel, title: String, group: EditorGroupItem
                     }
                 }
                 EditorRow(
-                    headline = "${c.guideNumber}  ${c.displayName}",
+                    headline = numberedName(c.guideNumber, c.displayName, showNumbers),
                     trailing = row.tags.takeIf { it.isNotEmpty() }?.joinToString(", "),
                     moving = isMoving,
                     modifier = if (isMoving || c.id == focusId) Modifier.focusRequester(target) else Modifier,
@@ -228,7 +231,7 @@ private fun GroupPage(vm: ManageViewModel, title: String, group: EditorGroupItem
     options?.let { row ->
         val c = row.channel
         ChannelOptionsDialog(
-            title = channelOptionsTitle(c),
+            title = channelOptionsTitle(c, showNumbers),
             options = channelEditOptions(
                 c, hidden = row.hidden, canMove = true, playback = rememberChannelPlayback(c) ?: ChannelPlaybackPrefs.NONE,
                 locked = row.locked, lockAvailable = lockAvailable,

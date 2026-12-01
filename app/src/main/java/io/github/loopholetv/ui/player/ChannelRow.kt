@@ -34,10 +34,20 @@ import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.db.displayLogo
 import io.github.loopholetv.data.db.displayName
 import io.github.loopholetv.data.db.ref
+import io.github.loopholetv.ui.common.Badge
+import io.github.loopholetv.ui.common.ChannelBadge
+import io.github.loopholetv.ui.common.badgeFor
+import io.github.loopholetv.ui.common.numberedName
 import io.github.loopholetv.ui.common.okPress
 import io.github.loopholetv.ui.guide.tryFocus
 import io.github.loopholetv.ui.parental.LocalLockMarks
 import io.github.loopholetv.ui.parental.Padlock
+import io.github.loopholetv.ui.theme.LocalAppearance
+import io.github.loopholetv.ui.theme.LocalLoopholeColors
+import io.github.loopholetv.ui.theme.PanelAlphas
+import io.github.loopholetv.ui.theme.panelAlphas
+import io.github.loopholetv.ui.theme.tileFill
+import io.github.loopholetv.ui.theme.LocalSizes
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.delay
 
@@ -73,6 +83,7 @@ fun ChannelRow(
     /** False while another control (the catch-up bar) takes the focus when the row appears. */
     autoFocus: Boolean = true,
 ) {
+    val alphas = panelAlphas(LocalAppearance.current.panelOpacity)
     val focusOnShow by rememberUpdatedState(autoFocus)
     val listState = rememberLazyListState()
     val current = remember { FocusRequester() }
@@ -101,18 +112,19 @@ fun ChannelRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
-        item(key = "guide") { LabelTile("TV guide", onGuide) }
+        item(key = "guide") { LabelTile("TV guide", alphas, onGuide) }
         if (history) {
-            item(key = "channels") { LabelTile("Channels", onChannels) }
+            item(key = "channels") { LabelTile("Channels", alphas, onChannels) }
         } else {
-            item(key = "history") { LabelTile("History", onHistory) }
+            item(key = "history") { LabelTile("History", alphas, onHistory) }
         }
         if (emptyHistory) {
-            item(key = "empty") { LabelTile("No recently watched channels", onClick = {}, Modifier.focusRequester(current)) }
+            item(key = "empty") { LabelTile("No recently watched channels", alphas, onClick = {}, Modifier.focusRequester(current)) }
         }
         items(count = row.channels.size, key = { row.channels[it].id }) { i ->
             val channel = row.channels[i]
             ChannelTile(
+                alphas = alphas,
                 channel = channel,
                 title = row.titles[channel.id],
                 favourite = channel.ref in favourites,
@@ -130,6 +142,7 @@ fun ChannelRow(
 
 @Composable
 private fun Tile(
+    alphas: PanelAlphas,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -140,18 +153,18 @@ private fun Tile(
     Column(
         verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .size(TileWidth, TileHeight)
+            .size(TileWidth, LocalSizes.current.text(TileHeight))
             // OK clicks on release; held (or Menu) it long-clicks instead.
             .okPress(onClick, onLongClick)
             .focusable(interactionSource = interaction)
-            .background(if (focused) Tokens.FocusFill else Tokens.Surface.copy(alpha = 0.92f), TileShape)
+            .background(tileFill(focused, LocalLoopholeColors.current, alphas), TileShape)
             .padding(12.dp),
     ) { content(focused) }
 }
 
 @Composable
-private fun LabelTile(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Tile(onClick, onLongClick = null, modifier) { focused ->
+private fun LabelTile(label: String, alphas: PanelAlphas, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Tile(alphas, onClick, onLongClick = null, modifier) { focused ->
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
@@ -165,6 +178,7 @@ private fun LabelTile(label: String, onClick: () -> Unit, modifier: Modifier = M
 
 @Composable
 private fun ChannelTile(
+    alphas: PanelAlphas,
     channel: ChannelEntity,
     title: String?,
     favourite: Boolean,
@@ -172,19 +186,21 @@ private fun ChannelTile(
     onLongClick: () -> Unit,
     modifier: Modifier,
 ) {
-    Tile(onClick, onLongClick, modifier) { focused ->
+    Tile(alphas, onClick, onLongClick, modifier) { focused ->
         val primary = if (focused) Tokens.OnFocus else Tokens.OnBackground
         val secondary = if (focused) Tokens.OnFocus.copy(alpha = 0.7f) else Tokens.Muted
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ChannelBadge(channel.displayLogo, channel.guideNumber, width = 64.dp, height = 36.dp)
+            val appearance = LocalAppearance.current
+            val badge = badgeFor(channel.displayLogo, channel.guideNumber, appearance.showLogos, appearance.showNumbers)
+            ChannelBadge(badge, width = 64.dp, height = 36.dp)
             Text(
                 // Without a logo the badge already shows the number.
-                text = if (channel.displayLogo != null) "${channel.guideNumber}  ${channel.displayName}" else channel.displayName,
+                text = numberedName(channel.guideNumber, channel.displayName, badge is Badge.Logo && appearance.showNumbers),
                 style = MaterialTheme.typography.labelLarge,
                 color = primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
+                modifier = Modifier.padding(start = if (badge is Badge.None) 0.dp else 8.dp).weight(1f, fill = false),
             )
             if (LocalLockMarks.current.channelOrGroup(channel.playlistId, channel.key, channel.groupTitle)) {
                 Padlock(Modifier.padding(start = 4.dp))

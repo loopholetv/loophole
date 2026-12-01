@@ -7,10 +7,14 @@ import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.db.PlaylistType
 import io.github.loopholetv.data.db.ShowPrefsEntity
 import io.github.loopholetv.data.settings.AppSettings
+import io.github.loopholetv.data.settings.AppTheme
+import io.github.loopholetv.data.settings.AppearanceSettings
 import io.github.loopholetv.data.settings.AspectMode
 import io.github.loopholetv.data.settings.BufferPreset
 import io.github.loopholetv.data.settings.GuideAction
+import io.github.loopholetv.data.settings.GuideRowHeight
 import io.github.loopholetv.data.settings.KeyBindings
+import io.github.loopholetv.data.settings.PanelOpacity
 import io.github.loopholetv.data.settings.ParentalSettings
 import io.github.loopholetv.data.settings.PlaybackSettings
 import io.github.loopholetv.data.settings.PlayerAction
@@ -21,6 +25,9 @@ import io.github.loopholetv.data.settings.SubtitleColour
 import io.github.loopholetv.data.settings.SubtitleEdge
 import io.github.loopholetv.data.settings.SubtitleSize
 import io.github.loopholetv.data.settings.SubtitleStyle
+import io.github.loopholetv.data.settings.TextSize
+import io.github.loopholetv.backup.BackupFile
+import io.github.loopholetv.backup.BackupRead
 import io.github.loopholetv.record.storage.StorageKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -318,6 +325,7 @@ class SetupBundleTest {
         assertClassified(PlaybackSettings::class.java, SetupFields.PLAYBACK_COPIED, SetupFields.PLAYBACK_NOT_COPIED)
         assertClassified(SubtitleStyle::class.java, SetupFields.SUBTITLE_STYLE_COPIED, emptySet())
         assertClassified(RemoteSettings::class.java, SetupFields.REMOTE_COPIED, emptySet())
+        assertClassified(AppearanceSettings::class.java, SetupFields.APPEARANCE_COPIED, SetupFields.APPEARANCE_NOT_COPIED)
     }
 
     @Test
@@ -513,6 +521,49 @@ class SetupBundleTest {
             ),
             result,
         )
+    }
+
+    @Test
+    fun lookIsCopiedButSizesAreNot() {
+        val source = AppSettings(
+            appearance = AppearanceSettings(
+                AppTheme.LIGHT, TextSize.EXTRA_LARGE, GuideRowHeight.COMPACT, false, false, PanelOpacity.STRONG, 15,
+            ),
+        )
+        val target = AppSettings(appearance = AppearanceSettings(textSize = TextSize.LARGE, rowHeight = GuideRowHeight.LARGE))
+        val bundle = sampleBundle().copy(settings = SetupSettings.from(source))
+        val decoded = decode(SetupJson.encode(bundle))!!
+        assertEquals(
+            AppearanceSettings(AppTheme.LIGHT, TextSize.LARGE, GuideRowHeight.LARGE, false, false, PanelOpacity.STRONG, 15),
+            decoded.settings.applyTo(target).appearance,
+        )
+    }
+
+    private val thisTvsLook = AppearanceSettings(
+        theme = AppTheme.SLATE_BLUE, showLogos = false, showNumbers = false, panelOpacity = PanelOpacity.MEDIUM, panelHideSeconds = 8,
+    )
+
+    private fun readFixture(transform: (String) -> String = { it }): SetupBundle {
+        val text = javaClass.classLoader!!.getResourceAsStream("fixtures/backup/bundle2.loophole")!!.readBytes().toString(Charsets.UTF_8)
+        val bytes = transform(text).toByteArray()
+        return (BackupFile.read(bytes.inputStream(), null, ::stage) as BackupRead.Contents).bundle
+    }
+
+    @Test
+    fun olderBundleKeepsThisTvsLook() {
+        val older = readFixture()
+        assertEquals(thisTvsLook, older.settings.applyTo(AppSettings(appearance = thisTvsLook)).appearance)
+    }
+
+    @Test
+    fun unknownAppearanceValuesKeepThisTvsLook() {
+        val odd = readFixture {
+            it.replace(
+                "\"settings\": {",
+                "\"settings\": {\"appearanceTheme\":\"SEPIA\",\"appearancePanelHideSeconds\":7,",
+            )
+        }
+        assertEquals(thisTvsLook, odd.settings.applyTo(AppSettings(appearance = thisTvsLook)).appearance)
     }
 
     private fun assertClassified(type: Class<*>, copied: Set<String>, notCopied: Set<String>) {

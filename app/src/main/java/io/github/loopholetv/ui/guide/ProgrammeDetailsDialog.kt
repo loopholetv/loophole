@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -21,6 +20,7 @@ import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ProgrammeEntity
 import io.github.loopholetv.record.Mark
 import io.github.loopholetv.ui.onboarding.PillButton
+import io.github.loopholetv.ui.theme.LoopholeDialog
 import io.github.loopholetv.ui.theme.Tokens
 
 /** A programme's details open for [programme] on [channel]. */
@@ -77,7 +77,7 @@ fun ProgrammeDetailsDialog(
 ) {
     val first = remember { FocusRequester() }
     LaunchedEffect(booked == null) { if (booked != null || !bookable) first.tryFocus() }
-    Dialog(onDismissRequest = onClose) {
+    LoopholeDialog(onDismissRequest = onClose) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier

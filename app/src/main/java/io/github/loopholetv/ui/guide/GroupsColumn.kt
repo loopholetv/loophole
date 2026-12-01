@@ -33,7 +33,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -43,10 +45,17 @@ import io.github.loopholetv.ui.common.OkPressTracker
 import io.github.loopholetv.ui.common.okPress
 import io.github.loopholetv.ui.parental.LocalLockMarks
 import io.github.loopholetv.ui.parental.Padlock
-import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.LocalLoopholeColors
+import io.github.loopholetv.ui.theme.LocalSizes
+import io.github.loopholetv.ui.theme.LoopholeColors
 
+/** A playlist's heading at the normal text size (it grows with the text). */
 private val HEADING_HEIGHT = 30.dp
-private val GroupShape = RoundedCornerShape(ROW_HEIGHT / 2)
+
+/** The sizes the group rows draw with, made once per list. */
+private class GroupRowSize(val height: Dp) {
+    val shape = RoundedCornerShape(height / 2)
+}
 
 /**
  * Groups list. Focusing a group switches the channel list (debounced in the view model); OK switches
@@ -80,6 +89,11 @@ fun GroupsColumn(
     targetFocus: FocusRequester = remember { FocusRequester() },
 ) {
     val selectedRequester = selectedFocus
+    val colors = LocalLoopholeColors.current
+    val sizes = LocalSizes.current
+    val density = LocalDensity.current.density
+    val rowSize = remember(sizes.guideRow, density) { GroupRowSize(snapRowHeight(sizes.guideRow, density)) }
+    val headingHeight = sizes.text(HEADING_HEIGHT)
     val listState = rememberLazyListState()
     val moving by rememberUpdatedState(movingScope)
     val moveOk = remember { OkPressTracker() }
@@ -119,15 +133,17 @@ fun GroupsColumn(
                 is GroupEntry.Heading -> Text(
                     text = entry.name,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Tokens.Muted,
+                    color = colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().height(HEADING_HEIGHT).padding(start = 14.dp, top = 12.dp),
+                    modifier = Modifier.fillMaxWidth().height(headingHeight).padding(start = 14.dp, top = 12.dp),
                 )
                 is GroupEntry.Item -> {
                     val g = entry.group
                     GroupRowItem(
                         group = g,
+                        colors = colors,
+                        size = rowSize,
                         selected = g.scope == selected,
                         moving = g.scope == movingScope,
                         onClick = { onSelect(g.scope) },
@@ -153,6 +169,8 @@ private fun GroupEntry.key(): String = when (this) {
 @Composable
 private fun GroupRowItem(
     group: GroupItem,
+    colors: LoopholeColors,
+    size: GroupRowSize,
     selected: Boolean,
     moving: Boolean,
     onClick: () -> Unit,
@@ -163,9 +181,9 @@ private fun GroupRowItem(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val text = when {
-        focused -> Tokens.OnFocus
-        selected -> Tokens.Accent
-        else -> Tokens.OnBackground
+        focused -> colors.onFocus
+        selected -> colors.accent
+        else -> colors.onBackground
     }
     val scope = group.scope
     val locked = scope is ChannelScope.Group && LocalLockMarks.current.group(scope.playlistId, scope.title)
@@ -173,13 +191,13 @@ private fun GroupRowItem(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .height(ROW_HEIGHT)
+            .height(size.height)
             .onFocusChanged { if (it.isFocused) onFocused() }
             // OK clicks on release; held OK (or Menu) opens the group's options.
             .okPress(onClick = onClick, onLongClick = onLongPress)
             .focusable(interactionSource = interaction)
-            .background(if (focused) Tokens.FocusFill else Color.Transparent, GroupShape)
-            .then(if (moving) Modifier.border(2.dp, Tokens.Accent, GroupShape) else Modifier)
+            .background(if (focused) colors.focusFill else Color.Transparent, size.shape)
+            .then(if (moving) Modifier.border(2.dp, colors.accent, size.shape) else Modifier)
             .padding(horizontal = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
@@ -191,12 +209,12 @@ private fun GroupRowItem(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (locked) Padlock(Modifier.padding(start = 6.dp))
+            if (locked) Padlock(Modifier.padding(start = 6.dp), tint = colors.accent)
         }
         Text(
             text = group.count.toString(),
             style = MaterialTheme.typography.labelSmall,
-            color = if (focused) Tokens.OnFocus else Tokens.Muted,
+            color = if (focused) colors.onFocus else colors.muted,
             modifier = Modifier.padding(start = 6.dp),
         )
     }

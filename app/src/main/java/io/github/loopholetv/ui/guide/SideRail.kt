@@ -10,10 +10,12 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,6 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -208,11 +211,21 @@ private fun RailLogo(expanded: Boolean) {
             .wrapContentWidth(Alignment.Start, unbounded = true)
             .padding(start = 4.dp),
     ) {
-        Image(painterResource(R.drawable.loophole_mark), contentDescription = null, modifier = Modifier.size(MARK_WIDTH, LOGO_HEIGHT))
+        Box(Modifier.size(MARK_WIDTH, LOGO_HEIGHT)) {
+            Image(
+                painterResource(R.drawable.loophole_mark_accent), contentDescription = null,
+                colorFilter = ColorFilter.tint(Tokens.Accent), modifier = Modifier.fillMaxSize(),
+            )
+            Image(
+                painterResource(R.drawable.loophole_mark_ink), contentDescription = null,
+                colorFilter = ColorFilter.tint(Tokens.OnBackground), modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (word > 0f) {
             Image(
                 painterResource(R.drawable.loophole_wordmark),
                 contentDescription = null,
+                colorFilter = ColorFilter.tint(Tokens.OnBackground),
                 modifier = Modifier
                     .size(WORDMARK_WIDTH, LOGO_HEIGHT)
                     .graphicsLayer {

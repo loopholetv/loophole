@@ -79,7 +79,10 @@ import io.github.loopholetv.ui.manage.ChannelEditHost
 import io.github.loopholetv.ui.manage.channelEditOptions
 import io.github.loopholetv.ui.parental.LocalLockMarks
 import io.github.loopholetv.ui.manage.rememberChannelPlayback
+import io.github.loopholetv.ui.theme.LocalAppearance
+import io.github.loopholetv.ui.theme.OverlayTheme
 import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.panelAlphas
 import kotlinx.coroutines.delay
 import java.time.Instant
 
@@ -218,202 +221,204 @@ fun PlayerScreen(
     var watchLiveFocused by remember { mutableStateOf(false) }
     val onClick: () -> Unit = { vm.onRootClick(watchLiveFocused) }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .onPreviewKeyEvent { e ->
-                val code = e.nativeKeyEvent.keyCode
-                when {
-                    // A seek key held into the sleep warning still commits its seek when released.
-                    e.type == KeyEventType.KeyUp && keptAwake.remove(code) -> { vm.onKeyUp(code); true }
-                    e.type == KeyEventType.KeyDown && vm.consumeSleepWarning() -> { keptAwake += code; true }
-                    // Handled here, not via the back dispatcher: with focus on a row tile Compose
-                    // could swallow the first Back press (seen on the Shield).
-                    code == KeyEvent.KEYCODE_BACK -> {
-                        if (e.type == KeyEventType.KeyDown) {
-                            vm.onUserInput()
-                            consumed += code
-                        } else if (e.type == KeyEventType.KeyUp && consumed.remove(code)) {
-                            back()
+    OverlayTheme {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .onPreviewKeyEvent { e ->
+                    val code = e.nativeKeyEvent.keyCode
+                    when {
+                        // A seek key held into the sleep warning still commits its seek when released.
+                        e.type == KeyEventType.KeyUp && keptAwake.remove(code) -> { vm.onKeyUp(code); true }
+                        e.type == KeyEventType.KeyDown && vm.consumeSleepWarning() -> { keptAwake += code; true }
+                        // Handled here, not via the back dispatcher: with focus on a row tile Compose
+                        // could swallow the first Back press (seen on the Shield).
+                        code == KeyEvent.KEYCODE_BACK -> {
+                            if (e.type == KeyEventType.KeyDown) {
+                                vm.onUserInput()
+                                consumed += code
+                            } else if (e.type == KeyEventType.KeyUp && consumed.remove(code)) {
+                                back()
+                            }
+                            true
                         }
-                        true
+                        rootOkAction(vm, code, e, rootPress, onClick) { rootPress = it } -> true
+                        e.type == KeyEventType.KeyDown ->
+                            vm.onKey(code, e.nativeKeyEvent.repeatCount).also { if (it) consumed += code }
+                        e.type == KeyEventType.KeyUp -> {
+                            // A held seek key commits its seek when released.
+                            vm.onKeyUp(code)
+                            consumed.remove(code)
+                        }
+                        else -> false
                     }
-                    rootOkAction(vm, code, e, rootPress, onClick) { rootPress = it } -> true
-                    e.type == KeyEventType.KeyDown ->
-                        vm.onKey(code, e.nativeKeyEvent.repeatCount).also { if (it) consumed += code }
-                    e.type == KeyEventType.KeyUp -> {
-                        // A held seek key commits its seek when released.
-                        vm.onKeyUp(code)
-                        consumed.remove(code)
-                    }
-                    else -> false
+                }
+                .focusRequester(rootFocus)
+                .focusable(),
+        ) {
+            // One surface for full screen and picture-in-picture: it is never recreated, only the
+            // overlays come and go. MPEG-TS tracks often carry no frame rate; the decoded format may.
+            val player = playback.player
+            val frameRate = decodedFrameRate(player) ?: tracks.frameRate
+            VideoSurface(
+                player = player,
+                aspect = aspect,
+                subtitleStyle = subtitleStyle,
+                autoFrameRate = autoFrameRate,
+                frameRate = frameRate,
+                inPip = inPip,
+                onSurfaceAttached = playback::setFullScreenSurface,
+                subtitlesShown = subtitlesShown(quickMenuOpen = quickMenu != null && !inPip),
+            )
+            val u = ui ?: return@Box
+            if (inPip) return@Box
+            // While replaying, only the archive's own card shows (the live one would offer the wrong retry).
+            val showError = archiveFailed || (u.error != null && !replaying)
+
+            // Bare video: focus sits on the error card's button if there is one, else on the screen
+            // (also once a dialog closes).
+            val dialogOpen = optionsFor != null || editing != null || quickMenu != null
+            LaunchedEffect(u.overlayVisible, showError, dialogOpen) {
+                if (u.overlayVisible || dialogOpen) return@LaunchedEffect
+                repeat(10) {
+                    if ((if (showError) retryFocus else rootFocus).tryFocus()) return@LaunchedEffect
+                    delay(30)
                 }
             }
-            .focusRequester(rootFocus)
-            .focusable(),
-    ) {
-        // One surface for full screen and picture-in-picture: it is never recreated, only the
-        // overlays come and go. MPEG-TS tracks often carry no frame rate; the decoded format may.
-        val player = playback.player
-        val frameRate = decodedFrameRate(player) ?: tracks.frameRate
-        VideoSurface(
-            player = player,
-            aspect = aspect,
-            subtitleStyle = subtitleStyle,
-            autoFrameRate = autoFrameRate,
-            frameRate = frameRate,
-            inPip = inPip,
-            onSurfaceAttached = playback::setFullScreenSurface,
-            subtitlesShown = subtitlesShown(quickMenuOpen = quickMenu != null && !inPip),
-        )
-        val u = ui ?: return@Box
-        if (inPip) return@Box
-        // While replaying, only the archive's own card shows (the live one would offer the wrong retry).
-        val showError = archiveFailed || (u.error != null && !replaying)
 
-        // Bare video: focus sits on the error card's button if there is one, else on the screen
-        // (also once a dialog closes).
-        val dialogOpen = optionsFor != null || editing != null || quickMenu != null
-        LaunchedEffect(u.overlayVisible, showError, dialogOpen) {
-            if (u.overlayVisible || dialogOpen) return@LaunchedEffect
-            repeat(10) {
-                if ((if (showError) retryFocus else rootFocus).tryFocus()) return@LaunchedEffect
-                delay(30)
-            }
-        }
-
-        if (u.buffering && !showError) {
-            CircularProgressIndicator(
-                color = Tokens.Accent,
-                strokeWidth = 3.dp,
-                modifier = Modifier.align(Alignment.Center).size(40.dp),
-            )
-        }
-        // Under the overlay; below the top bar while it shows. It takes no focus: keys work as usual.
-        if (streamInfoShown) {
-            val top = if (u.overlayVisible || u.bannerVisible) 72.dp else 24.dp
-            StreamInfoCard(playback, Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = top))
-        }
-        val showBar = barVisible && replaying
-        if (u.overlayVisible || u.bannerVisible || showBar) {
-            Overlay(
-                ui = u,
-                showBar = showBar,
-                catchup = { catchupBar.value },
-                onTransport = vm::onTransport,
-                row = row,
-                format = format,
-                onGuide = {
-                    vm.leave()
-                    onExit()
-                },
-                favourites = favourites,
-                onHistory = vm::showHistory,
-                onChannels = vm::showChannels,
-                onPlay = if (row.mode == RowMode.HISTORY) vm::playFromHistory else vm::playFromRow,
-                onLongPress = vm::onTileLongPress,
-                onRowEdge = vm::onRowEdge,
-            )
-        }
-        optionsFor?.let { c ->
-            val lockMarks = LocalLockMarks.current
-            val favourite = c.ref in favourites
-            ChannelOptionsDialog(
-                title = channelOptionsTitle(c),
-                options = listOf(
-                    ChannelOption(if (favourite) OPTION_REMOVE_FAVOURITE else OPTION_ADD_FAVOURITE) {
-                        vm.dismissOptions()
-                        vm.toggleFavourite(c)
-                    },
-                // The player shows only visible channels, and has no move mode.
-                ) + channelEditOptions(
-                    c, hidden = false, canMove = false, playback = rememberChannelPlayback(c) ?: ChannelPlaybackPrefs.NONE,
-                    locked = lockMarks.channel(c.playlistId, c.key), lockAvailable = lockMarks.lockAvailable,
-                ) { edit -> vm.pickEdit(c, edit) },
-                onDismiss = vm::dismissOptions,
-            )
-        }
-        editing?.let { e ->
-            ChannelEditHost(
-                edit = e.edit,
-                channel = e.channel,
-                edits = container.channelEdits,
-                playback = rememberChannelPlayback(e.channel),
-                onDone = vm::onEditDone,
-            )
-        }
-        quickMenu?.let { menu ->
-            QuickMenu(
-                ui = menu,
-                onPick = vm::pickQuickItem,
-                onChoice = vm::pickChoice,
-                onStep = vm::stepAudioDelay,
-                onClosePanel = vm::closePanel,
-                onDismiss = vm::dismissQuickMenu,
-            )
-        }
-        if (sleepWarningShown) SleepWarningHost(vm.sleep, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
-        if (showError) {
-            // Centred on bare video; above the info bar while the overlay is up.
-            val place = if (u.overlayVisible || u.bannerVisible) Modifier.align(Alignment.TopCenter).padding(top = 110.dp) else Modifier.align(Alignment.Center)
-            if (archiveFailed) {
-                ErrorCard(
-                    ARCHIVE_FAILED, onRetry = vm::retryArchive, focus = retryFocus, modifier = place,
-                    detail = ARCHIVE_FAILED_DETAIL, onWatchLive = vm::watchLive,
-                    onWatchLiveFocused = { watchLiveFocused = it },
+            if (u.buffering && !showError) {
+                CircularProgressIndicator(
+                    color = Tokens.Accent,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.align(Alignment.Center).size(40.dp),
                 )
-            } else {
-                u.error?.let { ErrorCard(it, onRetry = vm::retry, focus = retryFocus, modifier = place) }
             }
-        }
-        // Below the clock while the top bar shows; a number being typed goes under it.
-        val topBar = u.overlayVisible || u.bannerVisible
-        val labelTop = if (topBar) 72.dp else 24.dp
-        // Top right, first; the casting label and a typed number sit under it.
-        if (recording) {
-            Text(
-                text = REC_BADGE,
-                style = MaterialTheme.typography.labelLarge,
-                color = Tokens.Error,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = labelTop, end = 48.dp),
-            )
-        }
-        val recSpace = if (recording) REC_BADGE_SPACE else 0.dp
-        castingFollowers?.let {
-            CastingMarker(
-                it,
-                Modifier.align(Alignment.TopEnd).padding(top = labelTop + recSpace, end = 48.dp),
-                onExpandedChange = { expanded -> castingMarkerExpanded = expanded },
-            )
-        }
-        val castingLabelSpace = if (castingMarkerExpanded) CASTING_LABEL_SPACE else CASTING_DOT_SPACE
-        u.numberEntry?.let {
-            Text(
-                text = it,
-                fontSize = 64.sp,
-                color = Tokens.OnBackground,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(
-                        top = (if (castingFollowers != null && topBar) labelTop + castingLabelSpace else 72.dp) + recSpace,
-                        end = 48.dp,
+            // Under the overlay; below the top bar while it shows. It takes no focus: keys work as usual.
+            if (streamInfoShown) {
+                val top = if (u.overlayVisible || u.bannerVisible) 72.dp else 24.dp
+                StreamInfoCard(playback, Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = top))
+            }
+            val showBar = barVisible && replaying
+            if (u.overlayVisible || u.bannerVisible || showBar) {
+                Overlay(
+                    ui = u,
+                    showBar = showBar,
+                    catchup = { catchupBar.value },
+                    onTransport = vm::onTransport,
+                    row = row,
+                    format = format,
+                    onGuide = {
+                        vm.leave()
+                        onExit()
+                    },
+                    favourites = favourites,
+                    onHistory = vm::showHistory,
+                    onChannels = vm::showChannels,
+                    onPlay = if (row.mode == RowMode.HISTORY) vm::playFromHistory else vm::playFromRow,
+                    onLongPress = vm::onTileLongPress,
+                    onRowEdge = vm::onRowEdge,
+                )
+            }
+            optionsFor?.let { c ->
+                val lockMarks = LocalLockMarks.current
+                val favourite = c.ref in favourites
+                ChannelOptionsDialog(
+                    title = channelOptionsTitle(c, LocalAppearance.current.showNumbers),
+                    options = listOf(
+                        ChannelOption(if (favourite) OPTION_REMOVE_FAVOURITE else OPTION_ADD_FAVOURITE) {
+                            vm.dismissOptions()
+                            vm.toggleFavourite(c)
+                        },
+                    // The player shows only visible channels, and has no move mode.
+                    ) + channelEditOptions(
+                        c, hidden = false, canMove = false, playback = rememberChannelPlayback(c) ?: ChannelPlaybackPrefs.NONE,
+                        locked = lockMarks.channel(c.playlistId, c.key), lockAvailable = lockMarks.lockAvailable,
+                    ) { edit -> vm.pickEdit(c, edit) },
+                    onDismiss = vm::dismissOptions,
+                )
+            }
+            editing?.let { e ->
+                ChannelEditHost(
+                    edit = e.edit,
+                    channel = e.channel,
+                    edits = container.channelEdits,
+                    playback = rememberChannelPlayback(e.channel),
+                    onDone = vm::onEditDone,
+                )
+            }
+            quickMenu?.let { menu ->
+                QuickMenu(
+                    ui = menu,
+                    onPick = vm::pickQuickItem,
+                    onChoice = vm::pickChoice,
+                    onStep = vm::stepAudioDelay,
+                    onClosePanel = vm::closePanel,
+                    onDismiss = vm::dismissQuickMenu,
+                )
+            }
+            if (sleepWarningShown) SleepWarningHost(vm.sleep, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
+            if (showError) {
+                // Centred on bare video; above the info bar while the overlay is up.
+                val place = if (u.overlayVisible || u.bannerVisible) Modifier.align(Alignment.TopCenter).padding(top = 110.dp) else Modifier.align(Alignment.Center)
+                if (archiveFailed) {
+                    ErrorCard(
+                        ARCHIVE_FAILED, onRetry = vm::retryArchive, focus = retryFocus, modifier = place,
+                        detail = ARCHIVE_FAILED_DETAIL, onWatchLive = vm::watchLive,
+                        onWatchLiveFocused = { watchLiveFocused = it },
                     )
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-            )
-        }
-        u.message?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.titleLarge,
-                color = Tokens.OnBackground,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = if (sleepWarningShown) 150.dp else 72.dp)
-                    .background(Tokens.SurfaceRaised, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-            )
+                } else {
+                    u.error?.let { ErrorCard(it, onRetry = vm::retry, focus = retryFocus, modifier = place) }
+                }
+            }
+            // Below the clock while the top bar shows; a number being typed goes under it.
+            val topBar = u.overlayVisible || u.bannerVisible
+            val labelTop = if (topBar) 72.dp else 24.dp
+            // Top right, first; the casting label and a typed number sit under it.
+            if (recording) {
+                Text(
+                    text = REC_BADGE,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Tokens.Error,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = labelTop, end = 48.dp),
+                )
+            }
+            val recSpace = if (recording) REC_BADGE_SPACE else 0.dp
+            castingFollowers?.let {
+                CastingMarker(
+                    it,
+                    Modifier.align(Alignment.TopEnd).padding(top = labelTop + recSpace, end = 48.dp),
+                    onExpandedChange = { expanded -> castingMarkerExpanded = expanded },
+                )
+            }
+            val castingLabelSpace = if (castingMarkerExpanded) CASTING_LABEL_SPACE else CASTING_DOT_SPACE
+            u.numberEntry?.let {
+                Text(
+                    text = it,
+                    fontSize = 64.sp,
+                    color = Tokens.OnBackground,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(
+                            top = (if (castingFollowers != null && topBar) labelTop + castingLabelSpace else 72.dp) + recSpace,
+                            end = 48.dp,
+                        )
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+            u.message?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Tokens.OnBackground,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = if (sleepWarningShown) 150.dp else 72.dp)
+                        .background(Tokens.SurfaceRaised, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
         }
     }
 }
@@ -471,6 +476,7 @@ internal fun Overlay(
     onRowEdge: (atEnd: Boolean) -> Unit,
 ) {
     val info = ui.overlayVisible || ui.bannerVisible
+    val alphas = panelAlphas(LocalAppearance.current.panelOpacity)
     Box(Modifier.fillMaxSize()) {
         if (info) {
             OverlayTopBar(
@@ -478,7 +484,7 @@ internal fun Overlay(
                 clock = ui.clock,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = alphas.topGradient), Color.Transparent)))
                     .padding(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 40.dp),
             )
         }
@@ -487,12 +493,13 @@ internal fun Overlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = alphas.bottomGradient))))
                 .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 24.dp),
         ) {
             if (showBar) {
                 TickingCatchupBar(
                     ui = catchup,
+                    alphas = alphas,
                     // Changes only when OK opens the overlay on the bar, so it refocuses each time.
                     focus = if (ui.barFocused) TransportButton.PLAY_PAUSE else null,
                     onButton = onTransport,

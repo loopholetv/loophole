@@ -192,6 +192,71 @@ class GuideNavigationTest {
         assertEquals(PREVIEW_MIN_HEIGHT, guidePreviewHeight(300.dp))
     }
 
+    // --- Other row heights and text sizes: whole rows below a preview no smaller than today's ---
+
+    @Test fun normalLayoutIsToday() {
+        assertEquals(GuideLayout(141.dp, 8), guideLayout(516.dp))
+    }
+
+    @Test fun normalLayoutKeepsEightRowsOnSmallScreens() {
+        for (h in listOf(300.dp, 400.dp, 540.dp)) {
+            assertEquals("$h", GuideLayout(guidePreviewHeight(h), GUIDE_ROWS), guideLayout(h))
+        }
+        assertEquals(PREVIEW_MIN_HEIGHT, guideLayout(400.dp).previewHeight)
+    }
+
+    @Test fun compactShowsMoreRows() {
+        val layout = guideLayout(516.dp, 30.34.dp)
+        assertEquals(9, layout.rows)
+        assertTrue(layout.previewHeight >= 141.dp)
+    }
+
+    @Test fun largeRowsShowFewer() {
+        assertEquals(6, guideLayout(516.dp, 46.25.dp).rows)
+    }
+
+    @Test fun extraLargeLargeRowsStillFit() {
+        val layout = guideLayout(516.dp, 60.125.dp, 1.3f)
+        assertEquals(4, layout.rows)
+        assertTrue(layout.previewHeight >= 141.dp)
+        val chrome = PREVIEW_GAP + GROUP_NAME_HEIGHT * 1.3f + HEADER_HEIGHT * 1.3f
+        assertEquals(516f, (layout.previewHeight + chrome + guideRowsHeight(4, 60.125.dp)).value, 0.01f)
+    }
+
+    @Test fun rowHeightsSnapToWholePixels() {
+        for (density in listOf(2f, 1.5f, 1.33125f, 3f)) {
+            for (row in listOf(30.34.dp, 33.3.dp, 46.25.dp, 60.125.dp)) {
+                val px = snapRowHeight(row, density).value * density
+                assertEquals("$row at $density", Math.round(px).toFloat(), px, 1e-3f)
+                assertTrue("$row at $density", kotlin.math.abs(px - row.value * density) <= 0.5f + 1e-3f)
+            }
+            // The normal height stays as it was on every screen.
+            assertEquals(37.dp, snapRowHeight(37.dp, density))
+        }
+    }
+
+    @Test fun snappedRowsFillTheRowsAreaExactly() {
+        // As drawn: each row and gap rounded to whole pixels (as layout does), against the room
+        // the layout left below the preview, group name and header.
+        for (density in listOf(2f, 3f)) {
+            for ((row, scale) in listOf(30.34.dp to 1f, 46.25.dp to 1f, 39.442.dp to 1.3f, 60.125.dp to 1.3f)) {
+                val snapped = snapRowHeight(row, density)
+                val layout = guideLayout(516.dp, snapped, scale)
+                val chrome = PREVIEW_GAP + GROUP_NAME_HEIGHT * scale + HEADER_HEIGHT * scale
+                val room = (516.dp - chrome - layout.previewHeight).value * density
+                val drawn = layout.rows * Math.round(snapped.value * density) +
+                    (layout.rows - 1) * Math.round(ROW_GAP.value * density)
+                assertEquals("$row × $scale at $density", room, drawn.toFloat(), 0.01f)
+            }
+        }
+    }
+
+    @Test fun tinyScreenKeepsOneRow() {
+        val layout = guideLayout(300.dp)
+        assertTrue(layout.rows >= 1)
+        assertTrue(layout.previewHeight >= PREVIEW_MIN_HEIGHT)
+    }
+
     // --- Programmes are loaded for the rows around those on screen (one query per range) ---
 
     @Test fun keyRangeCoversTheVisibleRowsWithAChunkEitherSide() {

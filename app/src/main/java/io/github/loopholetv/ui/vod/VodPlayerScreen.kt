@@ -52,7 +52,10 @@ import io.github.loopholetv.ui.common.ChannelOptionsDialog
 import io.github.loopholetv.ui.common.okPress
 import io.github.loopholetv.ui.guide.tryFocus
 import io.github.loopholetv.ui.player.VideoSurface
+import io.github.loopholetv.ui.theme.LocalAppearance
+import io.github.loopholetv.ui.theme.OverlayTheme
 import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.panelAlphas
 import kotlinx.coroutines.delay
 
 /** How long the bar stays up after a key press while the film plays. */
@@ -150,93 +153,95 @@ fun VodPlayerScreen(ref: VodRef, startMs: Long, onExit: (lastEpisodeKey: String?
         }
     }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .onPreviewKeyEvent { e ->
-                val code = e.nativeKeyEvent.keyCode
-                val down = e.type == KeyEventType.KeyDown
-                val up = e.type == KeyEventType.KeyUp
-                if (!down && !up) return@onPreviewKeyEvent false
-                // Any key, the cards' too: someone is watching.
-                if (down) vm.onUserKey()
-                if (code == KeyEvent.KEYCODE_BACK) {
-                    if (down) consumed += code else if (consumed.remove(code)) back()
-                    return@onPreviewKeyEvent true
-                }
-                val direction = when (code) {
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> -1
-                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> 1
-                    else -> 0
-                }
-                when {
-                    // On a card Left and Right move between its buttons.
-                    direction != 0 && error == null && !card -> {
-                        if (down) {
-                            vm.onSeekKey(direction, e.nativeKeyEvent.repeatCount)
-                            inputs++
-                        } else {
-                            vm.onSeekRelease()
+    OverlayTheme {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .onPreviewKeyEvent { e ->
+                    val code = e.nativeKeyEvent.keyCode
+                    val down = e.type == KeyEventType.KeyDown
+                    val up = e.type == KeyEventType.KeyUp
+                    if (!down && !up) return@onPreviewKeyEvent false
+                    // Any key, the cards' too: someone is watching.
+                    if (down) vm.onUserKey()
+                    if (code == KeyEvent.KEYCODE_BACK) {
+                        if (down) consumed += code else if (consumed.remove(code)) back()
+                        return@onPreviewKeyEvent true
+                    }
+                    val direction = when (code) {
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> -1
+                        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> 1
+                        else -> 0
+                    }
+                    when {
+                        // On a card Left and Right move between its buttons.
+                        direction != 0 && error == null && !card -> {
+                            if (down) {
+                                vm.onSeekKey(direction, e.nativeKeyEvent.repeatCount)
+                                inputs++
+                            } else {
+                                vm.onSeekRelease()
+                            }
+                            true
                         }
-                        true
+                        down && code in PLAY_PAUSE_KEYS && error == null -> {
+                            val paused = playback.paused.value
+                            if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+                                (code == KeyEvent.KEYCODE_MEDIA_PLAY) == paused
+                            ) vm.onPlayPause()
+                            inputs++
+                            true
+                        }
+                        down && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) -> {
+                            inputs++
+                            false
+                        }
+                        else -> false
                     }
-                    down && code in PLAY_PAUSE_KEYS && error == null -> {
-                        val paused = playback.paused.value
-                        if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
-                            (code == KeyEvent.KEYCODE_MEDIA_PLAY) == paused
-                        ) vm.onPlayPause()
-                        inputs++
-                        true
-                    }
-                    down && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) -> {
-                        inputs++
-                        false
-                    }
-                    else -> false
                 }
+                .okPress(
+                    onClick = {
+                        if (error == null) {
+                            // Checked now: pausing hides the button, so the OK that resumes always resumes.
+                            if (okGoesToNext(vm.autoNext.value, playback.paused.value)) vm.onNextPressed() else vm.onPlayPause()
+                            inputs++
+                        }
+                    },
+                    onLongClick = { if (optionsMayOpen(error != null, card)) optionsOpen = true },
+                )
+                .focusRequester(rootFocus)
+                .focusable(),
+        ) {
+            VideoSurface(
+                player = playback.player,
+                aspect = aspect,
+                subtitleStyle = settings.subtitleStyle,
+                autoFrameRate = settings.autoFrameRate,
+                frameRate = tracks.frameRate,
+                inPip = inPip,
+                onSurfaceAttached = playback::setFullScreenSurface,
+                subtitlesShown = !optionsOpen,
+            )
+            if (inPip) return@Box
+            if (state is PlaybackState.Buffering && error == null) {
+                CircularProgressIndicator(
+                    color = Tokens.Accent,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.align(Alignment.Center).size(40.dp),
+                )
             }
-            .okPress(
-                onClick = {
-                    if (error == null) {
-                        // Checked now: pausing hides the button, so the OK that resumes always resumes.
-                        if (okGoesToNext(vm.autoNext.value, playback.paused.value)) vm.onNextPressed() else vm.onPlayPause()
-                        inputs++
-                    }
-                },
-                onLongClick = { if (optionsMayOpen(error != null, card)) optionsOpen = true },
-            )
-            .focusRequester(rootFocus)
-            .focusable(),
-    ) {
-        VideoSurface(
-            player = playback.player,
-            aspect = aspect,
-            subtitleStyle = settings.subtitleStyle,
-            autoFrameRate = settings.autoFrameRate,
-            frameRate = tracks.frameRate,
-            inPip = inPip,
-            onSurfaceAttached = playback::setFullScreenSurface,
-            subtitlesShown = !optionsOpen,
-        )
-        if (inPip) return@Box
-        if (state is PlaybackState.Buffering && error == null) {
-            CircularProgressIndicator(
-                color = Tokens.Accent,
-                strokeWidth = 3.dp,
-                modifier = Modifier.align(Alignment.Center).size(40.dp),
-            )
-        }
-        if (!card) BarHost(bar, recentInput, Modifier.align(Alignment.BottomCenter))
-        AutoNextHost(autoNext, vm)
-        error?.let { ErrorCard(it, onRetry = vm::retry, focus = retryFocus, modifier = Modifier.align(Alignment.Center)) }
-        if (optionsOpen) {
-            val options = remember { vm.options() }
-            ChannelOptionsDialog(
-                title = bar.value?.title.orEmpty(),
-                options = options.map { o -> ChannelOption(o.label) { optionsOpen = false; o.onClick() } },
-                onDismiss = { optionsOpen = false },
-            )
+            if (!card) BarHost(bar, recentInput, Modifier.align(Alignment.BottomCenter))
+            AutoNextHost(autoNext, vm)
+            error?.let { ErrorCard(it, onRetry = vm::retry, focus = retryFocus, modifier = Modifier.align(Alignment.Center)) }
+            if (optionsOpen) {
+                val options = remember { vm.options() }
+                ChannelOptionsDialog(
+                    title = bar.value?.title.orEmpty(),
+                    options = options.map { o -> ChannelOption(o.label) { optionsOpen = false; o.onClick() } },
+                    onDismiss = { optionsOpen = false },
+                )
+            }
         }
     }
 }
@@ -253,11 +258,12 @@ private fun barVisible(ui: VodBarUi?, recentInput: Boolean): Boolean =
 @Composable
 private fun BarHost(bar: State<VodBarUi?>, recentInput: Boolean, modifier: Modifier) {
     val ui = bar.value?.takeIf { barVisible(it, recentInput) } ?: return
+    val alphas = panelAlphas(LocalAppearance.current.panelOpacity)
     VodBar(
         ui,
         modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = alphas.bottomGradient))))
             .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 32.dp),
     )
 }

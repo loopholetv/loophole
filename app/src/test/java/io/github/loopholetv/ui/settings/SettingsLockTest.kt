@@ -39,12 +39,18 @@ class SettingsLockTest {
     private val everyPage = listOf(
         SettingsPage.Sections, SettingsPage.General, SettingsPage.Playlists, SettingsPage.Playlist(1),
         SettingsPage.Editor(1), SettingsPage.Epg, SettingsPage.Playback, SettingsPage.Remote,
-        SettingsPage.Phone, SettingsPage.Recordings, SettingsPage.Details,
+        SettingsPage.Phone, SettingsPage.Appearance, SettingsPage.Recordings, SettingsPage.Details,
         SettingsPage.RemoteButtons(BindingContext.GUIDE), SettingsPage.Parental, SettingsPage.About,
     )
     private val playlistsAndEpg = setOf(
         SettingsPage.Playlists, SettingsPage.Playlist(1), SettingsPage.Editor(1), SettingsPage.Epg,
     )
+
+    @Test fun appearanceLockedOnlyUnderAll() {
+        assertTrue(needsPin(SettingsPage.Appearance, SettingsLock.ALL, true))
+        assertFalse(needsPin(SettingsPage.Appearance, SettingsLock.PLAYLISTS_EPG, true))
+        assertEquals(SettingsPage.Appearance, SettingsPage.fromKey("appearance"))
+    }
 
     @Test fun needsPinTable() {
         for (page in everyPage) {

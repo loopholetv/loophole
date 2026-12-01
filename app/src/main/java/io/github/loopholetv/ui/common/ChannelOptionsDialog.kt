@@ -24,12 +24,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.displayName
 import io.github.loopholetv.ui.onboarding.PillButton
+import io.github.loopholetv.ui.theme.LoopholeDialog
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.delay
 
@@ -41,8 +41,9 @@ const val OPTION_MOVE = "Move"
 const val OPTION_RECORD_NOW = "Record now"
 const val OPTION_STOP_RECORDING = "Stop recording"
 
-/** The options panel's title for [channel]: the number and name the guide shows. */
-fun channelOptionsTitle(channel: ChannelEntity): String = "${channel.guideNumber}  ${channel.displayName}"
+/** The options panel's title for [channel]: its name, with the number the guide shows when [showNumber]. */
+fun channelOptionsTitle(channel: ChannelEntity, showNumber: Boolean): String =
+    numberedName(channel.guideNumber, channel.displayName, showNumber)
 
 /**
  * Centred options card for a channel (guide and player). It is its own window, so Back dismisses
@@ -81,7 +82,7 @@ fun DialogCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val gate = remember { HeldKeyGate() }
-    Dialog(onDismissRequest = onDismiss) {
+    LoopholeDialog(onDismissRequest = onDismiss) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier

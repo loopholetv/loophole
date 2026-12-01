@@ -121,8 +121,8 @@ class EditOptionsTest {
     }
 
     @Test fun titleUsesGuideNumberAndDisplayName() {
-        assertEquals("105  Beeb", channelOptionsTitle(testChannel(number = 5, customName = "Beeb")))
-        assertEquals("105  BBC One", channelOptionsTitle(testChannel(number = 5)))
+        assertEquals("105  Beeb", channelOptionsTitle(testChannel(number = 5, customName = "Beeb"), true))
+        assertEquals("105  BBC One", channelOptionsTitle(testChannel(number = 5), true))
     }
 
     // --- ChannelEditActions -------------------------------------------------------------------

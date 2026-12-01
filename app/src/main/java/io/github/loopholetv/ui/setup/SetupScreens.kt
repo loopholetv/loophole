@@ -47,7 +47,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -55,6 +54,8 @@ import io.github.loopholetv.setup.SetupController
 import io.github.loopholetv.setup.SetupState
 import io.github.loopholetv.setup.SetupView
 import io.github.loopholetv.ui.settings.focusSoon
+import io.github.loopholetv.ui.theme.LoopholeDialog
+import io.github.loopholetv.ui.theme.OverlayTheme
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -98,7 +99,7 @@ fun SetupOverlay(
     val showing = shown != null && !hidden
     FocusBackOnClose(showing, screenHasFocus)
     if (!showing) return
-    Dialog(
+    LoopholeDialog(
         onDismissRequest = {},
         properties = DialogProperties(
             dismissOnBackPress = false,
@@ -174,18 +175,20 @@ internal const val WINDOW_FOCUS_WAIT_MS = 2_000L
 /** One setup screen for [state], full screen. */
 @Composable
 fun SetupContent(state: SetupState, pad: CodePad, now: () -> Long) {
-    Box(
-        // Nearly opaque: text underneath must not show through the screen's own.
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.98f)).padding(horizontal = 48.dp, vertical = 32.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        when (state) {
-            is SetupState.ShowingCode -> ShowCode(state, now)
-            is SetupState.EnterCode -> EnterCode(state, pad)
-            is SetupState.AskPin -> AskPin(state, pad)
-            is SetupState.Working -> Working(state.text)
-            is SetupState.Done -> Done(state.message)
-            SetupState.Idle -> Unit
+    OverlayTheme {
+        Box(
+            // Nearly opaque: text underneath must not show through the screen's own.
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.98f)).padding(horizontal = 48.dp, vertical = 32.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (state) {
+                is SetupState.ShowingCode -> ShowCode(state, now)
+                is SetupState.EnterCode -> EnterCode(state, pad)
+                is SetupState.AskPin -> AskPin(state, pad)
+                is SetupState.Working -> Working(state.text)
+                is SetupState.Done -> Done(state.message)
+                SetupState.Idle -> Unit
+            }
         }
     }
 }

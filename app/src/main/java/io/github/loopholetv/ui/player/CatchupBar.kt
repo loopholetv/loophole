@@ -39,7 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.ui.common.okPress
+import io.github.loopholetv.ui.theme.LocalAppearance
+import io.github.loopholetv.ui.theme.PanelAlphas
 import io.github.loopholetv.ui.theme.Tokens
+import io.github.loopholetv.ui.theme.panelAlphas
 
 private val ButtonShape = RoundedCornerShape(10.dp)
 private val MarkerWidth = 3.dp
@@ -55,6 +58,7 @@ fun CatchupBar(
     focus: TransportButton?,
     onButton: (TransportButton) -> Unit,
     modifier: Modifier = Modifier,
+    alphas: PanelAlphas = panelAlphas(LocalAppearance.current.panelOpacity),
 ) {
     val requesters = remember { TransportButton.entries.associateWith { FocusRequester() } }
     LaunchedEffect(focus) { focus?.let { requesters.getValue(it).requestFocus() } }
@@ -77,7 +81,7 @@ fun CatchupBar(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         ) {
             TransportButton.entries.forEach { button ->
-                TransportTile(button, ui, onClick = { onButton(button) }, Modifier.focusRequester(requesters.getValue(button)))
+                TransportTile(button, ui, alphas, onClick = { onButton(button) }, Modifier.focusRequester(requesters.getValue(button)))
             }
         }
     }
@@ -90,36 +94,40 @@ internal fun TickingCatchupBar(
     focus: TransportButton?,
     onButton: (TransportButton) -> Unit,
     modifier: Modifier = Modifier,
+    alphas: PanelAlphas = panelAlphas(LocalAppearance.current.panelOpacity),
 ) {
     val bar = ui() ?: return
-    CatchupBar(bar, focus, onButton, modifier)
+    CatchupBar(bar, focus, onButton, modifier, alphas)
 }
 
 @Composable
 private fun SeekTrack(ui: CatchupBarUi) {
+    val outline = Tokens.Outline
+    val accent = Tokens.Accent
+    val accentLight = Tokens.AccentLight
     Box(
         Modifier.fillMaxWidth().height(8.dp).drawBehind {
-            drawRect(Tokens.Outline, size = size)
-            drawRect(Tokens.Accent, size = Size(size.width * ui.fraction, size.height))
+            drawRect(outline, size = size)
+            drawRect(accent, size = Size(size.width * ui.fraction, size.height))
             val marker = MarkerWidth.toPx()
             fun mark(fraction: Float, color: Color) = drawRect(
                 color, Offset((size.width * fraction - marker / 2).coerceIn(0f, size.width - marker), 0f), Size(marker, size.height),
             )
-            ui.liveFraction?.let { mark(it, Tokens.AccentLight) }
+            ui.liveFraction?.let { mark(it, accentLight) }
             ui.pendingFraction?.let { mark(it, Color.White) }
         },
     )
 }
 
 @Composable
-private fun TransportTile(button: TransportButton, ui: CatchupBarUi, onClick: () -> Unit, modifier: Modifier) {
+private fun TransportTile(button: TransportButton, ui: CatchupBarUi, alphas: PanelAlphas, onClick: () -> Unit, modifier: Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val liveOn = button == TransportButton.LIVE && ui.behindLive
     val fill = when {
         focused -> Tokens.FocusFill
         liveOn -> Tokens.Accent
-        else -> Tokens.Surface.copy(alpha = 0.92f)
+        else -> Tokens.Surface.copy(alpha = alphas.tile)
     }
     val content = if (focused || liveOn) Tokens.OnFocus else Tokens.OnBackground
     Row(

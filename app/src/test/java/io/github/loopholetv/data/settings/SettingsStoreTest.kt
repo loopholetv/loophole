@@ -511,4 +511,37 @@ class SettingsStoreTest {
         ds.edit { it[stringPreferencesKey("parental_settings_lock")] = "NOPE" }
         assertEquals(SettingsLock.OFF, store.current().parental.settingsLock)
     }
+
+    @Test
+    fun appearanceDefaultsAreToday() = runTest {
+        val store = SettingsStore(dataStore(backgroundScope))
+        assertEquals(
+            AppearanceSettings(AppTheme.DARK_TEAL, TextSize.NORMAL, GuideRowHeight.NORMAL, true, true, PanelOpacity.LIGHT, 5),
+            store.current().appearance,
+        )
+    }
+
+    @Test
+    fun appearanceRoundTrips() = runTest {
+        val store = SettingsStore(dataStore(backgroundScope))
+        val chosen = AppearanceSettings(
+            AppTheme.LIGHT, TextSize.EXTRA_LARGE, GuideRowHeight.COMPACT, false, false, PanelOpacity.STRONG, 15,
+        )
+        store.update { it.copy(appearance = chosen) }
+        assertEquals(chosen, store.current().appearance)
+    }
+
+    @Test
+    fun unknownStoredAppearanceFallsBack() = runTest {
+        val ds = dataStore(backgroundScope)
+        ds.edit {
+            it[stringPreferencesKey("appearance_theme")] = "SEPIA"
+            it[stringPreferencesKey("appearance_text_size")] = "HUGE"
+            it[intPreferencesKey("appearance_panel_hide_seconds")] = 7
+        }
+        val a = SettingsStore(ds).current().appearance
+        assertEquals(AppTheme.DARK_TEAL, a.theme)
+        assertEquals(TextSize.NORMAL, a.textSize)
+        assertEquals(DEFAULT_PANEL_HIDE_SECONDS, a.panelHideSeconds)
+    }
 }
