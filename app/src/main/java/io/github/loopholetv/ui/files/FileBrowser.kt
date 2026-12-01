@@ -54,7 +54,7 @@ import java.io.File
 internal const val LOOPHOLE_FOLDER = "Loophole folder"
 internal const val DOWNLOAD_ROOT = "Download"
 internal const val USB_DRIVE = "USB drive"
-private const val ROOTS_TITLE = "Choose a playlist file"
+internal const val ROOTS_TITLE = "Choose a playlist file"
 private const val UP_LABEL = ".."
 
 /**
@@ -64,17 +64,22 @@ private const val UP_LABEL = ".."
 @Suppress("DEPRECATION") // getExternalStoragePublicDirectory: still the Download path on every API level.
 internal fun fileBrowserRoots(context: Context): List<FileRoot> = buildList {
     add(FileRoot(DOWNLOAD_ROOT, Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), alwaysReadable = false))
+    addAll(removableVolumes(context))
+    context.getExternalFilesDir(null)?.let { add(FileRoot(LOOPHOLE_FOLDER, it, alwaysReadable = true)) }
+}
+
+/** The mounted removable volumes (USB drives, SD cards), each with the name the system gives it. */
+internal fun removableVolumes(context: Context): List<FileRoot> {
     val sm = context.getSystemService(StorageManager::class.java)
-    runCatching { sm?.storageVolumes.orEmpty() }.getOrDefault(emptyList())
+    return runCatching { sm?.storageVolumes.orEmpty() }.getOrDefault(emptyList())
         .filter { it.isRemovable && it.state in setOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY) }
-        .forEach { v ->
+        .mapNotNull { v ->
             val dir = if (Build.VERSION.SDK_INT >= 30) v.directory else v.uuid?.let { File("/storage/$it") }
-            if (dir != null) {
+            dir?.let {
                 val label = runCatching { v.getDescription(context) }.getOrNull()?.takeIf { it.isNotBlank() } ?: USB_DRIVE
-                add(FileRoot(label, dir, alwaysReadable = false))
+                FileRoot(label, it, alwaysReadable = false)
             }
         }
-    context.getExternalFilesDir(null)?.let { add(FileRoot(LOOPHOLE_FOLDER, it, alwaysReadable = true)) }
 }
 
 private fun needsStoragePermission(context: Context): Boolean =
@@ -99,19 +104,32 @@ private sealed interface BrowserRow {
 
 /**
  * The in-app file browser, for TVs without a system document picker. OK on a folder enters
- * it, OK on a playlist file calls [onPick] with its absolute path. Back goes up one level; Back at
+ * it, OK on a file with a wanted extension calls [onPick] with its absolute path. Back goes up one level; Back at
  * the roots calls [onCancel]. Opening Download or a USB drive asks for the storage permission on
  * API 32 and below; anything unreadable shows where to copy the file instead.
  */
 @Composable
-fun FileBrowser(onPick: (path: String) -> Unit, onCancel: () -> Unit) {
+fun FileBrowser(
+    onPick: (path: String) -> Unit,
+    onCancel: () -> Unit,
+    title: String = ROOTS_TITLE,
+    extensions: Set<String> = PLAYLIST_EXTENSIONS,
+    emptyHint: String = NO_PLAYLIST_FILES,
+    unreadableHint: String? = null,
+) {
     val context = LocalContext.current
     val pick by rememberUpdatedState(onPick)
     val cancel by rememberUpdatedState(onCancel)
     val scope = rememberCoroutineScope()
     // One listing at a time, off the main thread.
     val io: CoroutineDispatcher = remember { Dispatchers.IO.limitedParallelism(1) }
-    val model = remember { FileBrowserModel(roots = { fileBrowserRoots(context) }, list = { it.listFiles()?.toList() }) }
+    val model = remember { FileBrowserModel(
+            roots = { fileBrowserRoots(context) },
+            list = { it.listFiles()?.toList() },
+            extensions = extensions,
+            emptyHint = emptyHint,
+            unreadableHint = unreadableHint,
+        ) }
     val state by model.state.collectAsStateWithLifecycle()
     fun onIo(block: FileBrowserModel.() -> Unit) { scope.launch(io) { model.block() } }
 
@@ -166,7 +184,7 @@ fun FileBrowser(onPick: (path: String) -> Unit, onCancel: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth(0.6f)) {
             val s = state
             Text(
-                text = if (s is FileBrowserUi.Folder) s.dir.path else ROOTS_TITLE,
+                text = if (s is FileBrowserUi.Folder) s.dir.path else title,
                 style = MaterialTheme.typography.titleLarge,
                 color = Tokens.OnBackground,
                 maxLines = 1,
@@ -208,7 +226,7 @@ fun FileBrowser(onPick: (path: String) -> Unit, onCancel: () -> Unit) {
 
 /** A focusable row: a light pill with dark text when focused (the app's focus style). */
 @Composable
-private fun BrowserRowItem(label: String, detail: String?, modifier: Modifier, onClick: () -> Unit) {
+internal fun BrowserRowItem(label: String, detail: String?, modifier: Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Column(

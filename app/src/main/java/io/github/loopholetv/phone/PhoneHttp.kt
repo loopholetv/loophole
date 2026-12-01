@@ -6,6 +6,7 @@ import io.github.loopholetv.cast.net.HttpRequest
 import io.github.loopholetv.cast.net.HttpResponse
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
+import java.io.IOException
 import okio.Buffer
 
 /** Sends a JSON body written by [write] with [code] and any extra [headers]. */
@@ -50,6 +51,20 @@ internal fun HttpRequest.readBytes(): ByteArray {
     }
     if (out.size().toLong() != bodyLength) throw EOFException()
     return out.toByteArray()
+}
+
+/**
+ * Reads the rest of the body and throws it away, so a client still sending gets the answer.
+ * Bounded by the route's limit and deadline; a peer that stops early just ends it.
+ */
+internal fun HttpRequest.discardBody() {
+    if (bodyLength == 0L) return
+    val buf = ByteArray(16 * 1024)
+    try {
+        while (body.read(buf) >= 0) Unit
+    } catch (_: IOException) {
+        // Gone or too slow: the answer goes out anyway.
+    }
 }
 
 /** A reader over the request body; reading malformed JSON throws an IOException. */

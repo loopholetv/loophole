@@ -192,6 +192,9 @@ class AppContainer(context: Context) {
     /** Whether Loophole is on screen (started, and not in a picture-in-picture window): set by the activity. */
     @Volatile var uiForeground = false
 
+    /** Whether the activity is started: true in a picture-in-picture window too. Set by the activity. */
+    @Volatile var activityStarted = false
+
     private val reminderOverlay by lazy {
         io.github.loopholetv.record.ReminderOverlay(appContext, onAnswer = { id, watch -> reminders.answer(id, watch) })
     }
@@ -683,7 +686,7 @@ class AppContainer(context: Context) {
                     null
                 }
             },
-            tvName = { settingsStore.current().castTvName ?: io.github.loopholetv.data.settings.defaultTvName(appContext) },
+            tvName = { tvName() },
             parental = io.github.loopholetv.phone.PhoneParental(
                 ready = { parentalReady.await() },
                 settings = { settingsStore.current().parental },
@@ -693,7 +696,17 @@ class AppContainer(context: Context) {
             playlistApi.register(it)
             channelsApi.register(it)
             tmdbApi.register(it)
+            backupApi.register(it)
         }
+    }
+
+    /** The phone page's backup routes, through the same service as Settings. */
+    private val backupApi: io.github.loopholetv.phone.BackupApi by lazy {
+        io.github.loopholetv.phone.BackupApi(
+            service = backupService,
+            stage = localM3u::newTemp,
+            scope = backupScope,
+        )
     }
 
     /** The phone page's TMDB key route, through the same service as Settings. */
@@ -748,40 +761,55 @@ class AppContainer(context: Context) {
 
     // --- Copying a setup between TVs -----------------------------------------------------------
 
+    /** The name this TV is known by to other TVs and phones, and in the backups it writes. */
+    private suspend fun tvName(): String =
+        settingsStore.current().castTvName ?: io.github.loopholetv.data.settings.defaultTvName(appContext)
+
+    private val setupExporter: io.github.loopholetv.setup.SetupExporter by lazy {
+        io.github.loopholetv.setup.SetupExporter(db, settingsStore, localM3u)
+    }
+
+    /** Replaces this TV's setup with a copied one, or a restored backup. */
+    private val setupImporter: io.github.loopholetv.setup.SetupImporter by lazy {
+        io.github.loopholetv.setup.SetupImporter(
+            db, settingsStore, localM3u,
+            // No playlist add, update or delete runs while the playlists are replaced.
+            serialize = playlistRepository::exclusive,
+            // The copied playlists' titles are new to this TV: look them up too.
+            onReplaced = { io.github.loopholetv.work.afterSetupReplaced({ recordAlarms.rearm() }) { kickTmdbIfKey() } },
+            // The copied PIN and locks start locked, before the copy is reported done.
+            startLocked = parentalLock::startLocked,
+            lockForImport = parentalLock::lockForImport,
+        )
+    }
+
+    /** What follows a replaced setup: the old portal sessions are forgotten and everything updates. */
+    private val afterSetupImport: suspend (io.github.loopholetv.setup.SetupImportResult.Ok) -> Unit = { result ->
+        io.github.loopholetv.setup.afterSetupImported(
+            result,
+            invalidateSession = stalkerSessions::invalidate,
+            refreshAll = { refreshCoordinator.refreshAll() },
+        )
+    }
+
     /**
      * Copies this TV's setup to or from another TV over the cast server, which runs only while
      * Loophole is on screen. Its routes are added once, here, and stay across server restarts.
      */
     internal val setupController: io.github.loopholetv.setup.SetupController by lazy {
-        val opener = localM3u
         io.github.loopholetv.setup.SetupController(
             scope = castScope,
             server = castServer,
             table = peerTable,
             http = http,
-            export = io.github.loopholetv.setup.SetupExporter(db, settingsStore, opener)::export,
-            import = io.github.loopholetv.setup.SetupImporter(
-                db, settingsStore, opener,
-                // No playlist add, update or delete runs while the playlists are replaced.
-                serialize = playlistRepository::exclusive,
-                // The copied playlists' titles are new to this TV: look them up too.
-                onReplaced = { io.github.loopholetv.work.afterSetupReplaced({ recordAlarms.rearm() }) { kickTmdbIfKey() } },
-                // The copied PIN and locks start locked, before the copy is reported done.
-                startLocked = parentalLock::startLocked,
-                lockForImport = parentalLock::lockForImport,
-            )::import,
-            stageFile = opener::newTemp,
+            export = setupExporter::export,
+            import = setupImporter::import,
+            stageFile = localM3u::newTemp,
             clock = android.os.SystemClock::elapsedRealtime,
             selfId = { castSelfId.await() },
             // The name this TV announces to the others.
             selfName = { castController.selfAnnounce().name },
-            onImported = { result ->
-                io.github.loopholetv.setup.afterSetupImported(
-                    result,
-                    invalidateSession = stalkerSessions::invalidate,
-                    refreshAll = { refreshCoordinator.refreshAll() },
-                )
-            },
+            onImported = afterSetupImport,
             hasPlaylists = { db.setupDao().hasPlaylists() },
             hasPin = parentalLock::hasPin,
             isUnlocked = { parentalLock.isUnlocked },
@@ -791,4 +819,26 @@ class AppContainer(context: Context) {
 
     /** Copying this TV's setup to or from another TV, for the setup screens. */
     val setup: io.github.loopholetv.setup.SetupView get() = setupController
+
+    // --- Backing up to a file --------------------------------------------------------------------
+
+    private val backupScope: kotlinx.coroutines.CoroutineScope by lazy {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO + backgroundErrorHandler())
+    }
+
+    /** The places a backup can be saved. */
+    val backupTargets: io.github.loopholetv.backup.BackupTargets by lazy { io.github.loopholetv.backup.BackupTargets(appContext) }
+
+    /** Saving this TV's setup to a file and restoring it. */
+    val backupService: io.github.loopholetv.backup.BackupService by lazy {
+        io.github.loopholetv.backup.BackupService(
+            export = setupExporter::export,
+            import = setupImporter::import,
+            afterImport = afterSetupImport,
+            create = backupTargets::create,
+            tvName = { tvName() },
+            stage = localM3u::newTemp,
+            scope = backupScope,
+        )
+    }
 }

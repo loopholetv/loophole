@@ -1,13 +1,6 @@
 package io.github.loopholetv.ui.settings
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,9 +18,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.data.settings.AppSettings
@@ -37,8 +26,7 @@ import io.github.loopholetv.record.storage.StorageKind
 import io.github.loopholetv.ui.common.TypingField
 import io.github.loopholetv.ui.common.TypingState
 import io.github.loopholetv.ui.common.rememberTypingState
-import io.github.loopholetv.ui.files.isRealDocumentPicker
-import io.github.loopholetv.ui.files.launchOrFallback
+import io.github.loopholetv.ui.files.rememberTreePicker
 import io.github.loopholetv.ui.theme.Tokens
 
 private fun rowKey(label: String) = "rc:$label"
@@ -48,7 +36,7 @@ private fun rowKey(label: String) = "rc:$label"
 fun RecordingsPage(ui: SettingsUi, vm: SettingsViewModel, focusKey: String?, onFocusConsumed: () -> Unit) {
     val host = rememberChoiceHost()
     var message by remember { mutableStateOf<String?>(null) }
-    val pickUsb = rememberUsbPicker(vm::setUsbTree) { message = RC_NO_USB_PICKER }
+    val pickUsb = rememberTreePicker({ vm.setUsbTree(it.toString()) }, { message = RC_NO_USB_PICKER }, persist = true)
     LaunchedEffect(Unit) {
         focusSoon(host.requester(focusKey ?: rowKey(RC_WHERE)))
         onFocusConsumed()
@@ -189,63 +177,4 @@ private fun PermissionRows(ui: SettingsUi) {
         trailing = allowedText(ui.permissions.batteryUnrestricted),
     )
     message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Tokens.Error) }
-}
-
-/** Opens a system screen for this app; the message says so when this TV has no such screen. */
-private fun openScreen(context: Context, action: String): String? {
-    val intent = Intent(action, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return try {
-        context.startActivity(intent)
-        null
-    } catch (_: ActivityNotFoundException) {
-        RC_NO_SCREEN
-    } catch (_: SecurityException) {
-        RC_NO_SCREEN
-    }
-}
-
-/** The two permissions are changed in system screens: read them again when this one is back. */
-@Composable
-private fun ReadPermissionsOnResume(vm: SettingsViewModel) {
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) vm.refreshPermissions() }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
-    }
-}
-
-/**
- * Launches the system folder picker and keeps the read and write grant; [onNoPicker] when this TV
- * has none (many ship without one): a drive can't be chosen then, and nothing is changed.
- */
-@Composable
-private fun rememberUsbPicker(onPicked: (String) -> Unit, onNoPicker: () -> Unit): () -> Unit {
-    val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-            }
-            onPicked(uri.toString())
-        }
-    }
-    return remember(launcher) {
-        {
-            launchOrFallback(
-                available = isTreePickerAvailable(context.packageManager),
-                launch = { launcher.launch(null) },
-                onUnavailable = onNoPicker,
-            )
-        }
-    }
-}
-
-private fun isTreePickerAvailable(pm: PackageManager): Boolean {
-    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-    @Suppress("DEPRECATION") // The flags overload is API 33+; minSdk is 25.
-    val handlers = runCatching { pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY) }.getOrDefault(emptyList())
-    return isRealDocumentPicker(handlers.mapNotNull { it.activityInfo?.packageName })
 }

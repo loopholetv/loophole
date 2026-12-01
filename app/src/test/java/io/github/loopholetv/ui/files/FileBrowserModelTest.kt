@@ -127,4 +127,33 @@ class FileBrowserModelTest {
         m.refresh()
         assertEquals(listOf("tv.m3u"), folder(m).entries.map { it.name })
     }
+
+    @Test fun listsOnlyGivenExtensions() {
+        val usb = FileRoot("USB drive", tmp.newFolder("usb"), alwaysReadable = false)
+        File(usb.dir, "a.loophole").writeText("x")
+        File(usb.dir, "B.LOOPHOLE").writeText("x")
+        File(usb.dir, "tv.m3u").writeText("x")
+        File(usb.dir, "sub").mkdir()
+        val m = FileBrowserModel({ listOf(usb) }, { it.listFiles()?.toList() }, extensions = setOf("loophole"))
+        m.open(usb)
+        assertEquals(listOf("sub", "a.loophole", "B.LOOPHOLE"), folder(m).entries.map { it.name })
+    }
+
+    @Test fun emptyHintIsTheGivenOne() {
+        val loophole = FileRoot("Loophole folder", tmp.newFolder("app"), alwaysReadable = true)
+        val m = FileBrowserModel({ listOf(loophole) }, { it.listFiles()?.toList() }, emptyHint = "No backups here")
+        m.open(loophole)
+        assertEquals("No backups here", folder(m).hint)
+    }
+
+    @Test fun unreadableHintReplacesTheCopyHintAndEmptyHintShowsForTheLoopholeFolder() {
+        val download = FileRoot("Download", tmp.newFolder("dl"), alwaysReadable = false)
+        val loophole = FileRoot("Loophole folder", tmp.newFolder("app"), alwaysReadable = true)
+        val m = FileBrowserModel({ listOf(download, loophole) }, { null }, emptyHint = "empty", unreadableHint = "unreadable")
+        m.refresh()
+        m.open(download)
+        assertEquals("unreadable", folder(m).hint)
+        m.open(loophole)
+        assertEquals("empty", folder(m).hint)
+    }
 }

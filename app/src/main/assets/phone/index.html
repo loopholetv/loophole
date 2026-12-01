@@ -136,6 +136,7 @@ button:disabled { cursor: default; opacity: .5; }
 .rename .btn { min-height: 40px; padding: 6px 12px; }
 .sentinel { height: 1px; }
 .hint { font-size: 14px; color: var(--muted); }
+.offscreen { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 #pinBox {
   position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
@@ -302,6 +303,30 @@ button:disabled { cursor: default; opacity: .5; }
           <button class="btn" type="button" id="tmdbRemove" hidden>Remove key</button>
         </div>
         <p class="muted small">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+      </div>
+      <div class="card" id="backupCard">
+        <strong>Backup</strong>
+        <div class="field"><label for="bkPass">Choose a password</label>
+          <input class="input" id="bkPass" type="password" placeholder="Optional" autocomplete="new-password" aria-describedby="bkMsg"></div>
+        <div class="field" id="bkPass2Field" hidden><label for="bkPass2">Type it again</label>
+          <input class="input" id="bkPass2" type="password" autocomplete="new-password" aria-describedby="bkMsg"></div>
+        <p id="bkMsg" class="muted small" role="status"></p>
+        <div><button class="btn primary" type="button" id="bkDownload">Download backup</button></div>
+        <a id="bkLink" href="#" download hidden></a>
+        <input class="offscreen" id="bkFile" type="file" accept=".loophole,application/octet-stream" tabindex="-1" aria-hidden="true">
+        <div><button class="btn" type="button" id="bkRestore">Restore backup</button></div>
+        <div class="field" id="bkRestorePassField" hidden><label for="bkRestorePass">Backup password</label>
+          <input class="input" id="bkRestorePass" type="password" autocomplete="off" aria-describedby="bkRestoreMsg"></div>
+        <div id="bkContinueRow" hidden><button class="btn primary" type="button" id="bkContinue">Continue</button></div>
+        <div class="stack" id="bkConfirm" hidden>
+          <strong>Restore this backup?</strong>
+          <p id="bkConfirmBody"></p>
+          <div class="actions">
+            <button class="btn primary" type="button" id="bkYes">Restore</button>
+            <button class="btn" type="button" id="bkNo">Cancel</button>
+          </div>
+        </div>
+        <p id="bkRestoreMsg" class="muted small" role="status"></p>
       </div>
       <div><button class="btn danger" type="button" id="forgetBtn">Forget this phone</button></div>
     </section>
@@ -486,9 +511,13 @@ button:disabled { cursor: default; opacity: .5; }
     return pinPrompt;
   }
 
+  /** [body] is sent as JSON, or raw when it is a Blob (a file). */
   async function api(method, path, body) {
     var init = { method: method, credentials: "same-origin", headers: { "X-Loophole": "1" } };
-    if (body !== undefined) {
+    if (body instanceof Blob) {
+      init.headers["Content-Type"] = "application/octet-stream";
+      init.body = body;
+    } else if (body !== undefined) {
       init.headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(body);
     }
@@ -1653,6 +1682,179 @@ button:disabled { cursor: default; opacity: .5; }
     showPair(null);
   }
 
+  /* ---------- Backup ---------- */
+
+  var BACKUP_MAGIC = "LOOPHOLE";
+  var MAX_BACKUP_BYTES = 80 * 1024 * 1024;
+  var COULDNT_RESTORE = "Couldn't restore the backup";
+  var BACKUP_COPY = {
+    not_backup: "This isn't a Loophole backup",
+    newer_version: "This backup is from a newer version of Loophole. Update this TV first.",
+    wrong_password: "Wrong password",
+    expired: COULDNT_RESTORE,
+    restore_failed: COULDNT_RESTORE,
+    upload_failed: COULDNT_RESTORE
+  };
+  var bk = { file: null, token: null, busy: false };
+
+  /** Why a new backup password won't do, as the TV says it; "" when it will. */
+  function backupPasswordProblem(pw) {
+    var n = Array.from(pw.normalize("NFC")).length;
+    if (n < 6) return "Use at least 6 characters";
+    if (n > 128) return "Use at most 128 characters";
+    return "";
+  }
+
+  function onBackupPassInput() {
+    var filled = $("bkPass").value !== "";
+    $("bkPass2Field").hidden = !filled;
+    if (!filled) $("bkPass2").value = "";
+    say($("bkMsg"), "");
+  }
+
+  /** Asks the TV for a one-time download, so the password never goes in a link, then follows it. */
+  async function downloadBackup() {
+    var pw = $("bkPass").value, msg = $("bkMsg");
+    if (pw) {
+      var problem = backupPasswordProblem(pw);
+      if (problem) {
+        say(msg, problem, "error");
+        $("bkPass").focus();
+        return;
+      }
+      if ($("bkPass2").value !== pw) {
+        say(msg, "Passwords don't match", "error");
+        $("bkPass2").focus();
+        return;
+      }
+    }
+    say(msg, "");
+    $("bkDownload").disabled = true;
+    try {
+      var r = await api("POST", "/api/backup/prepare", { password: pw || null });
+      $("bkLink").href = "/api/backup?" + query({ token: r.token });
+      $("bkLink").click();
+      $("bkPass").value = "";
+      onBackupPassInput();
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "short_password") say(msg, "Use at least 6 characters", "error");
+      else if (!(e instanceof ApiError && e.status === 401)) fail(e, msg);
+    } finally {
+      $("bkDownload").disabled = false;
+    }
+  }
+
+  function setRestoreBusy(busy) {
+    bk.busy = busy;
+    $("bkRestore").disabled = busy;
+    $("bkContinue").disabled = busy;
+    $("bkYes").disabled = busy;
+  }
+
+  /** Back to the start; a staged upload left on the TV expires on its own. */
+  function resetRestore() {
+    bk.file = null;
+    bk.token = null;
+    $("bkFile").value = "";
+    $("bkRestorePass").value = "";
+    $("bkRestorePass").value = "";
+    $("bkRestorePassField").hidden = true;
+    $("bkContinueRow").hidden = true;
+    $("bkConfirm").hidden = true;
+  }
+
+  function askBackupPassword() {
+    $("bkRestorePassField").hidden = false;
+    $("bkContinueRow").hidden = false;
+    $("bkRestorePass").focus();
+  }
+
+  /** The file's first bytes tell an encrypted backup (which needs its password) from a plain one. */
+  async function pickBackup() {
+    var file = $("bkFile").files[0];
+    var msg = $("bkRestoreMsg");
+    resetRestore();
+    say(msg, "");
+    if (!file) return;
+    var head;
+    try {
+      head = String.fromCharCode.apply(null, new Uint8Array(await file.slice(0, 8).arrayBuffer()));
+    } catch (e) {
+      say(msg, COULDNT_RESTORE, "error");
+      return;
+    }
+    var plain = /^\s*\{/.test(head) || (/^\s*$/.test(head) && head.length === 8);
+    if (file.size > MAX_BACKUP_BYTES || (head !== BACKUP_MAGIC && !plain)) {
+      say(msg, BACKUP_COPY.not_backup, "error");
+      return;
+    }
+    bk.file = file;
+    if (head === BACKUP_MAGIC) askBackupPassword();
+    else await continueRestore();
+  }
+
+  /** Uploads the file (once), then reads its details with the password, if any. */
+  async function continueRestore() {
+    if (bk.busy || !bk.file) return;
+    var msg = $("bkRestoreMsg");
+    var pw = $("bkRestorePassField").hidden ? null : $("bkRestorePass").value || null;
+    say(msg, "");
+    setRestoreBusy(true);
+    try {
+      if (!bk.token) bk.token = (await api("POST", "/api/backup/upload", bk.file)).token;
+      var info = await api("POST", "/api/backup/inspect", { token: bk.token, password: pw });
+      showRestoreConfirm(info);
+    } catch (e) {
+      restoreFailed(e);
+    } finally {
+      setRestoreBusy(false);
+    }
+  }
+
+  function restoreFailed(e) {
+    var msg = $("bkRestoreMsg");
+    if (!(e instanceof ApiError)) throw e;
+    if (e.status === 401) return;
+    if (e.code === "needs_password" || e.code === "wrong_password") {
+      if (e.code === "wrong_password") say(msg, BACKUP_COPY.wrong_password, "error");
+      $("bkRestorePass").value = "";
+      askBackupPassword();
+      return;
+    }
+    var copy = BACKUP_COPY[e.code] || (e.status === 413 ? BACKUP_COPY.not_backup : "");
+    resetRestore();
+    if (copy) say(msg, copy, "error");
+    else fail(e, msg);
+  }
+
+  function showRestoreConfirm(info) {
+    var d = new Date(info.createdAt);
+    var date = d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear();
+    $("bkConfirmBody").textContent = "It replaces this TV's playlists, channel edits, favourites and settings. Backup from " +
+      date + " on " + info.tvName + ".";
+    $("bkRestorePassField").hidden = true;
+    $("bkContinueRow").hidden = true;
+    $("bkConfirm").hidden = false;
+    $("bkYes").focus();
+  }
+
+  async function confirmRestore() {
+    if (bk.busy || !bk.token) return;
+    var msg = $("bkRestoreMsg");
+    setRestoreBusy(true);
+    try {
+      var r = await api("POST", "/api/backup/restore", { token: bk.token });
+      var n = r.skippedFiles || 0;
+      var missing = n === 1 ? ". 1 playlist file wasn't in the backup." : n > 1 ? ". " + n + " playlist files weren't in the backup." : "";
+      resetRestore();
+      say(msg, "Backup restored" + missing, "info");
+    } catch (e) {
+      restoreFailed(e);
+    } finally {
+      setRestoreBusy(false);
+    }
+  }
+
   /* ---------- Wiring ---------- */
 
   $("pairForm").addEventListener("submit", pair);
@@ -1689,6 +1891,18 @@ button:disabled { cursor: default; opacity: .5; }
   $("forgetBtn").addEventListener("click", forget);
   $("tmdbSave").addEventListener("click", saveTmdb);
   $("tmdbRemove").addEventListener("click", removeTmdb);
+  $("bkPass").addEventListener("input", onBackupPassInput);
+  $("bkPass2").addEventListener("input", function () { say($("bkMsg"), ""); });
+  $("bkDownload").addEventListener("click", downloadBackup);
+  $("bkRestore").addEventListener("click", function () { $("bkFile").click(); });
+  $("bkFile").addEventListener("change", pickBackup);
+  $("bkContinue").addEventListener("click", continueRestore);
+  $("bkRestorePass").addEventListener("keydown", function (ev) { if (ev.key === "Enter") continueRestore(); });
+  $("bkYes").addEventListener("click", confirmRestore);
+  $("bkNo").addEventListener("click", function () {
+    resetRestore();
+    say($("bkRestoreMsg"), "");
+  });
 
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState !== "visible") return;

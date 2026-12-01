@@ -17,6 +17,13 @@ class SettingsTextsTest {
         assertEquals("This product uses the TMDB API but is not endorsed or certified by TMDB.", TMDB_CREDIT)
     }
 
+    @Test fun openOnSupportingTexts() {
+        assertEquals("Needs Display over other apps", openOnSupporting(enabled = true, needsOverlay = true, base = "Base"))
+        assertEquals("Base", openOnSupporting(enabled = false, needsOverlay = true, base = "Base"))
+        assertEquals("Base", openOnSupporting(enabled = true, needsOverlay = false, base = "Base"))
+        assertNull(openOnSupporting(enabled = true, needsOverlay = false, base = null))
+    }
+
     @Test fun keyStatusWords() {
         assertNull(keyStatusText(KeyStatus.NONE))
         assertEquals("Checking…", keyStatusText(KeyStatus.CHECKING))

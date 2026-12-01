@@ -11,6 +11,8 @@ import androidx.work.testing.WorkManagerTestInitHelper
  */
 class TestLoopholeApp : LoopholeApp() {
     override fun onCreate() {
+        // Below Android 13 a not-exported receiver needs the app's own permission, which Robolectric doesn't grant.
+        org.robolectric.Shadows.shadowOf(this).grantPermissions("$packageName.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         container.castNsd = { NoNsd }
         container.castBeaconPort = 0
         WorkManagerTestInitHelper.initializeTestWorkManager(

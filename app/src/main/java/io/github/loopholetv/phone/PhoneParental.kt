@@ -1,5 +1,6 @@
 package io.github.loopholetv.phone
 
+import io.github.loopholetv.data.parental.PinCleared
 import io.github.loopholetv.data.parental.PinTries
 import io.github.loopholetv.data.settings.ParentalSettings
 import io.github.loopholetv.data.settings.SettingsLock
@@ -68,6 +69,9 @@ internal class PhoneSessions(private val parental: PhoneParental) {
 
     /** A PIN exists and this phone hasn't entered it (or its time ran out). */
     suspend fun locked(token: String?): Boolean = settings().hasPin && !unlocked(token)
+
+    /** Proof for this phone alone, when it isn't [locked]; nothing about the TV's own lock changes. */
+    suspend fun cleared(token: String?): PinCleared? = if (locked(token)) null else PinCleared()
 
     /** Every route is closed to this phone: the Settings lock is on, a PIN exists, and it hasn't been entered. */
     suspend fun settingsLocked(token: String?): Boolean {

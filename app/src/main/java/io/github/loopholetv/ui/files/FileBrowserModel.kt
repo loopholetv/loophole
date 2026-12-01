@@ -26,17 +26,22 @@ internal fun copyHint(loopholePath: String?) =
     if (loopholePath.isNullOrEmpty()) "Can't read this folder. Copy the file into the Loophole folder."
     else "Can't read this folder. Copy the file into the Loophole folder: $loopholePath"
 
-private val PLAYLIST_EXTENSIONS = setOf("m3u", "m3u8", "txt")
+internal val PLAYLIST_EXTENSIONS = setOf("m3u", "m3u8", "txt")
 
 /**
  * The fallback file browser's navigation. It starts [FileBrowserUi.Loading]; [refresh] reads
  * the roots. [roots] is re-read each time the roots show (USB sticks come and go); [list] returns a
- * folder's children, or null when it can't be read. Construction does no IO; every other call
+ * folder's children, or null when it can't be read. Files are listed when their extension is in
+ * [extensions]; [emptyHint] is shown for an empty Loophole folder, and [unreadableHint] (when given, in place of
+ * where to copy the file) for a folder that can't be read. Construction does no IO; every other call
  * does, so run them off the main thread, one at a time.
  */
 class FileBrowserModel(
     private val roots: () -> List<FileRoot>,
     private val list: (File) -> List<File>?,
+    private val extensions: Set<String> = PLAYLIST_EXTENSIONS,
+    private val emptyHint: String = NO_PLAYLIST_FILES,
+    private val unreadableHint: String? = null,
 ) {
     private val _state = MutableStateFlow<FileBrowserUi>(FileBrowserUi.Loading)
     private var knownRoots: List<FileRoot>? = null
@@ -79,15 +84,15 @@ class FileBrowserModel(
             .mapNotNull { f ->
                 when {
                     f.isDirectory -> FileEntry(f.name, f, isDir = true)
-                    f.extension.lowercase() in PLAYLIST_EXTENSIONS -> FileEntry(f.name, f, isDir = false)
+                    f.extension.lowercase() in extensions -> FileEntry(f.name, f, isDir = false)
                     else -> null
                 }
             }
             .sortedWith(compareBy<FileEntry> { !it.isDir }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
         val hint = when {
             entries.isNotEmpty() -> null
-            root.alwaysReadable -> NO_PLAYLIST_FILES
-            else -> copyHint(loopholePath())
+            root.alwaysReadable -> emptyHint
+            else -> unreadableHint ?: copyHint(loopholePath())
         }
         return FileBrowserUi.Folder(root, dir, entries, hint)
     }

@@ -28,6 +28,14 @@ private val STUB_PICKER_PACKAGES = setOf(
 internal fun isRealDocumentPicker(handlerPackages: List<String>): Boolean =
     handlerPackages.any { it !in STUB_PICKER_PACKAGES }
 
+/** True when a real picker (not a stub) handles `ACTION_OPEN_DOCUMENT_TREE`. */
+internal fun isTreePickerAvailable(pm: PackageManager): Boolean {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+    @Suppress("DEPRECATION") // The flags overload is API 33+; minSdk is 25.
+    val handlers = runCatching { pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY) }.getOrDefault(emptyList())
+    return isRealDocumentPicker(handlers.mapNotNull { it.activityInfo?.packageName })
+}
+
 /**
  * True when a real picker (not a stub) handles `ACTION_OPEN_DOCUMENT` for openable files of any
  * type. Many TV builds ship without DocumentsUI, or with only a stub, so the in-app
@@ -95,4 +103,27 @@ internal fun handlePickResult(uri: Uri?, takeGrant: (Uri) -> Unit, onPicked: (St
     if (uri == null) return
     runCatching { takeGrant(uri) }
     onPicked(uri.toString())
+}
+
+/**
+ * Like [rememberPlaylistFilePicker], for a file that is read once: no read grant is kept, and
+ * [onPicked] gets the `content://` [Uri] to open. Without a picker, [onUnavailable] is called.
+ */
+@Composable
+fun rememberBackupFilePicker(onPicked: (Uri) -> Unit, onUnavailable: () -> Unit, onCancelled: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val picked by rememberUpdatedState(onPicked)
+    val unavailable by rememberUpdatedState(onUnavailable)
+    val cancelled by rememberUpdatedState(onCancelled)
+    val contract = remember { OpenPlaylistDocument() }
+    val launcher = rememberLauncherForActivityResult(contract) { uri -> if (uri != null) picked(uri) else cancelled() }
+    return remember(launcher) {
+        {
+            launchOrFallback(
+                available = isDocumentPickerAvailable(context.packageManager),
+                launch = { launcher.launch(arrayOf(ANY_TYPE)) },
+                onUnavailable = { unavailable() },
+            )
+        }
+    }
 }

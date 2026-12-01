@@ -100,6 +100,10 @@ data class AppSettings(
     val askedNotifications: Boolean = false,
     /** The user's own TMDB key (a v3 API key or v4 read token); empty when none. Never shown or logged. */
     val tmdbKey: String = "",
+    /** Open Loophole when this TV starts. */
+    val openOnBoot: Boolean = false,
+    /** Open Loophole when this TV wakes from standby or its screensaver. */
+    val openOnWake: Boolean = false,
     val parental: ParentalSettings = ParentalSettings(),
 ) {
     /** Leaves out the SMB password and the TMDB key; [parental] masks its own hash and salt. */
@@ -114,7 +118,7 @@ data class AppSettings(
             "recordStorage=$recordStorage, smbHost=$smbHost, smbShare=$smbShare, smbFolder=$smbFolder, " +
             "smbUser=$smbUser, smbDomain=$smbDomain, nfsHost=$nfsHost, nfsExport=$nfsExport, nfsFolder=$nfsFolder, " +
             "usbTreeUri=$usbTreeUri, reminderLeadMin=$reminderLeadMin, reminderAutoSwitch=$reminderAutoSwitch, " +
-            "padBeforeMin=$padBeforeMin, padAfterMin=$padAfterMin, askedNotifications=$askedNotifications, parental=$parental)"
+            "padBeforeMin=$padBeforeMin, padAfterMin=$padAfterMin, askedNotifications=$askedNotifications, openOnBoot=$openOnBoot, openOnWake=$openOnWake, parental=$parental)"
 
     companion object {
         val PAD_CHOICES = listOf(0, 1, 2, 5, 10, 15, 30)

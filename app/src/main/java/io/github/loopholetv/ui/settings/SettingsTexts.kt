@@ -258,6 +258,17 @@ internal const val RC_TEST_FAILED = "Couldn't reach that storage."
 internal const val RC_TESTING = "Testing…"
 internal const val RC_AUTO_SWITCH_HINT = "Outside Loophole this needs Pop-ups over other apps."
 internal const val RC_NO_USB_PICKER = "This TV can't pick a USB drive. Use a network folder."
+internal const val GN_OPEN_ON_BOOT = "Open when the TV starts"
+internal const val GN_OPEN_ON_WAKE = "Open when the TV wakes"
+internal const val GN_BACK_UP = "Back up to a file"
+internal const val GN_RESTORE = "Restore from a file"
+internal const val GN_OPEN_ON_WAKE_HINT = "Works while Loophole is still running in the background"
+internal const val GN_NEEDS_OVERLAY = "Needs Display over other apps"
+
+/** The line under an "open when" row: the missing permission while the row is on, else the [base] hint. */
+internal fun openOnSupporting(enabled: Boolean, needsOverlay: Boolean, base: String?): String? =
+    if (enabled && needsOverlay) GN_NEEDS_OVERLAY else base
+
 internal const val RC_NO_SCREEN = "This TV has no screen for that setting."
 internal const val RC_ALLOWED = "Allowed"
 internal const val RC_NOT_ALLOWED = "Not allowed"

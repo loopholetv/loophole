@@ -1,6 +1,7 @@
 package io.github.loopholetv.setup
 
 import com.squareup.moshi.JsonDataException
+import com.squareup.moshi.JsonEncodingException
 import com.squareup.moshi.JsonReader
 import com.squareup.moshi.JsonWriter
 import io.github.loopholetv.data.db.GroupSort
@@ -30,6 +31,7 @@ import okio.Timeout
 import okio.buffer
 import okio.sink
 import okio.source
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -354,7 +356,7 @@ internal object SetupFields {
     )
 
     /** This TV's identity and personal state, and the USB folder (a device-specific address). */
-    val APP_NOT_COPIED = setOf("lastGuideScope", "castAllowJoin", "castTvName", "onboardingSkipped", "usbTreeUri", "askedNotifications")
+    val APP_NOT_COPIED = setOf("lastGuideScope", "castAllowJoin", "castTvName", "onboardingSkipped", "usbTreeUri", "askedNotifications", "openOnBoot", "openOnWake")
 
     val PLAYBACK_COPIED = setOf("bufferPreset", "audioLanguage", "subtitleLanguage", "subtitleStyle", "pipOnHome", "autoPlayNext")
 
@@ -430,28 +432,31 @@ object SetupJson {
     }
 
     private fun write(b: SetupBundle, sink: BufferedSink) {
-        JsonWriter.of(sink).use { w ->
-            w.serializeNulls = true
+        JsonWriter.of(sink).use { w -> writeBundle(w, b) }
+    }
+
+    /** Writes [b] as one JSON object at [w]'s position (nulls are written: readers need every key). */
+    internal fun writeBundle(w: JsonWriter, b: SetupBundle) {
+        w.serializeNulls = true
+        w.beginObject()
+        w.name("version").value(b.version.toLong())
+        w.name("fromName").value(b.fromName)
+        w.name("skippedFiles").value(b.skippedFiles.toLong())
+        w.name("settings")
+        writeSettings(w, b.settings)
+        w.name("playlists").beginArray()
+        b.playlists.forEach { writePlaylist(w, it) }
+        w.endArray()
+        w.name("favourites").beginArray()
+        b.favourites.forEach { f ->
             w.beginObject()
-            w.name("version").value(b.version.toLong())
-            w.name("fromName").value(b.fromName)
-            w.name("skippedFiles").value(b.skippedFiles.toLong())
-            w.name("settings")
-            writeSettings(w, b.settings)
-            w.name("playlists").beginArray()
-            b.playlists.forEach { writePlaylist(w, it) }
-            w.endArray()
-            w.name("favourites").beginArray()
-            b.favourites.forEach { f ->
-                w.beginObject()
-                w.name("playlist").value(f.playlist.toLong())
-                w.name("key").value(f.key)
-                w.name("addedAt").value(f.addedAtMs)
-                w.endObject()
-            }
-            w.endArray()
+            w.name("playlist").value(f.playlist.toLong())
+            w.name("key").value(f.key)
+            w.name("addedAt").value(f.addedAtMs)
             w.endObject()
         }
+        w.endArray()
+        w.endObject()
     }
 
     private class CountingSink : Sink {
@@ -512,19 +517,59 @@ object SetupJson {
         maxFileBytes: Int = MAX_SETUP_FILE_BYTES,
         maxTotalFileBytes: Int = MAX_SETUP_TOTAL_FILE_BYTES,
     ): SetupBundle? {
-        val d = Decoding(stage, maxFileBytes.toLong(), maxTotalFileBytes.toLong())
-        val bundle = try {
+        var bundle: SetupBundle? = null
+        try {
             JsonReader.of(input.source().buffer()).use { r ->
-                val read = readBundle(r, d)
-                if (r.peek() != JsonReader.Token.END_DOCUMENT) null else read?.withoutDropped()?.takeIf { it.isConsistent() }
+                val read = readBundleValue(r, stage, maxFileBytes, maxTotalFileBytes)
+                if (read !is BundleRead.Ok) return null
+                bundle = read.bundle
+                if (r.peek() != JsonReader.Token.END_DOCUMENT) throw JsonDataException("trailing data")
             }
         } catch (_: Exception) {
-            // JsonDataException, JsonEncodingException (an IOException), NumberFormatException, a
-            // full disk and the like: all mean no setup this version can use.
-            null
+            // Trailing data, or the input failing as it is closed.
+            bundle?.discardFiles()
+            return null
         }
-        if (bundle == null) d.staged.forEach { runCatching { it.delete() } }
         return bundle
+    }
+
+    /** What [readBundleValue] found. */
+    internal sealed interface BundleRead {
+        data class Ok(val bundle: SetupBundle) : BundleRead
+
+        /** The bundle's first key is a numeric version other than [SetupBundle.VERSION]; nothing after it was read. */
+        data class OtherVersion(val version: Long) : BundleRead
+
+        data object Malformed : BundleRead
+
+        /** An I/O error from the source or from staging a file (not malformed JSON, nor input ending early). */
+        data class Failed(val error: IOException) : BundleRead
+    }
+
+    /**
+     * Reads one bundle object at [r]'s position, staging file contents as [decode] does. The version
+     * comes first: another one is reported as [BundleRead.OtherVersion] before anything else is read.
+     * On any result but [BundleRead.Ok] every staged temp is gone.
+     */
+    internal fun readBundleValue(
+        r: JsonReader,
+        stage: () -> Pair<File, OutputStream>?,
+        maxFileBytes: Int = MAX_SETUP_FILE_BYTES,
+        maxTotalFileBytes: Int = MAX_SETUP_TOTAL_FILE_BYTES,
+    ): BundleRead {
+        val d = Decoding(stage, maxFileBytes.toLong(), maxTotalFileBytes.toLong())
+        val read = try {
+            readBundle(r, d)
+        } catch (e: IOException) {
+            // Malformed JSON (JsonEncodingException) or input that ends early is no setup; any other
+            // I/O error is the source's or the disk's (a full disk, a failing source).
+            if (e is JsonEncodingException || e is EOFException) BundleRead.Malformed else BundleRead.Failed(e)
+        } catch (_: Exception) {
+            // JsonDataException, NumberFormatException and the like: no setup this version can use.
+            BundleRead.Malformed
+        }
+        if (read !is BundleRead.Ok) d.staged.forEach { runCatching { it.delete() } }
+        return read
     }
 
     /** One decode's file staging. */
@@ -698,7 +743,7 @@ object SetupJson {
 
     // --- reading ---
 
-    private fun readBundle(r: JsonReader, d: Decoding): SetupBundle? {
+    private fun readBundle(r: JsonReader, d: Decoding): BundleRead {
         var fromName: String? = null
         var skipped = 0
         var settings: SetupSettings? = null
@@ -706,8 +751,10 @@ object SetupJson {
         var favourites: List<SetupFavourite>? = null
         r.beginObject()
         // The version comes first: another version is turned away before anything else is read.
-        if (!r.hasNext() || r.nextName() != "version") return null
-        if (r.peek() != JsonReader.Token.NUMBER || r.nextLong() != SetupBundle.VERSION.toLong()) return null
+        if (!r.hasNext() || r.nextName() != "version") return BundleRead.Malformed
+        if (r.peek() != JsonReader.Token.NUMBER) return BundleRead.Malformed
+        val version = r.nextLong()
+        if (version != SetupBundle.VERSION.toLong()) return BundleRead.OtherVersion(version)
         while (r.hasNext()) {
             when (r.nextName()) {
                 "version" -> throw JsonDataException("repeated version")
@@ -720,14 +767,15 @@ object SetupJson {
             }
         }
         r.endObject()
-        return SetupBundle(
+        val bundle = SetupBundle(
             version = SetupBundle.VERSION,
-            fromName = fromName ?: return null,
-            playlists = playlists ?: return null,
-            favourites = favourites ?: return null,
-            settings = settings ?: return null,
+            fromName = fromName ?: return BundleRead.Malformed,
+            playlists = playlists ?: return BundleRead.Malformed,
+            favourites = favourites ?: return BundleRead.Malformed,
+            settings = settings ?: return BundleRead.Malformed,
             skippedFiles = skipped,
-        )
+        ).withoutDropped()
+        return if (bundle.isConsistent()) BundleRead.Ok(bundle) else BundleRead.Malformed
     }
 
     private fun readSettings(r: JsonReader): SetupSettings {

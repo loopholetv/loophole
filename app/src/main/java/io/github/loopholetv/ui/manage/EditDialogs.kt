@@ -43,7 +43,8 @@ private val LIST_MAX_HEIGHT = 420.dp
  * "Save" and "Cancel". IME Done also saves. Back or "Cancel" calls [onDismiss]. Typing stops at
  * [maxLength] code points (an emoji is never cut in half); while [accept] rejects the text,
  * "Save" is disabled and Done only closes the keyboard. [onSave] runs once (a second OK during the
- * write is ignored).
+ * write is ignored). A [masked] field shows dots and asks for a password keyboard; [error] is a
+ * line of red text under the field.
  */
 @Composable
 fun TextEntryDialog(
@@ -55,8 +56,12 @@ fun TextEntryDialog(
     onDismiss: () -> Unit,
     accept: (String) -> Boolean = { true },
     maxLength: Int = MAX_NAME_LENGTH,
+    masked: Boolean = false,
+    error: String? = null,
 ) {
-    var value by rememberSaveable { mutableStateOf(initial.takeCodePoints(maxLength)) }
+    // A password is never put in saved state, so it can't be written out with the activity's state.
+    var value by if (masked) remember { mutableStateOf(initial.takeCodePoints(maxLength)) }
+    else rememberSaveable { mutableStateOf(initial.takeCodePoints(maxLength)) }
     var saving by remember { mutableStateOf(false) }
     val typing = rememberTypingState()
     val field = remember { FocusRequester() }
@@ -79,9 +84,11 @@ fun TextEntryDialog(
             modifier = Modifier
                 .focusRequester(field)
                 .focusProperties { down = if (valid) saveButton else cancelButton },
-            keyboardType = keyboardType,
+            keyboardType = if (masked) KeyboardType.Password else keyboardType,
+            masked = masked,
             onDone = save,
         )
+        if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = Tokens.Error)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(
                 "Save", selected = false, enabled = valid, containerColor = Tokens.Surface,
@@ -99,7 +106,8 @@ fun TextEntryDialog(
 
 /**
  * Pick one of [options] in its own dialog window; focus starts on [selected] (marked ✓). [note] is
- * an optional line of plain text below the list; it never takes focus.
+ * an optional line of plain text below the list; it never takes focus. [supporting] gives a row a
+ * second line (null or missing for none).
  */
 @Composable
 fun ChoiceDialog(
@@ -109,6 +117,7 @@ fun ChoiceDialog(
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
     note: String? = null,
+    supporting: List<String?> = emptyList(),
 ) {
     val start = selected.coerceIn(0, (options.size - 1).coerceAtLeast(0))
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
@@ -125,6 +134,7 @@ fun ChoiceDialog(
             itemsIndexed(options) { i, label ->
                 PickRow(
                     headline = label,
+                    supporting = supporting.getOrNull(i),
                     trailing = if (i == selected) "✓" else null,
                     modifier = if (i == start) Modifier.focusRequester(focus) else Modifier,
                     onClick = { if (!picked) { picked = true; onPick(i) } },

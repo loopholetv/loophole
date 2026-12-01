@@ -42,6 +42,17 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun openOnSettingsRoundTripDefaultOff() = runTest {
+        val store = SettingsStore(dataStore(backgroundScope))
+        assertFalse(store.current().openOnBoot)
+        assertFalse(store.current().openOnWake)
+        store.update { it.copy(openOnBoot = true) }
+        assertEquals(true to false, store.current().let { it.openOnBoot to it.openOnWake })
+        store.update { it.copy(openOnWake = true, openOnBoot = false) }
+        assertEquals(false to true, store.current().let { it.openOnBoot to it.openOnWake })
+    }
+
+    @Test
     fun remoteDefaults() = runTest {
         val store = SettingsStore(dataStore(backgroundScope))
         assertEquals(RemoteSettings(), store.current().remote)

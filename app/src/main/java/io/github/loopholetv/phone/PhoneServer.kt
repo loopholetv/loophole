@@ -6,10 +6,12 @@ import io.github.loopholetv.cast.net.HttpHandler
 import io.github.loopholetv.cast.net.HttpRequest
 import io.github.loopholetv.cast.net.HttpResponse
 import io.github.loopholetv.cast.net.LocalHttpServer
+import io.github.loopholetv.data.parental.PinCleared
 import java.io.IOException
 import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +64,7 @@ class PhoneServer(
     private val lifecycle = Mutex()
     private var boundLan: Inet4Address? = null // Guarded by lifecycle.
     private var networkWatch: AutoCloseable? = null // Guarded by this.
+    private val stopListeners = CopyOnWriteArrayList<() -> Unit>()
 
     init {
         server.route("GET", "/", 0, BODY_TIMEOUT_MS, guarded("/", auth = false, exact = true, ::page))
@@ -76,6 +79,18 @@ class PhoneServer(
      * the phone hasn't entered it. Independent of the Settings lock.
      */
     internal suspend fun pinNeeded(req: HttpRequest): Boolean = sessions.locked(token(req))
+
+    /**
+     * Proof that this request's phone may act past the PIN right now: the TV has no PIN, or this
+     * phone entered it and its unlock hasn't run out. Get it when acting and don't keep it; it never
+     * unlocks the TV itself.
+     */
+    internal suspend fun pinCleared(req: HttpRequest): PinCleared? = sessions.cleared(token(req))
+
+    /** Runs [action] each time the server stops (it may start again later). */
+    internal fun onStop(action: () -> Unit) {
+        stopListeners += action
+    }
 
     /** True: starts serving, and follows network changes. False: stops. */
     fun onForeground(foreground: Boolean) {
@@ -97,8 +112,12 @@ class PhoneServer(
      * guard). It also receives sub-paths (`/api/x` gets `/api/x/123`) and parses them itself.
      * Routes can be added before or after the server starts, and stay across restarts.
      */
-    fun api(method: String, path: String, maxBodyBytes: Long = 16 * 1024, handler: HttpHandler) {
-        server.route(method, path, maxBodyBytes, BODY_TIMEOUT_MS, guarded(path, auth = true, exact = false, handler))
+    fun api(method: String, path: String, maxBodyBytes: Long = 16 * 1024, handler: HttpHandler) =
+        api(method, path, maxBodyBytes, handler, BODY_TIMEOUT_MS)
+
+    /** As above, with its own deadline for the whole body (for large uploads). */
+    fun api(method: String, path: String, maxBodyBytes: Long, handler: HttpHandler, bodyTimeoutMs: Long) {
+        server.route(method, path, maxBodyBytes, bodyTimeoutMs, guarded(path, auth = true, exact = false, handler))
     }
 
     /** Brings the server in line with [foreground] and the current LAN address. */
@@ -138,6 +157,7 @@ class PhoneServer(
         boundLan = null
         hosts = emptySet()
         _address.value = null
+        stopListeners.forEach { it() }
     }
 
     private fun guarded(path: String, auth: Boolean, exact: Boolean, handler: HttpHandler): HttpHandler = { req, res ->
@@ -149,7 +169,13 @@ class PhoneServer(
             else -> {
                 // The start-up relock may still be running: nothing answers before it is done.
                 if (path.startsWith("/api/")) parental.ready()
-                if (auth && path != PIN_PATH && sessions.settingsLocked(token(req))) res.sendPinRequired() else handler(req, res)
+                if (auth && path != PIN_PATH && sessions.settingsLocked(token(req))) {
+                    // A browser only reads the answer once its upload is sent, so a large body is read off first.
+                    req.discardBody()
+                    res.sendPinRequired()
+                } else {
+                    handler(req, res)
+                }
             }
         }
     }

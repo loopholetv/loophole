@@ -330,6 +330,18 @@ class SetupBundleTest {
     }
 
     @Test
+    fun openOnSettingsAreNotCopied() {
+        val on = changedSettings().copy(openOnBoot = true, openOnWake = true)
+        val fresh = SetupSettings.from(on).applyTo(AppSettings())
+        assertFalse(fresh.openOnBoot)
+        assertFalse(fresh.openOnWake)
+        val mine = AppSettings(openOnBoot = true, openOnWake = true)
+        val kept = SetupSettings.from(changedSettings()).applyTo(mine)
+        assertTrue(kept.openOnBoot)
+        assertTrue(kept.openOnWake)
+    }
+
+    @Test
     fun usbStorageIsNotCopied() {
         val usb = SetupSettings.from(AppSettings(recordStorage = StorageKind.USB, usbTreeUri = "content://usb/x"))
         assertEquals(StorageKind.NONE, usb.recordStorage)

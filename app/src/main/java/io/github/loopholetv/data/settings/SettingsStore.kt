@@ -144,6 +144,8 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
             userAgent = this[USER_AGENT]?.trim()?.takeIf { it.isNotEmpty() },
             udpProxy = this[UDP_PROXY]?.trim()?.takeIf { it.isNotEmpty() },
             castAllowJoin = this[CAST_ALLOW_JOIN] ?: d.castAllowJoin,
+            openOnBoot = this[OPEN_ON_BOOT] ?: d.openOnBoot,
+            openOnWake = this[OPEN_ON_WAKE] ?: d.openOnWake,
             castTvName = this[CAST_TV_NAME].cleanTvName(),
             onboardingSkipped = this[ONBOARDING_SKIPPED] ?: d.onboardingSkipped,
             playback = readPlayback(),
@@ -237,6 +239,8 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         putOrRemove(USER_AGENT, s.userAgent)
         putOrRemove(UDP_PROXY, s.udpProxy)
         this[CAST_ALLOW_JOIN] = s.castAllowJoin
+        this[OPEN_ON_BOOT] = s.openOnBoot
+        this[OPEN_ON_WAKE] = s.openOnWake
         putOrRemove(CAST_TV_NAME, s.castTvName.cleanTvName())
         this[ONBOARDING_SKIPPED] = s.onboardingSkipped
         writePlayback(s.playback)
@@ -335,6 +339,8 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         val USER_AGENT = stringPreferencesKey("user_agent")
         val UDP_PROXY = stringPreferencesKey("udp_proxy")
         val CAST_ALLOW_JOIN = booleanPreferencesKey("cast_allow_join")
+        val OPEN_ON_BOOT = booleanPreferencesKey("open_on_boot")
+        val OPEN_ON_WAKE = booleanPreferencesKey("open_on_wake")
         val CAST_TV_NAME = stringPreferencesKey("cast_tv_name")
         val ONBOARDING_SKIPPED = booleanPreferencesKey("onboarding_skipped")
         val CAST_SELF_ID = stringPreferencesKey("cast_self_id")

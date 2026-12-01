@@ -94,6 +94,8 @@ import io.github.loopholetv.ui.parental.lockMarksFlow
 import io.github.loopholetv.ui.parental.PinPromptHost
 import io.github.loopholetv.ui.parental.PinPrompter
 import io.github.loopholetv.ui.setup.SetupOverlay
+import io.github.loopholetv.ui.backup.BackupRoute
+import io.github.loopholetv.ui.backup.RestoreRoute
 import io.github.loopholetv.ui.theme.Tokens
 import io.github.loopholetv.ui.vod.FilmScreen
 import io.github.loopholetv.ui.vod.MoviesScreen
@@ -130,6 +132,9 @@ object Routes {
     const val SETUP_PHONE = "setup/phone"
     /** "Set up from your phone" opened from Settings, over the panel. */
     const val PHONE_SETUP = "phone-setup"
+    const val BACKUP = "backup"
+    /** Restoring a backup file onto this TV, over Settings. */
+    const val RESTORE = "restore"
     /** Full-screen playback of a film or episode; `start` is where it begins, in ms. */
     const val VOD_PLAYER = "vod/play/{kind}/{playlistId}/{key}?start={start}"
 
@@ -250,7 +255,8 @@ fun handoverToRecordingOptions(): NavOptions = navOptions {
 
 /** Destinations drawn over the screen below them: a handover closes them first. */
 fun isOverlayRoute(route: String?): Boolean =
-    route == Routes.SETTINGS || route == Routes.TVS || route == Routes.PHONE_SETUP || route == Routes.PLAYLIST_FORM
+    route == Routes.SETTINGS || route == Routes.TVS || route == Routes.PHONE_SETUP || route == Routes.PLAYLIST_FORM ||
+        route == Routes.BACKUP || route == Routes.RESTORE
 
 /** The live channel replaces the recording that just finished under the viewer. */
 fun recordingToLiveOptions(): NavOptions = navOptions {
@@ -490,6 +496,13 @@ private fun AppNavContent(
     // Messages about casts (ended, lost, can't play...), wherever the app is.
     LaunchedEffect(cast, toastContext) {
         cast.messages.collect { Toast.makeText(toastContext, it, Toast.LENGTH_SHORT).show() }
+    }
+    // A backup restored from the phone: said wherever the app is, and the first-start screen gives way to the guide.
+    LaunchedEffect(navController, container, toastContext) {
+        container.backupService.messages.collect {
+            Toast.makeText(toastContext, it, Toast.LENGTH_SHORT).show()
+            if (navController.currentDestination?.route == Routes.ONBOARDING) navController.returnToGuide()
+        }
     }
     // Following a cast shows the follow screen; when the cast ends the guide comes back, with
     // nothing replaying in its preview.
@@ -756,6 +769,8 @@ private fun AppNavContent(
                             onAddPlaylist = { navController.navigate(Routes.playlistForm()) { launchSingleTop = true } },
                             onEditPlaylist = { navController.navigate(Routes.playlistForm(it)) { launchSingleTop = true } },
                             onShowPhoneQr = { navController.navigate(Routes.PHONE_SETUP) { launchSingleTop = true } },
+                            onBackUp = { navController.navigate(Routes.BACKUP) { launchSingleTop = true } },
+                            onRestore = { navController.navigate(Routes.RESTORE) { launchSingleTop = true } },
                             pageState = pageState,
                         )
                     }
@@ -779,6 +794,23 @@ private fun AppNavContent(
                 dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
             ) {
                 PhoneSetupScreen(onDone = dropUnlessResumed { navController.popBackStack() })
+            }
+            // Over Settings like the playlist form, so Done and Back return to General.
+            dialog(
+                Routes.BACKUP,
+                dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+            ) {
+                BackupRoute(onClose = dropUnlessResumed { navController.popBackStack() })
+            }
+            // Over Settings too; after a restore OK returns to the guide, which shows the new setup.
+            dialog(
+                Routes.RESTORE,
+                dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+            ) {
+                RestoreRoute(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    onRestored = dropUnlessResumed { navController.returnToGuide() },
+                )
             }
             // A full-screen dialog over Settings (not a composable: navigating to one pops every dialog),
             // so Settings stays open underneath, on the page it was on.

@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         started = true
+        container.activityStarted = true
         updateForeground()
         // The setup copy's routes are on the cast server before it starts (added once; later calls do nothing).
         container.setupController.register()
@@ -258,6 +259,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         started = false
+        container.activityStarted = false
         updateForeground()
         if (shouldReleaseOnStop(isChangingConfigurations)) {
             val c = container

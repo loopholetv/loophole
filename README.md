@@ -107,6 +107,8 @@ Enter the portal address and the MAC address your provider registered (usually s
 - **Cast to other TVs:** one TV shares what it's playing with the other Loophole TVs on your home network, using a single connection to your provider. Choose *Cast to all TVs* in the quick menu: TVs with nothing playing join by themselves, and a TV that is playing something gets a short prompt. Back on a following TV leaves the cast, and *TVs* in the side menu lists the other TVs and lets it join again. The casting label shrinks to a small dot with the number of watching TVs after a few seconds, and the label on a following TV steps aside after 10 seconds; both come back when something changes. Each TV takes part only while Loophole is open on it. To stop a TV joining by itself, turn off Settings → General → *Allow other TVs to cast to this TV*.
 - **External players:** a channel can open in MX Player, VLC, Kodi or Just Player when they're installed, or ask each time. Loophole stops its own stream first, so a one-connection account isn't used twice.
 - **Start and exit:** optionally reopen the last channel on start, and optionally confirm before Back leaves the app.
+- **Open on start or wake:** optionally open Loophole when the TV starts, or when it wakes from standby (Settings → General). On Android 10 and later both need *Display over other apps*, and waking works while Loophole is still running in the background.
+- **Back up and restore:** Settings → General → *Back up to a file* saves your playlists, channel edits, favourites and settings to a `.loophole` file on a USB drive or in Download, with an optional password. *Restore from a file* brings it back, and the phone page has *Download backup* and *Restore backup* too.
 
 ### Remote control
 

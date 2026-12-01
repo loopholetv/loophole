@@ -52,6 +52,28 @@ class PhonePageAssetTest {
     }
 
     @Test
+    fun hasBackupSection() {
+        for (text in listOf(
+            "Download backup",
+            "Restore backup",
+            "Passwords don't match",
+            "Use at least 6 characters",
+            "Backup password",
+            "Wrong password",
+            "This isn't a Loophole backup",
+            "This backup is from a newer version of Loophole. Update this TV first.",
+            "Restore this backup?",
+            "It replaces this TV's playlists, channel edits, favourites and settings. Backup from ",
+            "Backup restored",
+            "Type it again",
+        )) {
+            assertTrue("missing: $text", page.contains(text))
+        }
+        // The backup card sits above "Forget this phone".
+        assertTrue(page.indexOf("Download backup") < page.indexOf(">Forget this phone<"))
+    }
+
+    @Test
     fun neverParsesHtmlFromStrings() {
         for (sink in listOf("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write")) {
             assertFalse(sink, page.contains(sink))

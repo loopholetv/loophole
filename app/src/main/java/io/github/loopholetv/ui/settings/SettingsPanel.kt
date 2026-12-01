@@ -133,6 +133,10 @@ fun SettingsPanel(
     onEditPlaylist: (playlistId: Long) -> Unit = {},
     /** Phone page → "Show QR code": the full-screen "Set up from your phone". */
     onShowPhoneQr: () -> Unit = {},
+    /** General → "Back up to a file": the full-screen backup. */
+    onBackUp: () -> Unit = {},
+    /** General → "Restore from a file". */
+    onRestore: () -> Unit = {},
     /** The page to open on ([SettingsPage.key]); the section list when null or unknown. */
     startPage: String? = null,
     /** The open page. Held by the caller when something (the Settings lock) must know it before this shows. */
@@ -232,7 +236,7 @@ fun SettingsPanel(
             )
             else -> when (val p = page) {
                 SettingsPage.Sections -> SectionList(focus = lastSection, refocus = returnTick) { lastSection = it; open(it, null) }
-                SettingsPage.General -> GeneralPage(ui, vm, focusKey, consumeFocus)
+                SettingsPage.General -> GeneralPage(ui, vm, focusKey, consumeFocus, onBackUp, onRestore)
                 SettingsPage.Playlists -> PlaylistsPage(
                     ui, vm, focusKey, consumeFocus,
                     onAdd = onAddPlaylist,

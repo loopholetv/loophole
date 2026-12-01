@@ -66,6 +66,7 @@ open class LoopholeApp : Application(), RefreshRunnerProvider, TmdbSyncProvider 
     override fun onCreate() {
         super.onCreate()
         io.github.loopholetv.record.Notifications.ensureChannels(this)
+        io.github.loopholetv.system.registerWakeReceiver(this)
         // Locked channels hide again before anything reads them; MainActivity waits for this.
         container.parentalReady
         // WorkManager is initialised by its default App Startup provider, which runs before onCreate.

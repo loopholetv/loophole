@@ -99,6 +99,8 @@ class StartDestinationTest {
         assertTrue(isOverlayRoute(Routes.SETTINGS))
         assertTrue(isOverlayRoute(Routes.TVS))
         assertTrue(isOverlayRoute(Routes.PHONE_SETUP))
+        assertTrue(isOverlayRoute(Routes.RESTORE))
+        assertTrue(isOverlayRoute(Routes.BACKUP))
         assertFalse(isOverlayRoute(Routes.PLAYER))
     }
 
