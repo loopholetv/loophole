@@ -1,9 +1,10 @@
 package io.github.loopholetv.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,13 +37,15 @@ import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.BuildConfig
+import io.github.loopholetv.R
 import io.github.loopholetv.LoopholeApp
 import io.github.loopholetv.update.AboutCheck
 import io.github.loopholetv.update.aboutCheckText
 import io.github.loopholetv.update.cardFor
 import androidx.compose.ui.platform.LocalContext
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.ui.manage.GroupsAndChannelsEditor
-import io.github.loopholetv.ui.onboarding.PLAYER_ONLY_NOTICE
 import io.github.loopholetv.ui.parental.LocalPinPrompter
 import io.github.loopholetv.ui.onboarding.PillButton as OnboardingPillButton
 import io.github.loopholetv.ui.theme.Tokens
@@ -101,28 +105,32 @@ fun rememberSettingsPage(startPage: String?): MutableState<SettingsPage> =
 private val pageStateSaver: Saver<MutableState<SettingsPage>, String> =
     Saver(save = { it.value.key }, restore = { mutableStateOf(SettingsPage.fromKey(it)) })
 
-private fun SettingsPage.title(ui: SettingsUi): String = when (this) {
-    SettingsPage.Sections -> "Settings"
-    SettingsPage.General -> "General"
-    SettingsPage.Playlists -> "Playlists"
-    is SettingsPage.Playlist -> ui.playlists.firstOrNull { it.id == id }?.name ?: "Playlists"
-    is SettingsPage.Editor -> ui.playlists.firstOrNull { it.id == id }?.name ?: "Playlists"
-    SettingsPage.Epg -> "EPG"
-    SettingsPage.Playback -> "Playback"
-    SettingsPage.Remote -> "Remote control"
-    SettingsPage.Phone -> SECTION_COMPANION
-    SettingsPage.Recordings -> SECTION_RECORDINGS
-    SettingsPage.Details -> SECTION_DETAILS
-    SettingsPage.Parental -> SECTION_PARENTAL
-    SettingsPage.Appearance -> SECTION_APPEARANCE
-    is SettingsPage.RemoteButtons -> context.title
-    SettingsPage.About -> "About"
+/** The id of the page's title; a playlist's own pages take its name instead (see [title]). */
+@StringRes
+internal fun SettingsPage.titleRes(): Int = when (this) {
+    SettingsPage.Sections -> R.string.common_settings
+    SettingsPage.General -> R.string.settings_section_general
+    SettingsPage.Playlists, is SettingsPage.Playlist, is SettingsPage.Editor -> R.string.settings_section_playlists
+    SettingsPage.Epg -> R.string.settings_section_epg
+    SettingsPage.Playback -> R.string.settings_section_playback
+    SettingsPage.Remote -> R.string.settings_section_remote
+    SettingsPage.Phone -> R.string.settings_section_phone
+    SettingsPage.Recordings -> R.string.settings_section_recordings
+    SettingsPage.Details -> R.string.settings_section_details
+    SettingsPage.Parental -> R.string.settings_section_parental
+    SettingsPage.Appearance -> R.string.settings_section_appearance
+    is SettingsPage.RemoteButtons -> context.titleRes
+    SettingsPage.About -> R.string.settings_section_about
 }
 
-internal const val SECTION_PARENTAL = "Parental controls"
-internal const val SECTION_APPEARANCE = "Appearance"
-internal val DISABLED_SECTIONS = listOf("Other")
-private const val COMING_LATER = "Coming in a later update"
+private fun SettingsPage.title(ui: SettingsUi, t: Texts): String = when (this) {
+    is SettingsPage.Playlist -> ui.playlists.firstOrNull { it.id == id }?.name
+    is SettingsPage.Editor -> ui.playlists.firstOrNull { it.id == id }?.name
+    else -> null
+} ?: t.get(titleRes())
+
+/** Sections that are listed but not yet available, as the ids of their names. */
+internal val DISABLED_SECTIONS = listOf(R.string.settings_section_other)
 
 /**
  * Settings content for the right-side panel. Each section opens a page in the same panel; a
@@ -187,7 +195,7 @@ fun SettingsPanel(
     BackHandler(enabled = !confirming && page != SettingsPage.Sections && page !is SettingsPage.Editor) {
         when (val p = page) {
             is SettingsPage.Playlist -> go(SettingsPage.Playlists, playlistRowKey(p.id))
-            is SettingsPage.RemoteButtons -> go(SettingsPage.Remote, remoteRowKey(p.context.title))
+            is SettingsPage.RemoteButtons -> go(SettingsPage.Remote, remoteRowKey(p.context.titleRes))
             else -> go(SettingsPage.Sections, null)
         }
     }
@@ -202,11 +210,11 @@ fun SettingsPanel(
     Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp)) {
         Text(
             when {
-                confirm != null -> "Delete playlist"
-                confirmClear -> "Clear EPG"
-                confirmOff -> TURN_OFF_TITLE
-                confirmRemove != null -> "Remove this guide link?"
-                else -> page.title(ui)
+                confirm != null -> stringResource(R.string.playlist_delete_action)
+                confirmClear -> stringResource(R.string.epg_clear_action)
+                confirmOff -> stringResource(R.string.parental_turn_off_pin_title)
+                confirmRemove != null -> stringResource(R.string.settings_remove_guide_link_title)
+                else -> page.title(ui, rememberTexts())
             },
             style = MaterialTheme.typography.headlineSmall,
             color = Tokens.OnBackground,
@@ -226,14 +234,14 @@ fun SettingsPanel(
                 onCancel = { focusKey = CLEAR_EPG_KEY; vm.cancelClearEpg() },
             )
             confirmOff -> Confirm(
-                text = lockSummary(ui.lockCounts),
-                action = "Turn off",
+                text = lockSummary(rememberTexts(), ui.lockCounts),
+                action = stringResource(R.string.parental_turn_off_action),
                 onAction = { focusKey = PIN_KEY; vm.confirmTurnOff() },
                 onCancel = { focusKey = TURN_OFF_KEY; vm.cancelTurnOff() },
             )
             confirmRemove != null -> Confirm(
                 text = confirmRemove.url,
-                action = "Remove",
+                action = stringResource(R.string.common_remove_action),
                 onAction = { focusKey = removeFieldKey; vm.confirmRemoveEpgSource() },
                 onCancel = { focusKey = epgSourceKey(confirmRemove.id); vm.cancelRemoveEpgSource() },
             )
@@ -284,24 +292,15 @@ internal fun PillButton(label: String, modifier: Modifier = Modifier, onFocus: (
 private val SECTIONS = listOf(SettingsPage.General, SettingsPage.Playlists, SettingsPage.Epg, SettingsPage.Playback, SettingsPage.Recordings, SettingsPage.Details, SettingsPage.Remote, SettingsPage.Phone, SettingsPage.Appearance, SettingsPage.Parental, SettingsPage.About)
 
 @Composable
-private fun SectionList(focus: SettingsPage, refocus: Int, onOpen: (SettingsPage) -> Unit) {
+internal fun SectionList(focus: SettingsPage, refocus: Int, onOpen: (SettingsPage) -> Unit) {
     val requesters = remember { SECTIONS.associateWith { FocusRequester() } }
     // Also when a PIN prompt over the list was cancelled: focus returns to the row that was pressed.
     LaunchedEffect(refocus) { focusSoon(requesters[focus] ?: requesters.getValue(SettingsPage.Playlists)) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SectionItem("General", requesters.getValue(SettingsPage.General)) { onOpen(SettingsPage.General) }
-        SectionItem("Playlists", requesters.getValue(SettingsPage.Playlists)) { onOpen(SettingsPage.Playlists) }
-        SectionItem("EPG", requesters.getValue(SettingsPage.Epg)) { onOpen(SettingsPage.Epg) }
-        SectionItem("Playback", requesters.getValue(SettingsPage.Playback)) { onOpen(SettingsPage.Playback) }
-        SectionItem(SECTION_RECORDINGS, requesters.getValue(SettingsPage.Recordings)) { onOpen(SettingsPage.Recordings) }
-        SectionItem(SECTION_DETAILS, requesters.getValue(SettingsPage.Details)) { onOpen(SettingsPage.Details) }
-        SectionItem("Remote control", requesters.getValue(SettingsPage.Remote)) { onOpen(SettingsPage.Remote) }
-        SectionItem(SECTION_COMPANION, requesters.getValue(SettingsPage.Phone)) { onOpen(SettingsPage.Phone) }
-        SectionItem(SECTION_APPEARANCE, requesters.getValue(SettingsPage.Appearance)) { onOpen(SettingsPage.Appearance) }
-        SectionItem(SECTION_PARENTAL, requesters.getValue(SettingsPage.Parental)) { onOpen(SettingsPage.Parental) }
+        SECTIONS.filter { it != SettingsPage.About }.forEach { page -> SectionItem(stringResource(page.titleRes()), requesters.getValue(page)) { onOpen(page) } }
         // Not focusable: D-pad skips them.
-        DISABLED_SECTIONS.forEach { DisabledSection(it) }
-        SectionItem("About", requesters.getValue(SettingsPage.About)) { onOpen(SettingsPage.About) }
+        DISABLED_SECTIONS.forEach { DisabledSection(stringResource(it)) }
+        SectionItem(stringResource(SettingsPage.About.titleRes()), requesters.getValue(SettingsPage.About)) { onOpen(SettingsPage.About) }
     }
 }
 
@@ -326,17 +325,17 @@ private fun SectionItem(label: String, focus: FocusRequester, onClick: () -> Uni
 private fun DisabledSection(label: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = Tokens.Muted)
-        Text(COMING_LATER, style = MaterialTheme.typography.bodySmall, color = Tokens.Muted)
+        Text(stringResource(R.string.settings_coming_later), style = MaterialTheme.typography.bodySmall, color = Tokens.Muted)
     }
 }
 
 @Composable
 private fun ConfirmDelete(name: String, onDelete: () -> Unit, onCancel: () -> Unit) =
-    Confirm("Delete $name? This removes its channels and guide.", "Delete", onDelete, onCancel)
+    Confirm(stringResource(R.string.settings_delete_playlist_prompt, name), stringResource(R.string.common_delete_action), onDelete, onCancel)
 
 @Composable
 private fun ConfirmClearEpg(onClear: () -> Unit, onCancel: () -> Unit) =
-    Confirm("Clear the TV guide? Programmes stay empty until the next EPG update.", "Clear", onClear, onCancel)
+    Confirm(stringResource(R.string.settings_clear_epg_prompt), stringResource(R.string.vod_clear_action), onClear, onCancel)
 
 /** A confirmation in the panel: [text], then [action] and "Cancel"; focus starts on "Cancel". */
 @Composable
@@ -345,34 +344,39 @@ internal fun Confirm(text: String, action: String, onAction: () -> Unit, onCance
     LaunchedEffect(Unit) { focusSoon(cancel) }
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Text(text, style = MaterialTheme.typography.bodyLarge, color = Tokens.OnBackground)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Side by side while both fit; the second drops below the first when a translation is long.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(action, onClick = onAction)
-            PillButton("Cancel", modifier = Modifier.focusRequester(cancel), onClick = onCancel)
+            PillButton(stringResource(R.string.common_cancel_action), modifier = Modifier.focusRequester(cancel), onClick = onCancel)
         }
     }
 }
 
+/** Where translation fixes are suggested; shown as plain text under the translations note. */
+internal const val ISSUES_URL = "https://github.com/loopholetv/loophole/issues"
+
 @Composable
-private fun AboutPage() {
+internal fun AboutPage() {
     val context = LocalContext.current
     val updater = remember(context) { (context.applicationContext as LoopholeApp).container.updater }
     val check by updater.about.collectAsStateWithLifecycle()
     val status by updater.status.collectAsStateWithLifecycle()
+    val t = rememberTexts()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusSoon(focus) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Loophole", style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
-        Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge, color = Tokens.OnBackground)
-        Text("Licence: GPL-3.0", style = MaterialTheme.typography.bodyLarge, color = Tokens.OnBackground)
+        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
+        Text(stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyLarge, color = Tokens.OnBackground)
+        Text(stringResource(R.string.settings_about_licence), style = MaterialTheme.typography.bodyLarge, color = Tokens.OnBackground)
         ActionRow(
-            "Check for updates",
+            stringResource(R.string.settings_about_check_updates),
             onClick = { updater.checkNow() },
             modifier = Modifier.focusRequester(focus),
-            supporting = aboutCheckText(check),
+            supporting = aboutCheckText(t, check),
             supportingIsError = check == AboutCheck.Failed,
         )
         // The offered update's next step (Update, Cancel, Install...), as on the guide's card.
-        cardFor(status)?.let { card ->
+        cardFor(t, status)?.let { card ->
             val action = card.buttons.firstOrNull()
             ActionRow(
                 action?.first ?: card.message,
@@ -381,7 +385,9 @@ private fun AboutPage() {
             )
         }
         Spacer(Modifier.height(8.dp))
-        Text(PLAYER_ONLY_NOTICE, style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
+        Text(stringResource(R.string.playlist_player_only_notice), style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
+        Text(stringResource(R.string.settings_about_translations_note), style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
+        Text(ISSUES_URL, style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
         Spacer(Modifier.height(8.dp))
         TmdbCredit()
     }

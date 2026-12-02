@@ -5,6 +5,8 @@ import com.emc.ecs.nfsclient.nfs.io.NfsFileInputStream
 import com.emc.ecs.nfsclient.nfs.io.NfsFileOutputStream
 import com.emc.ecs.nfsclient.nfs.nfs3.Nfs3
 import com.emc.ecs.nfsclient.rpc.CredentialUnix
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -28,7 +30,7 @@ class NfsStorage(
     private val directory = "/" + (folderParts + RECORDINGS_FOLDER).joinToString("/")
 
     override val id: String = "nfs://$host$exportPath" + folderParts.joinToString("") { "/$it" }
-    override val label: String = "Network folder on $host"
+    override val label: UiText = UiText.Res(R.string.record_nas_label, listOf(host))
 
     override fun toString(): String = "NfsStorage($id)"
 
@@ -52,7 +54,7 @@ class NfsStorage(
                     probe.createNewFile()
                     NfsFileOutputStream(probe, 0, NFS_BUFFER_BYTES).use { it.write(PROBE_CONTENT) }
                     val back = NfsFileInputStream(probe, 0, NFS_BUFFER_BYTES).use { it.readBytes() }
-                    if (back.contentEquals(PROBE_CONTENT)) StorageResult.Ok else StorageResult.Failed("Could not read back what was written")
+                    if (back.contentEquals(PROBE_CONTENT)) StorageResult.Ok else StorageResult.Failed(READ_BACK_MESSAGE)
                 } finally {
                     runCatching { probe.delete() }
                 }

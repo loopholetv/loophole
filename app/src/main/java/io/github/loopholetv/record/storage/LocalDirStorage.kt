@@ -2,6 +2,8 @@ package io.github.loopholetv.record.storage
 
 import android.content.Context
 import android.os.StatFs
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -13,7 +15,7 @@ import kotlinx.coroutines.withContext
 /** Recordings in a folder on the TV's own storage or a mounted volume. */
 class LocalDirStorage(
     private val dir: File,
-    override val label: String,
+    override val label: UiText,
     override val id: String,
     private val freeSpace: (File) -> Long?,
 ) : RecordingStorage {
@@ -24,9 +26,9 @@ class LocalDirStorage(
         try {
             probe = ensureFolder().resolve(PROBE_NAME)
             probe.writeText("loophole")
-            if (probe.readText() == "loophole") StorageResult.Ok else StorageResult.Failed("Could not read back what was written")
+            if (probe.readText() == "loophole") StorageResult.Ok else StorageResult.Failed(READ_BACK_MESSAGE)
         } catch (e: Exception) {
-            StorageResult.Failed(e.message ?: "Could not write to this storage")
+            StorageResult.Failed(e.message ?: STORAGE_WRITE_MESSAGE)
         } finally {
             probe?.delete()
         }
@@ -55,14 +57,14 @@ class LocalDirStorage(
 
     private fun ensureFolder(): File {
         val f = folder
-        if (!f.isDirectory && !f.mkdirs() && !f.isDirectory) throw java.io.IOException("Cannot create $RECORDINGS_FOLDER")
+        if (!f.isDirectory && !f.mkdirs() && !f.isDirectory) throw java.io.IOException(CANNOT_CREATE_PREFIX + RECORDINGS_FOLDER)
         return f
     }
 
     companion object {
         fun internal(context: Context): LocalDirStorage? {
             val dir = context.getExternalFilesDir(null) ?: return null
-            return LocalDirStorage(dir, "Internal storage", "internal") { dir -> runCatching { StatFs(dir.path).availableBytes }.getOrNull() }
+            return LocalDirStorage(dir, UiText.Res(R.string.record_internal_label), "internal") { dir -> runCatching { StatFs(dir.path).availableBytes }.getOrNull() }
         }
     }
 }

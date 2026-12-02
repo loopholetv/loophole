@@ -18,7 +18,7 @@ import kotlin.coroutines.coroutineContext
 const val SPACE_MARGIN_BYTES = 50L * 1024 * 1024
 
 /** The device has too little free space for the download plus the installer's copy. */
-class NotEnoughSpaceException : IOException("Not enough free space")
+class NotEnoughSpaceException : IOException("Not enough free space") // not UI text
 
 /** Where release APKs are downloaded; the [Updater] works against this. */
 interface UpdateFiles {
@@ -59,14 +59,14 @@ class UpdateDownloader(
     override suspend fun download(r: Release, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         if (!policy.allows(r.apkUrl) || r.size !in 1..MAX_APK_BYTES) throw BlockedUpdateUrlException()
         clear()
-        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("No update directory")
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("No update directory") // not UI text
         // The installer copies the APK again into its session.
         if (freeSpace(dir) < 2 * r.size + SPACE_MARGIN_BYTES) throw NotEnoughSpaceException()
         val target = fileFor(r)
         val part = File.createTempFile("loophole-", ".part", dir)
         try {
             fetch(r, part, onProgress)
-            if (!part.renameTo(target)) throw IOException("Rename failed")
+            if (!part.renameTo(target)) throw IOException("Rename failed") // not UI text
             target
         } catch (e: Throwable) {
             part.delete()
@@ -87,9 +87,9 @@ class UpdateDownloader(
         try {
             withContext(Dispatchers.IO) {
                 call.execute().use { response ->
-                    if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                    if (!response.isSuccessful) throw IOException("HTTP ${response.code}") // not UI text
                     val length = response.body.contentLength()
-                    if (length != -1L && length != r.size) throw IOException("Unexpected size")
+                    if (length != -1L && length != r.size) throw IOException("Unexpected size") // not UI text
                     val total = r.size
                     val digest = MessageDigest.getInstance("SHA-256")
                     var done = 0L
@@ -103,7 +103,7 @@ class UpdateDownloader(
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 done += n
-                                if (done > total) throw IOException("Larger than expected")
+                                if (done > total) throw IOException("Larger than expected") // not UI text
                                 out.write(buf, 0, n)
                                 digest.update(buf, 0, n)
                                 val percent = (done * 100 / total).toInt()
@@ -115,9 +115,9 @@ class UpdateDownloader(
                             out.fd.sync()
                         }
                     }
-                    if (done != total) throw IOException("Incomplete download")
+                    if (done != total) throw IOException("Incomplete download") // not UI text
                     val expected = r.sha256
-                    if (expected != null && hex(digest.digest()) != expected) throw IOException("Digest mismatch")
+                    if (expected != null && hex(digest.digest()) != expected) throw IOException("Digest mismatch") // not UI text
                 }
             }
         } finally {

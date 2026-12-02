@@ -22,6 +22,9 @@ class TestLoopholeApp : LoopholeApp() {
         super.onCreate()
     }
 
+    /** Tests set the language themselves; a background collector changing the process default would race them. */
+    override fun followLanguage() = Unit
+
     private object NoNsd : io.github.loopholetv.cast.NsdPort {
         override fun register(serviceName: String, port: Int, txt: Map<String, String>) {}
         override fun unregister() {}

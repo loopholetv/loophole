@@ -17,18 +17,16 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
 import io.github.loopholetv.ui.onboarding.PillButton
-import io.github.loopholetv.ui.player.CAST_STOP_LABEL
 import io.github.loopholetv.ui.player.QuickItem
 import io.github.loopholetv.ui.player.quickIcon
 import io.github.loopholetv.ui.theme.Tokens
-
-/** The guide's banner text while this TV casts. */
-const val CASTING_BANNER = "Casting"
 
 /** What a D-pad key does on the cast banner. */
 internal enum class CastBannerKey { PASS, STAY, DOWN, LEFT }
@@ -76,9 +74,9 @@ internal fun CastBanner(
             },
     ) {
         Icon(quickIcon(QuickItem.CAST), contentDescription = null, tint = Tokens.Accent, modifier = Modifier.size(20.dp))
-        Text(CASTING_BANNER, style = MaterialTheme.typography.titleSmall, color = Tokens.OnBackground, maxLines = 1)
+        Text(stringResource(R.string.common_casting), style = MaterialTheme.typography.titleSmall, color = Tokens.OnBackground, maxLines = 1)
         PillButton(
-            label = CAST_STOP_LABEL,
+            label = stringResource(R.string.player_cast_stop_action),
             selected = false,
             containerColor = Tokens.Surface,
             modifier = Modifier.focusRequester(focus),

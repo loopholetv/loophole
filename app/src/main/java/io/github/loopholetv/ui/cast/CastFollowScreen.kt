@@ -44,6 +44,9 @@ import io.github.loopholetv.ui.player.rememberCastLabelState
 import io.github.loopholetv.ui.settings.focusSoon
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 
 /** What a key does while following a cast. */
 internal enum class FollowKey {
@@ -75,8 +78,8 @@ internal fun followKeyFor(keyCode: Int, down: Boolean): FollowKey = when (keyCod
 private const val FOLLOW_LABEL_SHOW_MS = 10_000L
 
 /** `From <name>`, with the name the casting TV announces now. */
-internal fun followLabel(peer: CastPeer, peers: List<CastPeer>): String =
-    "From ${peers.firstOrNull { it.id == peer.id }?.name ?: peer.name}"
+internal fun followLabel(peer: CastPeer, peers: List<CastPeer>): UiText =
+    UiText.Res(R.string.cast_follow_from, listOf(peers.firstOrNull { it.id == peer.id }?.name ?: peer.name))
 
 /**
  * Full-screen video of the cast this TV follows, with `From <name>` in the top-right. The cast
@@ -106,7 +109,7 @@ fun CastFollowScreen(onExit: () -> Unit) {
     val followed = current ?: lastFollowed.value
     // Shown for 10 s after joining, and again on a channel change (the epoch) or another casting TV.
     val label = rememberCastLabelState(
-        text = followed?.let { followLabel(it.peer, peers) },
+        text = followed?.let { followLabel(it.peer, peers).resolve() },
         count = null,
         key = followed?.let { it.peer.castId to it.epoch },
         showMs = FOLLOW_LABEL_SHOW_MS,

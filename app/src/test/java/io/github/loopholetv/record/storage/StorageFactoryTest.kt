@@ -1,5 +1,8 @@
 package io.github.loopholetv.record.storage
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.UiText
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import io.github.loopholetv.data.settings.AppSettings
@@ -17,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class StorageFactoryTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val placeholder = { _: AppSettings -> UnavailableStorage("smb://h/s", "NAS") }
+    private val placeholder = { _: AppSettings -> UnavailableStorage("smb://h/s", UiText.Raw("NAS")) }
     private val factory = StorageFactory(context, placeholder, placeholder)
 
     @Test
@@ -35,7 +38,7 @@ class StorageFactoryTest {
         val s = factory.current(AppSettings(recordStorage = StorageKind.INTERNAL))
         assertNotNull(s)
         assertEquals("internal", s!!.id)
-        assertEquals("Internal storage", s.label)
+        assertEquals("Internal storage", s.label.resolve(EnglishTexts))
         assertEquals("internal", factory.byId("internal", AppSettings())?.id)
     }
 

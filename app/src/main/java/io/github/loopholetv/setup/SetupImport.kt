@@ -118,7 +118,7 @@ internal class SetupImporter(
                         // Decoded straight into this TV's copies folder: moved into place as it is.
                         staged += Staged(i, own)
                     } else {
-                        val (temp, out) = files.newTemp() ?: throw IOException("No temp file")
+                        val (temp, out) = files.newTemp() ?: throw IOException("No temp file") // not UI text
                         staged += Staged(i, temp)
                         out.use { o -> file.open().use { it.copyTo(o) } }
                     }
@@ -142,7 +142,7 @@ internal class SetupImporter(
                 val ids = replaceRows(b)
                 staged.forEach { s ->
                     val target = files.copyFile(ids[s.index])
-                    if (!s.temp.renameTo(target)) throw IOException("Couldn't move a received file")
+                    if (!s.temp.renameTo(target)) throw IOException("Couldn't move a received file") // not UI text
                     moved += target
                 }
                 settings.update { current ->

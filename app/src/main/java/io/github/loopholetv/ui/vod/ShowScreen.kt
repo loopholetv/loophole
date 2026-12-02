@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +46,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.data.vod.VodKind
+import io.github.loopholetv.R
 import io.github.loopholetv.data.vod.VodRef
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.common.RequestFocusOnOpen
 import io.github.loopholetv.ui.common.StopPlaybackOnResume
 import io.github.loopholetv.ui.common.okPress
@@ -125,6 +131,7 @@ internal fun ShowContent(
     onEpisodeUsed: (episodeKey: String?) -> Unit = {},
     onPlay: (episodeKey: String, startMs: Long) -> Unit,
 ) {
+    val texts = rememberTexts()
     val continueButton = remember { FocusRequester() }
     val selectedTab = remember { FocusRequester() }
     val myListButton = remember { FocusRequester() }
@@ -170,7 +177,7 @@ internal fun ShowContent(
                     Text(ui.name, style = MaterialTheme.typography.headlineLarge, color = Tokens.OnBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     // A matched show's meta line takes the place of the seasons and episodes summary.
                     Text(
-                        ui.details?.let(::formatMeta) ?: ui.summary,
+                        ui.details?.let { formatMeta(texts, it) } ?: ui.summary.resolve(),
                         style = MaterialTheme.typography.titleMedium,
                         color = Tokens.Muted,
                         maxLines = 1,
@@ -195,11 +202,11 @@ internal fun ShowContent(
                             else -> RequestFocusOnOpen(myListButton)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 16.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 16.dp)) {
                         // The button stays in the row as its label changes with progress, so focus stays on it.
                         if (ui.continueKey != null && ui.continueLabel != null) {
                             PillButton(
-                                label = ui.continueLabel,
+                                label = ui.continueLabel.resolve(),
                                 selected = true,
                                 modifier = Modifier.focusRequester(continueButton),
                                 onClick = {
@@ -209,12 +216,12 @@ internal fun ShowContent(
                             )
                         }
                         PillButton(
-                            label = myListLabel(ui.inMyList),
+                            label = myListLabel(ui.inMyList).resolve(),
                             selected = false,
                             modifier = Modifier.focusRequester(myListButton),
                             onClick = onToggleMyList,
                         )
-                        if (offerLock) PillButton(label = showLockLabel(locked), selected = false, onClick = onToggleLock)
+                        if (offerLock) PillButton(label = showLockLabel(locked).resolve(), selected = false, onClick = onToggleLock)
                         if (ui.details?.fromTmdb == true) {
                             // The button goes away with the details, so focus moves first to Continue, else the
                             // season tab, else the first episode, else My list.
@@ -257,25 +264,20 @@ internal fun ShowContent(
     }
 }
 
-internal const val LOADING_EPISODES = "Loading episodes…"
-internal const val EPISODES_FAILED = "Couldn't load episodes"
-internal const val TRY_AGAIN = "Try again"
-internal const val NO_EPISODES = "No episodes yet"
-
 /** The list area of a show whose episodes are loading, failed to load or are none yet; the last two offer Try again ([onRetry]). */
 @Composable
 private fun EpisodesMessage(state: EpisodesState, tryAgain: FocusRequester, onRetry: () -> Unit) {
     Column(Modifier.padding(top = 12.dp).testTag(EPISODE_LIST_TAG)) {
         val line = when (state) {
-            EpisodesState.LOADING -> LOADING_EPISODES
-            EpisodesState.FAILED -> EPISODES_FAILED
-            EpisodesState.EMPTY, EpisodesState.READY -> NO_EPISODES
+            EpisodesState.LOADING -> R.string.vod_loading_episodes
+            EpisodesState.FAILED -> R.string.vod_episodes_failed
+            EpisodesState.EMPTY, EpisodesState.READY -> R.string.vod_no_episodes
         }
-        Text(line, style = MaterialTheme.typography.titleMedium, color = Tokens.Muted)
+        Text(stringResource(line), style = MaterialTheme.typography.titleMedium, color = Tokens.Muted)
         // A show with none yet may only have been refused for now, so it can be asked again too.
         if (state == EpisodesState.FAILED || state == EpisodesState.EMPTY) {
             PillButton(
-                label = TRY_AGAIN,
+                label = stringResource(R.string.common_try_again_action),
                 selected = false,
                 modifier = Modifier.focusRequester(tryAgain).padding(top = 12.dp),
                 onClick = onRetry,
@@ -326,7 +328,7 @@ private const val RESTORE_RETRY_MS = 50L
 
 
 @Composable
-private fun SeasonTabs(tabs: List<String>, selected: Int, selectedRequester: FocusRequester, onSelect: (Int) -> Unit) {
+internal fun SeasonTabs(tabs: List<UiText>, selected: Int, selectedRequester: FocusRequester, onSelect: (Int) -> Unit) {
     if (tabs.isEmpty()) return
     // Opens scrolled to the selected season, so a show with many seasons does not hide it.
     val state = rememberLazyListState(initialFirstVisibleItemIndex = selected)
@@ -337,7 +339,7 @@ private fun SeasonTabs(tabs: List<String>, selected: Int, selectedRequester: Foc
     ) {
         itemsIndexed(tabs) { i, title ->
             PillButton(
-                label = title,
+                label = title.resolve(),
                 selected = i == selected,
                 modifier = if (i == selected) Modifier.focusRequester(selectedRequester) else Modifier,
                 onClick = { onSelect(i) },
@@ -362,24 +364,24 @@ private fun EpisodeRow(row: EpisodeRowUi, modifier: Modifier, onClick: () -> Uni
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (row.label.isNotEmpty()) {
+        if (row.label != null) {
             // A TMDB heading carries "S1 E3" itself; the column stays so the rows line up.
             Text(
-                if (row.tmdbTitle == null) row.label else "",
+                if (row.tmdbTitle == null) row.label.resolve() else "",
                 style = MaterialTheme.typography.titleMedium,
                 color = muted,
                 modifier = Modifier.width(56.dp),
             )
         }
         Column(Modifier.weight(1f)) {
-            Text(row.heading, style = MaterialTheme.typography.titleMedium, color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(row.heading.resolve(), style = MaterialTheme.typography.titleMedium, color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             row.plot?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             row.fraction?.let { ProgressBar(it, Modifier.padding(top = 6.dp).width(200.dp)) }
         }
         if (row.watched) {
-            Text("Watched", style = MaterialTheme.typography.labelLarge, color = muted, modifier = Modifier.padding(start = 12.dp))
+            Text(stringResource(R.string.vod_watched), style = MaterialTheme.typography.labelLarge, color = muted, modifier = Modifier.padding(start = 12.dp))
         }
     }
 }

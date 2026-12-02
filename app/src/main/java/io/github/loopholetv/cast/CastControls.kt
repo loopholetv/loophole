@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import io.github.loopholetv.i18n.UiText
 
 /** What this TV is doing with casting. */
 sealed interface CastState {
@@ -34,7 +35,7 @@ interface CastView : CastControls {
     val invite: StateFlow<CastInvite?>
 
     /** Short messages to show once, for example when a followed cast ends. */
-    val messages: SharedFlow<String>
+    val messages: SharedFlow<UiText>
     fun join(peerId: String)
     fun leave()
     fun ignoreInvite()
@@ -45,7 +46,7 @@ object NoCast : CastView {
     override val state: StateFlow<CastState> = MutableStateFlow<CastState>(CastState.Off).asStateFlow()
     override val peers: StateFlow<List<CastPeer>> = MutableStateFlow<List<CastPeer>>(emptyList()).asStateFlow()
     override val invite: StateFlow<CastInvite?> = MutableStateFlow<CastInvite?>(null).asStateFlow()
-    override val messages: SharedFlow<String> = MutableSharedFlow<String>().asSharedFlow()
+    override val messages: SharedFlow<UiText> = MutableSharedFlow<UiText>().asSharedFlow()
     override fun startCasting() {}
     override fun stopCasting(reason: StopReason) {}
     override fun join(peerId: String) {}

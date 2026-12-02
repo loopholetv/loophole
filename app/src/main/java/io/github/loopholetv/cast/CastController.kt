@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 
 /**
  * Casting and following on this TV: one state machine over [host] (this TV's cast), [client]
@@ -153,8 +155,8 @@ class CastController(
     private val _invite = MutableStateFlow<CastInvite?>(null)
     override val invite: StateFlow<CastInvite?> = _invite.asStateFlow()
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    override val messages: SharedFlow<String> = _messages.asSharedFlow()
+    private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val messages: SharedFlow<UiText> = _messages.asSharedFlow()
 
     private val latestSettings = MutableStateFlow<AppSettings?>(null)
 
@@ -649,7 +651,7 @@ class CastController(
         }
     }
 
-    private fun end(f: Follow, message: String?, notifyHost: Boolean, decline: Boolean, stopPlayback: Boolean) {
+    private fun end(f: Follow, message: UiText?, notifyHost: Boolean, decline: Boolean, stopPlayback: Boolean) {
         if (follow !== f) return
         follow = null
         f.job?.cancel()
@@ -707,21 +709,24 @@ class CastController(
         private const val RETRY_MAX_DOUBLINGS = 4
         private const val ERRORS_BEFORE_MESSAGE = 3
 
-        const val UNSUPPORTED_MESSAGE = "This programme can't be shown on other TVs."
-        /** The same words the player uses for a cast stream it can't play. */
-        const val CANT_PLAY_MESSAGE = "Can't play this stream."
-        /** Shown when a followed cast switches to something locked on this TV. */
-        const val CAST_ENDED_MESSAGE = "Cast ended"
-        const val NO_NETWORK_MESSAGE = "Connect this TV to your home network to cast."
+        val UNSUPPORTED_MESSAGE = UiText.Res(R.string.cast_unsupported)
 
-        fun stoppedMessage(name: String, reason: StopReason): String = when (reason) {
-            StopReason.STOPPED, StopReason.LEFT_APP, StopReason.RECORDING -> "$name stopped casting"
-            StopReason.EXTERNAL_PLAYER -> "$name switched to another player"
+        /** The same words the player uses for a cast stream it can't play. */
+        val CANT_PLAY_MESSAGE = UiText.Res(R.string.player_error_cast)
+
+        /** Shown when a followed cast switches to something locked on this TV. */
+        val CAST_ENDED_MESSAGE = UiText.Res(R.string.cast_ended)
+        val NO_NETWORK_MESSAGE = UiText.Res(R.string.cast_no_network)
+
+        fun stoppedMessage(name: String, reason: StopReason): UiText = when (reason) {
+            StopReason.STOPPED, StopReason.LEFT_APP, StopReason.RECORDING -> UiText.Res(R.string.cast_stopped, listOf(name))
+            StopReason.EXTERNAL_PLAYER -> UiText.Res(R.string.cast_switched_player, listOf(name))
         }
 
-        fun lostMessage(name: String) = "Lost $name"
+        fun lostMessage(name: String) = UiText.Res(R.string.cast_lost, listOf(name))
 
-        fun fullMessage(name: String) = "$name is already casting to ${CastHost.MAX_FOLLOWERS} TVs."
+        fun fullMessage(name: String) =
+            UiText.Plural(R.plurals.cast_full, CastHost.MAX_FOLLOWERS, listOf(name, CastHost.MAX_FOLLOWERS))
 
         private val CastEvent.cast: String
             get() = when (this) {

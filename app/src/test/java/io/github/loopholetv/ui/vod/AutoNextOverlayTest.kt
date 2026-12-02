@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.UiText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -67,14 +68,14 @@ class AutoNextOverlayTest {
         // Paused in the closing window: OK resumes, whatever the pill showed a moment ago.
         assertFalse(okGoesToNext(AutoNextUi.Pill, paused = true))
         assertFalse(okGoesToNext(AutoNextUi.Hidden, paused = false))
-        assertFalse(okGoesToNext(AutoNextUi.Countdown("Next: E2", 5), paused = false))
+        assertFalse(okGoesToNext(AutoNextUi.Countdown(UiText.Raw("Next: E2"), 5), paused = false))
         assertFalse(okGoesToNext(AutoNextUi.StillWatching, paused = false))
     }
 
     @Test fun menuOpensOptionsOnlyWithoutACardOrError() {
         assertTrue(optionsMayOpen(hasError = false, card = AutoNextUi.Pill.isCard()))
         assertTrue(optionsMayOpen(hasError = false, card = AutoNextUi.Hidden.isCard()))
-        assertFalse(optionsMayOpen(hasError = false, card = AutoNextUi.Countdown("Next: E2", 5).isCard()))
+        assertFalse(optionsMayOpen(hasError = false, card = AutoNextUi.Countdown(UiText.Raw("Next: E2"), 5).isCard()))
         assertFalse(optionsMayOpen(hasError = false, card = AutoNextUi.StillWatching.isCard()))
         assertFalse(optionsMayOpen(hasError = true, card = false))
     }
@@ -82,12 +83,12 @@ class AutoNextOverlayTest {
     @Test fun homeOpensPipOnlyWithoutACard() {
         assertTrue(pipMayOpen(AutoNextUi.Pill.isCard()))
         assertTrue(pipMayOpen(AutoNextUi.Hidden.isCard()))
-        assertFalse(pipMayOpen(AutoNextUi.Countdown("Next: E2", 5).isCard()))
+        assertFalse(pipMayOpen(AutoNextUi.Countdown(UiText.Raw("Next: E2"), 5).isCard()))
         assertFalse(pipMayOpen(AutoNextUi.StillWatching.isCard()))
     }
 
     @Test fun countdownFocusesPlayNow() {
-        show(AutoNextUi.Countdown("Next: S2 E5 · The Return", 7))
+        show(AutoNextUi.Countdown(UiText.Raw("Next: S2 E5 · The Return"), 7))
         compose.waitForIdle()
 
         compose.onNodeWithText("Next: S2 E5 · The Return").assertIsDisplayed()
@@ -100,11 +101,11 @@ class AutoNextOverlayTest {
     }
 
     @Test fun countdownKeepsFocusOnPlayNowAsItCounts() {
-        var ui by mutableStateOf<AutoNextUi>(AutoNextUi.Countdown("Next: E2", 10))
+        var ui by mutableStateOf<AutoNextUi>(AutoNextUi.Countdown(UiText.Raw("Next: E2"), 10))
         compose.setContent { AutoNextOverlay(ui, {}, {}, {}, {}) }
         compose.waitForIdle()
 
-        ui = AutoNextUi.Countdown("Next: E2", 9)
+        ui = AutoNextUi.Countdown(UiText.Raw("Next: E2"), 9)
         compose.waitForIdle()
 
         compose.onNodeWithText("Starting in 9 s").assertIsDisplayed()
@@ -112,7 +113,7 @@ class AutoNextOverlayTest {
     }
 
     @Test fun stillWatchingFocusesKeepWatching() {
-        var ui by mutableStateOf<AutoNextUi>(AutoNextUi.Countdown("Next: E2", 1))
+        var ui by mutableStateOf<AutoNextUi>(AutoNextUi.Countdown(UiText.Raw("Next: E2"), 1))
         compose.setContent {
             AutoNextOverlay(ui, {}, {}, onKeepWatching = { calls += "keepWatching" }, onStop = { calls += "stop" })
         }

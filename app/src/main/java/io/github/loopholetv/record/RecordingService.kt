@@ -15,15 +15,19 @@ import androidx.core.app.ServiceCompat
 import io.github.loopholetv.LoopholeApp
 import io.github.loopholetv.R
 import io.github.loopholetv.cast.wifiLockMode
+import io.github.loopholetv.i18n.ResourcesTexts
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.wrapForLanguage
 
 /** What the recording coordinator tells the platform: a recording began or ended. */
 interface RecordingServiceControl {
-    fun started(id: Long, title: String)
+    /** [title] is empty when [locked]: the notification then shows a stand-in. */
+    fun started(id: Long, title: String, locked: Boolean)
     fun ended(id: Long)
 
     companion object {
         val NONE: RecordingServiceControl = object : RecordingServiceControl {
-            override fun started(id: Long, title: String) = Unit
+            override fun started(id: Long, title: String, locked: Boolean) = Unit
             override fun ended(id: Long) = Unit
         }
     }
@@ -63,7 +67,7 @@ class PowerStartWakeLock(context: Context) : StartWakeLock {
     }
 
     private companion object {
-        const val START_WAKE_TAG = "Loophole:recording-start"
+        const val START_WAKE_TAG = "Loophole:recording-start" // not UI text
     }
 }
 
@@ -73,7 +77,7 @@ class PowerStartWakeLock(context: Context) : StartWakeLock {
  * locks and keeps the casting server up so other TVs can reach the recordings.
  */
 class RecordingService : Service() {
-    private val active = LinkedHashMap<Long, String>()
+    private val active = LinkedHashMap<Long, NoteTitle>()
 
     internal var wakeLock: PowerManager.WakeLock? = null
         private set
@@ -85,11 +89,18 @@ class RecordingService : Service() {
         (application as LoopholeApp).container.castController.holdServer(hold)
     }
 
+    /** The app's chosen language, read as the notification is built; replaced in tests. */
+    internal var localized: () -> Context = { (application as? LoopholeApp)?.container?.appLocale?.context() ?: this }
+
     private var serverHeld = false
 
     /** How many times the service went foreground; read by tests. */
     internal var foregroundCalls = 0
         private set
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(wrapForLanguage(base))
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -99,7 +110,7 @@ class RecordingService : Service() {
         if (stopping) {
             active.remove(id)
         } else if (intent?.action == ACTION_START && id != NO_ID) {
-            active[id] = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+            active[id] = NoteTitle(intent.getStringExtra(EXTRA_TITLE).orEmpty(), intent.getBooleanExtra(EXTRA_LOCKED, false))
         }
         if (active.isNotEmpty()) {
             acquire()
@@ -137,10 +148,11 @@ class RecordingService : Service() {
     }
 
     private fun notification(): Notification {
-        Notifications.ensureChannels(this)
+        val context = localized()
+        Notifications.ensureChannels(context)
         return NotificationCompat.Builder(this, Notifications.RECORDINGS)
             .setSmallIcon(R.drawable.loophole_mark)
-            .setContentTitle(notificationText(active.values.toList()))
+            .setContentTitle(notificationText(ResourcesTexts(context.resources), active.values.toList()))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -183,8 +195,8 @@ class RecordingService : Service() {
     }
 
     companion object {
-        private const val TAG = "Loophole"
-        private const val WAKE_TAG = "Loophole:recording"
+        private const val TAG = "Loophole" // not UI text
+        private const val WAKE_TAG = "Loophole:recording" // not UI text
         private const val WIFI_TAG = "loophole-record"
         private const val NOTIFICATION_ID = 0x5EC0
         private const val NO_ID = -1L
@@ -192,17 +204,19 @@ class RecordingService : Service() {
         internal const val ACTION_STOP = "io.github.loopholetv.record.STOP"
         internal const val EXTRA_ID = "id"
         internal const val EXTRA_TITLE = "title"
+        internal const val EXTRA_LOCKED = "locked"
 
         /**
          * Starts the service for a recording. Android 12 and later refuse to start a foreground service
          * from the background except in a few windows; an exact-alarm broadcast is one, so call this from
          * the alarm path. When refused the recording still runs in the app process, just unprotected.
          */
-        fun start(context: Context, recordingId: Long, title: String) {
+        fun start(context: Context, recordingId: Long, title: String, locked: Boolean = false) {
             val intent = Intent(context, RecordingService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_ID, recordingId)
                 .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_LOCKED, locked)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
@@ -231,13 +245,19 @@ class RecordingService : Service() {
         fun control(context: Context): RecordingServiceControl {
             val app = context.applicationContext
             return object : RecordingServiceControl {
-                override fun started(id: Long, title: String) = start(app, id, title)
+                override fun started(id: Long, title: String, locked: Boolean) = start(app, id, title, locked)
                 override fun ended(id: Long) = stop(app, id)
             }
         }
     }
 }
 
+/** A running recording's name for the notification; [locked] ones show a stand-in instead of [title]. */
+internal data class NoteTitle(val title: String, val locked: Boolean = false)
+
 /** "Recording <title>" for one recording, "Recording <n> programmes" for several. */
-internal fun notificationText(titles: List<String>): String =
-    if (titles.size == 1) (if (titles[0] == LOCKED_TITLE) LOCKED_TITLE else "Recording ${titles[0]}") else "Recording ${titles.size} programmes"
+internal fun notificationText(t: Texts, titles: List<NoteTitle>): String = when {
+    titles.size != 1 -> t.plural(R.plurals.record_notification_many, titles.size)
+    titles[0].locked -> t.get(R.string.record_locked_title)
+    else -> t.get(R.string.record_notification_one, titles[0].title)
+}

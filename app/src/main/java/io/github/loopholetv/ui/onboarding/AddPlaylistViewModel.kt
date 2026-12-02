@@ -1,10 +1,12 @@
 package io.github.loopholetv.ui.onboarding
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.db.PlaylistType
 import io.github.loopholetv.data.repo.ImportError
@@ -17,6 +19,9 @@ import io.github.loopholetv.data.stalker.PortalConfig
 import io.github.loopholetv.data.stalker.isInfomirMac
 import io.github.loopholetv.data.stalker.normaliseMac
 import io.github.loopholetv.data.xtream.XtreamCredentials
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.knownMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,21 +34,28 @@ import kotlinx.coroutines.withContext
 import java.net.URI
 
 /** The four kinds of playlist the form offers, in on-screen order. */
-enum class Mode(val label: String) { M3U("M3U link"), FILE("Local file"), XTREAM("Xtream Codes"), PORTAL("MAC portal") }
+enum class Mode(@StringRes val labelRes: Int) {
+    M3U(R.string.playlist_mode_m3u_action),
+    FILE(R.string.playlist_mode_file_action),
+    XTREAM(R.string.playlist_mode_xtream_action),
+    PORTAL(R.string.playlist_mode_portal_action),
+}
 
 sealed interface Phase {
     data object Editing : Phase
     data class LoadingChannels(val count: Int) : Phase
     data class LoadingGuide(val programmes: Int = 0) : Phase
     data object Done : Phase
-    data class Failed(val message: String) : Phase
+    data class Failed(val message: UiText) : Phase
 }
 
 /** What a MAC field starts with: the Infomir prefix most portals expect. */
 const val MAC_PREFIX = "00:1A:79:"
-const val INVALID_MAC = "Enter the MAC address as 12 letters or digits, e.g. 00:1A:79:12:34:56."
-const val NON_INFOMIR_MAC = "This MAC doesn't start with 00:1A:79. Some portals only accept those."
-const val FILE_UNREADABLE = "Couldn't open the file."
+
+// English texts the phone page shows as they are; the TV looks them up with `knownMessage`.
+const val INVALID_MAC = "Enter the MAC address as 12 letters or digits, e.g. 00:1A:79:12:34:56." // not UI text
+const val NON_INFOMIR_MAC = "This MAC doesn't start with 00:1A:79. Some portals only accept those." // not UI text
+const val FILE_UNREADABLE = "Couldn't open the file." // not UI text
 
 data class AddPlaylistUi(
     val mode: Mode = Mode.M3U,
@@ -66,7 +78,7 @@ data class AddPlaylistUi(
     val signature: String = "",
     val moreOptions: Boolean = false,
     /** Set by a submit with an invalid MAC; cleared when the MAC or the kind changes. */
-    val macError: String? = null,
+    val macError: UiText? = null,
     /** Counts blocked submits, so each one brings the MAC field back into view. */
     val macErrorShown: Int = 0,
     /** Editing an existing playlist (its name is changed in Settings, not here). */
@@ -79,21 +91,21 @@ data class AddPlaylistUi(
         get() = !loaded || phase is Phase.LoadingChannels || phase is Phase.LoadingGuide || phase is Phase.Done
 
     /** A complete MAC outside the Infomir range: a warning only. */
-    val macWarning: String?
-        get() = normaliseMac(mac)?.takeUnless(::isInfomirMac)?.let { NON_INFOMIR_MAC }
+    val macWarning: UiText?
+        get() = normaliseMac(mac)?.takeUnless(::isInfomirMac)?.let { UiText.Res(R.string.error_non_infomir_mac) }
 
     /** Never includes an address, login, password, MAC or identity value. */
     override fun toString() = "AddPlaylistUi(mode=$mode, editing=$editing, loaded=$loaded, phase=$phase)"
 }
 
 /** Status line while the TV guide loads; [programmes] is the number stored so far. */
-fun guideProgressText(programmes: Int): String =
-    if (programmes > 0) "Loading TV guide… $programmes programmes" else "Loading TV guide…"
+fun guideProgressText(t: Texts, programmes: Int): String =
+    if (programmes > 0) t.plural(R.plurals.playlist_loading_guide_programmes, programmes) else t.get(R.string.playlist_loading_guide)
 
-/** "my list.m3u" → "my list"; a name without an extension (or only one) stays; blank → "Playlist". */
-fun fileBaseName(fileName: String): String {
+/** "my list.m3u" → "my list"; a name without an extension (or only one) stays; blank → [fallback]. */
+fun fileBaseName(fileName: String, fallback: String): String {
     val t = fileName.trim()
-    if (t.isEmpty()) return "Playlist"
+    if (t.isEmpty()) return fallback
     val dot = t.lastIndexOf('.')
     return if (dot > 0) t.substring(0, dot) else t
 }
@@ -107,6 +119,9 @@ internal fun failureCopy(mode: Mode, failure: ImportResult.Failure): String = wh
     mode == Mode.FILE && failure.error == ImportError.Unreachable -> FILE_UNREADABLE
     else -> errorCopy(failure.error)
 }
+
+/** [failureCopy] as the TV shows it: in the chosen language. */
+internal fun failureText(mode: Mode, failure: ImportResult.Failure): UiText = knownMessage(failureCopy(mode, failure))
 
 class AddPlaylistViewModel(
     private val addM3u: suspend (name: String, url: String, progress: (Int) -> Unit) -> ImportResult,
@@ -127,6 +142,8 @@ class AddPlaylistViewModel(
      * The form shows the result while it is still open. Null (tests) = [viewModelScope].
      */
     private val appScope: CoroutineScope? = null,
+    /** The name a playlist gets when none is typed and none can be read from its address or file. */
+    private val fallbackName: () -> String = { ENGLISH_DEFAULT_NAME },
 ) : ViewModel() {
     /** The playlist being edited, as saved; null for an add, or until it has loaded. */
     private var saved: PlaylistEntity? = null
@@ -184,7 +201,7 @@ class AddPlaylistViewModel(
             null
         }
         if (p == null) {
-            _state.update { it.copy(phase = Phase.Failed(errorCopy(ImportError.Unexpected))) }
+            _state.update { it.copy(phase = Phase.Failed(knownMessage(errorCopy(ImportError.Unexpected)))) }
             return
         }
         saved = p
@@ -238,10 +255,10 @@ class AddPlaylistViewModel(
     fun submit() {
         val s = _state.value
         if (s.busy) return
-        val check = when (val c = checkPlaylistForm(s.toFormInput())) {
+        val check = when (val c = checkPlaylistForm(s.toFormInput(), fallbackName())) {
             FormCheck.Incomplete -> return
             FormCheck.InvalidMac -> {
-                _state.update { it.copy(macError = INVALID_MAC, macErrorShown = it.macErrorShown + 1) }
+                _state.update { it.copy(macError = UiText.Res(R.string.error_invalid_mac), macErrorShown = it.macErrorShown + 1) }
                 return
             }
             is FormCheck.Ok -> c
@@ -258,7 +275,7 @@ class AddPlaylistViewModel(
                 ImportResult.Failure(ImportError.Unexpected, "")
             }
             when (result) {
-                is ImportResult.Failure -> _state.update { it.copy(phase = Phase.Failed(failureCopy(s.mode, result))) }
+                is ImportResult.Failure -> _state.update { it.copy(phase = Phase.Failed(failureText(s.mode, result))) }
                 is ImportResult.Success -> {
                     if (editId == null) loadGuide(result.playlistId)
                     _state.update { it.copy(phase = Phase.Done) }
@@ -293,12 +310,12 @@ class AddPlaylistViewModel(
     }
 
     companion object {
-        /** Host of [raw] (scheme optional), or "Playlist". */
-        fun defaultName(raw: String): String {
+        /** Host of [raw] (scheme optional), or [fallback]. */
+        fun defaultName(raw: String, fallback: String): String {
             val t = raw.trim()
             val withScheme = if ("://" in t) t else "http://$t"
             val host = try { URI(withScheme).host } catch (_: Exception) { null }
-            return if (host.isNullOrBlank()) "Playlist" else host
+            return if (host.isNullOrBlank()) fallback else host
         }
 
         /** Adds a playlist ([editId] null, first start or Settings → Add playlist) or changes one's source. */
@@ -318,6 +335,7 @@ class AddPlaylistViewModel(
                     fileDisplayName = { loc -> withContext(Dispatchers.IO) { localFileDisplayName(app.contentResolver, loc) } },
                     editId = editId,
                     appScope = app.applicationScope,
+                    fallbackName = { c.appLocale.texts().get(R.string.playlist_default_name) },
                 ) as T
             }
         }

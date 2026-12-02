@@ -18,6 +18,8 @@ import io.github.loopholetv.data.repo.ChannelEdits
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.repo.LocalM3uOpener
 import io.github.loopholetv.data.settings.SettingsStore
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
 import java.io.File
 import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
@@ -164,4 +166,12 @@ internal class SetupTestTv(
 
         val LOOPBACK: InetAddress = InetAddress.getByName("127.0.0.1")
     }
+}
+
+/** A finished copy as the English words it shows. */
+internal fun assertDone(english: String, actual: SetupState, copied: Boolean, received: Boolean = false) {
+    val done = actual as? SetupState.Done ?: throw AssertionError("expected a finished copy, was $actual")
+    org.junit.Assert.assertEquals(english, done.message.resolve(EnglishTexts))
+    org.junit.Assert.assertEquals("copied", copied, done.copied)
+    org.junit.Assert.assertEquals("received", received, done.received)
 }

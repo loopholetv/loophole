@@ -1,8 +1,12 @@
 package io.github.loopholetv.record
 
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.settings.AppSettings
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -16,7 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
 /** The launch extra that carries a channel to open: [playChannelExtra] of its [ChannelRef]. */
@@ -49,13 +52,16 @@ interface ReminderSurface {
     fun dismiss(id: Long)
 }
 
-/** The pop-up's headline, and `<title> · <HH:mm>` (the start in [zone]). */
-fun reminderText(p: ReminderPrompt, zone: ZoneId): Pair<String, String> {
-    val headline = if (p.leadMin <= 0) "Starting now on ${p.channel}" else "Starts in ${p.leadMin} min on ${p.channel}"
-    return headline to "${p.title} · ${TIME.format(p.start.atZone(zone))}"
+/** The pop-up's headline, and `<title> · <HH:mm>` (the start in [zone]), in the language of [t]. */
+fun reminderText(t: Texts, p: ReminderPrompt, zone: ZoneId): Pair<String, String> {
+    val headline = if (p.leadMin <= 0) {
+        t.get(R.string.reminder_starting_now, p.channel)
+    } else {
+        t.plural(R.plurals.reminder_starts_in, p.leadMin, p.leadMin, p.channel)
+    }
+    val time = UiText.Moment(p.start, zone, R.string.format_time).resolve(t)
+    return headline to t.get(R.string.common_dot_join, p.title, time)
 }
-
-private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
 /** How long an alarm waits for its reminder to be shown before letting the broadcast go. */
 private const val ALARM_JOIN_MS = 4_000L

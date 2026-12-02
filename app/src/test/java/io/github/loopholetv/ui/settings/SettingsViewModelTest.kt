@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.settings
 
+import io.github.loopholetv.update.cardFor
 import io.github.loopholetv.data.db.EpgSourceEntity
 import io.github.loopholetv.data.db.EpgStatusEntity
 import io.github.loopholetv.data.db.PlaylistEntity
@@ -17,6 +18,11 @@ import android.view.KeyEvent
 import io.github.loopholetv.data.settings.PlaybackSettings
 import io.github.loopholetv.data.xtream.NEVER_EXPIRES
 import io.github.loopholetv.data.xtream.XtreamCredentials
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.knownMessage
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.record.storage.RecordingStorage
 import io.github.loopholetv.record.storage.NFS_REFUSED_MESSAGE
 import io.github.loopholetv.record.storage.StorageKind
@@ -49,7 +55,6 @@ import org.junit.Before
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
@@ -136,7 +141,6 @@ class SettingsViewModelTest {
             stopPlayback = { stops++; events += "stop" },
             xtreamEpgUrl = { c -> "${c.server}/xmltv.php?username=${c.username}&password=${c.password}" },
             zone = ZoneId.of("UTC"),
-            locale = Locale.US,
             settings = settings,
             updateSettings = { t -> settings.update(t) },
             checkForUpdatesNow = { updateChecks++ },
@@ -196,27 +200,27 @@ class SettingsViewModelTest {
         val f = Fakes(listOf(playlist(1)))
         val vm = f.vm()
         vm.testStorage()
-        assertEquals(RC_NOT_SET_HINT, vm.state.value.storageTest.text)
+        assertEquals("Pick a network folder or a USB drive", vm.state.value.storageTest.text?.resolve(EnglishTexts))
 
-        f.storage = object : RecordingStorage by UnavailableStorage("smb://h/s", "NAS") {
+        f.storage = object : RecordingStorage by UnavailableStorage("smb://h/s", UiText.Raw("NAS")) {
             override suspend fun test(): StorageResult = StorageResult.Ok
         }
         vm.testStorage()
-        assertEquals(RC_TEST_WORKS, vm.state.value.storageTest.text)
+        assertEquals("Works", vm.state.value.storageTest.text?.resolve(EnglishTexts))
         assertFalse(vm.state.value.storageTest.failed)
 
-        f.storage = UnavailableStorage("smb://h/s", "NAS", reason = NFS_REFUSED_MESSAGE)
+        f.storage = UnavailableStorage("smb://h/s", UiText.Raw("NAS"), reason = NFS_REFUSED_MESSAGE)
         vm.testStorage()
-        assertEquals(NFS_REFUSED_MESSAGE, vm.state.value.storageTest.text)
+        assertEquals(NFS_REFUSED_MESSAGE, vm.state.value.storageTest.text?.resolve(EnglishTexts))
         assertTrue(vm.state.value.storageTest.failed)
     }
 
     @Test fun changingTheStorageClearsAnOldTestResult() = runTest {
         val f = Fakes(listOf(playlist(1)))
-        f.storage = UnavailableStorage("x", "x", reason = "Nope")
+        f.storage = UnavailableStorage("x", UiText.Raw("x"), reason = "Nope")
         val vm = f.vm()
         vm.testStorage()
-        assertEquals("Nope", vm.state.value.storageTest.text)
+        assertEquals("Nope", vm.state.value.storageTest.text?.resolve(EnglishTexts))
         vm.setStorageKind(StorageKind.NFS)
         assertNull(vm.state.value.storageTest.text)
     }
@@ -225,7 +229,7 @@ class SettingsViewModelTest {
         val f = Fakes(listOf(playlist(1)))
         val gate = kotlinx.coroutines.CompletableDeferred<StorageResult>()
         var tests = 0
-        f.storage = object : RecordingStorage by UnavailableStorage("smb://h/s", "NAS") {
+        f.storage = object : RecordingStorage by UnavailableStorage("smb://h/s", UiText.Raw("NAS")) {
             override suspend fun test(): StorageResult {
                 tests++
                 return gate.await()
@@ -250,7 +254,7 @@ class SettingsViewModelTest {
     @Test fun aTestWhoseStorageChangedUnderItIsDropped() = runTest {
         val f = Fakes(listOf(playlist(1)))
         val gate = kotlinx.coroutines.CompletableDeferred<StorageResult>()
-        f.storage = object : RecordingStorage by UnavailableStorage("smb://h/s", "NAS") {
+        f.storage = object : RecordingStorage by UnavailableStorage("smb://h/s", UiText.Raw("NAS")) {
             // Ignores cancellation, as a blocking network call does.
             override suspend fun test(): StorageResult = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
         }
@@ -268,7 +272,7 @@ class SettingsViewModelTest {
         val f = Fakes(listOf(playlist(1)))
         val first = kotlinx.coroutines.CompletableDeferred<Long?>()
         var reads = 0
-        f.storage = object : RecordingStorage by UnavailableStorage("smb://h/s", "NAS") {
+        f.storage = object : RecordingStorage by UnavailableStorage("smb://h/s", UiText.Raw("NAS")) {
             override suspend fun freeBytes(): Long? = if (++reads == 1) first.await() else 2_000L
         }
         val vm = f.vm()
@@ -286,10 +290,10 @@ class SettingsViewModelTest {
             listOf(StorageKind.SMB, StorageKind.NFS, StorageKind.USB, StorageKind.INTERNAL),
             RC_WHERE_CHOICES,
         )
-        val internal = storageKindText(StorageKind.INTERNAL, 3L * 1024 * 1024 * 1024)
+        val internal = storageKindText(EnglishTexts, StorageKind.INTERNAL, 3L * 1024 * 1024 * 1024)
         assertEquals("Internal storage (small on most TVs) · 3.0 GB free", internal)
-        assertEquals("Internal storage (small on most TVs)", storageKindText(StorageKind.INTERNAL, null))
-        assertEquals("Network folder (SMB)", storageKindText(StorageKind.SMB, 1))
+        assertEquals("Internal storage (small on most TVs)", storageKindText(EnglishTexts, StorageKind.INTERNAL, null))
+        assertEquals("Network folder (SMB)", storageKindText(EnglishTexts, StorageKind.SMB, 1))
 
         val f = Fakes(listOf(playlist(1)))
         f.internalFree = 5_000_000_000L
@@ -299,15 +303,17 @@ class SettingsViewModelTest {
     }
 
     @Test fun recordingsRowsFollowTheStorageChoice() {
-        assertEquals(
-            listOf(RC_WHERE, RC_TEST, RC_FREE, RC_REMIND, RC_AUTO_SWITCH, RC_PAD_BEFORE, RC_PAD_AFTER, RC_POPUPS, RC_STANDBY),
-            recordingsRowLabels(StorageKind.NONE),
+        fun rows(kind: StorageKind) = recordingsRows(kind).map { EnglishTexts.get(it) }
+        val rest = listOf(
+            "Test", "Free space", "Remind me before", "Switch automatically", "Start early", "End late",
+            "Pop-ups over other apps", "Keep recording in standby",
         )
+        assertEquals(listOf("Where to record") + rest, rows(StorageKind.NONE))
         assertEquals(
-            listOf(RC_WHERE) + RC_SMB_FIELDS + listOf(RC_TEST, RC_FREE, RC_REMIND, RC_AUTO_SWITCH, RC_PAD_BEFORE, RC_PAD_AFTER, RC_POPUPS, RC_STANDBY),
-            recordingsRowLabels(StorageKind.SMB),
+            listOf("Where to record", "Host", "Share", "Folder", "User", "Password", "Domain") + rest,
+            rows(StorageKind.SMB),
         )
-        assertEquals(RC_NFS_FIELDS, recordingsRowLabels(StorageKind.NFS).filter { it in RC_NFS_FIELDS })
+        assertEquals(listOf("Where to record", "Host", "Export", "Folder") + rest, rows(StorageKind.NFS))
     }
 
     @Test fun smbFormSavesSettings() = runTest {
@@ -343,10 +349,10 @@ class SettingsViewModelTest {
         f.playlists.update { l -> l.map { if (it.id == 1L) it.copy(accountMaxConnections = 3) else it } }
         val vm = f.vm()
         val rows = vm.state.value.playlists.associateBy { it.id }
-        assertEquals("Auto (3)", connectionsText(rows.getValue(1).connectionsAllowed, rows.getValue(1).autoConnections))
-        assertEquals("Auto (1)", connectionsText(rows.getValue(2).connectionsAllowed, rows.getValue(2).autoConnections))
+        assertEquals("Auto (3)", connectionsText(EnglishTexts, rows.getValue(1).connectionsAllowed, rows.getValue(1).autoConnections))
+        assertEquals("Auto (1)", connectionsText(EnglishTexts, rows.getValue(2).connectionsAllowed, rows.getValue(2).autoConnections))
         assertEquals(listOf<Int?>(null, 1, 2, 3, 4, 5), RC_CONNECTION_CHOICES)
-        assertEquals("2", connectionsText(2, 3))
+        assertEquals("2", connectionsText(EnglishTexts, 2, 3))
 
         vm.setConnectionsAllowed(1, 2)
         vm.setConnectionsAllowed(1, null)
@@ -380,13 +386,13 @@ class SettingsViewModelTest {
     @Test fun filmsAndSeriesRowOnlyForXtream() = runTest {
         val f = Fakes(listOf(playlist(1), xtream(2), xtream(3, xtreamVod = false)))
         val rows = f.vm().state.value.playlists.associateBy { it.id }
-        assertEquals("Films and series", RC_FILMS_AND_SERIES)
-        assertEquals("Update now", UPDATE_NOW)
+        assertEquals("Films and series", EnglishTexts.get(R.string.record_films_and_series))
+        assertEquals("Update now", EnglishTexts.get(R.string.record_update_now_action))
         assertFalse(rows.getValue(1).isXtream)
         assertTrue(rows.getValue(2).isXtream)
         assertTrue(rows.getValue(2).xtreamVod)
         assertFalse(rows.getValue(3).xtreamVod)
-        assertEquals("Off", onOff(rows.getValue(3).xtreamVod))
+        assertEquals("Off", onOff(EnglishTexts, rows.getValue(3).xtreamVod))
     }
 
     @Test fun turningFilmsAndSeriesOffCallsRepository() = runTest {
@@ -407,13 +413,13 @@ class SettingsViewModelTest {
             ),
         )
         val rows = f.vm().state.value.playlists.associateBy { it.id }
-        assertEquals("Updated 9 Nov 14:05", rows.getValue(1).statusText)
+        assertEquals("Updated 9 Nov 14:05", rows.getValue(1).statusText.en())
         assertFalse(rows.getValue(1).statusIsError)
-        assertEquals("Films and series couldn't be updated", rows.getValue(1).vodStatusText)
-        assertNull(rows.getValue(2).vodStatusText)
-        assertNull(rows.getValue(3).vodStatusText)
+        assertEquals("Films and series couldn't be updated", rows.getValue(1).vodStatusText.en())
+        assertNull(rows.getValue(2).vodStatusText.en())
+        assertNull(rows.getValue(3).vodStatusText.en())
         // The playlists list keeps its one-line summary.
-        assertEquals("3 channels · On · Updated 9 Nov 14:05", rows.getValue(1).secondaryText)
+        assertEquals("3 channels · On · Updated 9 Nov 14:05", rows.getValue(1).secondaryText.en())
     }
 
     @Test fun vodLineHiddenWhileUpdatingOrOnError() = runTest {
@@ -422,15 +428,15 @@ class SettingsViewModelTest {
         f.refreshPlaylist = { _, _ -> gate.await() }
         val vm = f.vm()
         assertTrue(vm.state.value.playlists.single { it.id == 2L }.statusIsError)
-        assertNull(vm.state.value.playlists.single { it.id == 2L }.vodStatusText)
+        assertNull(vm.state.value.playlists.single { it.id == 2L }.vodStatusText.en())
 
         vm.updatePlaylist(1)
         assertTrue(vm.state.value.playlists.single { it.id == 1L }.busy)
-        assertNull(vm.state.value.playlists.single { it.id == 1L }.vodStatusText)
+        assertNull(vm.state.value.playlists.single { it.id == 1L }.vodStatusText.en())
         gate.complete(ImportResult.Failure(ImportError.Unreachable, "raw"))
         val failed = vm.state.value.playlists.single { it.id == 1L }
         assertTrue(failed.statusIsError)
-        assertNull(failed.vodStatusText)
+        assertNull(failed.vodStatusText.en())
     }
 
     @Test fun updateNowOfferedOnlyWhenUseful() = runTest {
@@ -487,11 +493,11 @@ class SettingsViewModelTest {
     @Test fun generalShowsTheFoundUpdateAndItsAction() = runTest {
         val f = Fakes(listOf(playlist(1)))
         val vm = f.vm()
-        assertEquals(null, vm.state.value.updateCard)
+        assertEquals(UpdateStatus.None, vm.state.value.updateStatus)
         val release = Release(SemVer(9, 9, 9), "https://example.org/a.apk", 1L)
         f.updateStatus.value = UpdateStatus.Available(release)
-        val card = vm.state.value.updateCard!!
-        assertEquals(availableText(release), card.message)
+        val card = cardFor(EnglishTexts, vm.state.value.updateStatus)!!
+        assertEquals(availableText(EnglishTexts, release), card.message)
         assertEquals("Update", card.buttons.first().first)
         vm.performUpdate(card.buttons.first().second)
         assertEquals(listOf(UpdateAction.UPDATE), f.performed)
@@ -542,7 +548,7 @@ class SettingsViewModelTest {
         val vm = f.vm()
         assertEquals(
             "EPG is successfully updated for 42 channels on 7/11/26 9:05 PM",
-            vm.state.value.epg.single().statusText,
+            vm.state.value.epg.single().statusText.en(),
         )
         assertFalse(vm.state.value.epg.single().statusIsError)
     }
@@ -555,7 +561,7 @@ class SettingsViewModelTest {
         f.statuses.value = mapOf(1L to EpgStatusEntity(1, null, 0, ok = false, message = msg))
         val vm = f.vm()
         val epg = vm.state.value.epg.single()
-        assertEquals(null, epg.statusText)
+        assertEquals(null, epg.statusText.en())
         assertFalse(epg.statusIsError)
     }
 
@@ -565,7 +571,7 @@ class SettingsViewModelTest {
         // fail() keeps the last success time; still no red line.
         f.statuses.value = mapOf(1L to EpgStatusEntity(1, Instant.parse("2026-11-07T21:05:00Z"), 3, ok = false, message = msg))
         val epg = f.vm().state.value.epg.single()
-        assertEquals(null, epg.statusText)
+        assertEquals(null, epg.statusText.en())
         assertFalse(epg.statusIsError)
     }
 
@@ -573,7 +579,7 @@ class SettingsViewModelTest {
         val f = Fakes(listOf(playlist(1)))
         f.statuses.value = mapOf(1L to EpgStatusEntity(1, null, 0, ok = false, message = "Couldn't reach the TV guide server."))
         val epg = f.vm().state.value.epg.single()
-        assertEquals("Couldn't reach the TV guide server.", epg.statusText)
+        assertEquals("Couldn't reach the TV guide server.", epg.statusText.en())
         assertTrue(epg.statusIsError)
     }
 
@@ -588,7 +594,7 @@ class SettingsViewModelTest {
         )
         val vm = f.vm()
         val epg = vm.state.value.epg.single()
-        val text = epg.statusText.orEmpty()
+        val text = epg.statusText.en().orEmpty()
         assertTrue(epg.statusIsError)
         assertTrue(text, text.startsWith("Failed http://srv.example:8080/xmltv.php"))
         assertFalse(text, "alice77" in text)
@@ -626,7 +632,7 @@ class SettingsViewModelTest {
         assertEquals(PlaylistOp.Updating(0), vm.state.value.playlists.single().op)
         report(250)
         assertEquals(PlaylistOp.Updating(250), vm.state.value.playlists.single().op)
-        assertEquals("Updating… 250 channels", vm.state.value.playlists.single().statusText)
+        assertEquals("Updating… 250 channels", vm.state.value.playlists.single().statusText.en())
         vm.updatePlaylist(1) // ignored while running
         assertEquals(1, f.playlistRefreshes.size)
         gate.complete(ImportResult.Success(1, 300))
@@ -640,7 +646,7 @@ class SettingsViewModelTest {
         }
         val vm = f.vm()
         vm.updatePlaylist(1)
-        val text = (vm.state.value.playlists.single().op as PlaylistOp.Failed).message
+        val text = (vm.state.value.playlists.single().op as PlaylistOp.Failed).message.en()!!
         assertEquals("The server rejected the username or password.", text)
         assertTrue(vm.state.value.playlists.single().op is PlaylistOp.Failed)
     }
@@ -669,7 +675,7 @@ class SettingsViewModelTest {
         }
         val vm = f.vm()
         vm.updatePlaylist(1)
-        val text = (vm.state.value.playlists.single().op as PlaylistOp.Failed).message
+        val text = (vm.state.value.playlists.single().op as PlaylistOp.Failed).message.en()!!
         assertEquals("The server returned an error (403).", text)
         assertFalse("johnsmith" in text || "letmein" in text)
     }
@@ -682,7 +688,7 @@ class SettingsViewModelTest {
         val vm = f.vm()
         assertEquals(
             "EPG is successfully updated for 42 channels on 7/11/26 9:05 PM (1 of 2 guide sources failed)",
-            vm.state.value.epg.single().statusText,
+            vm.state.value.epg.single().statusText.en(),
         )
         assertFalse(vm.state.value.epg.single().statusIsError)
     }
@@ -695,12 +701,12 @@ class SettingsViewModelTest {
         vm.updateEpg(1)
         assertEquals(listOf(1L), f.epgRefreshes)
         assertTrue(vm.state.value.epg.single().updating)
-        assertEquals("Updating guide…", vm.state.value.epg.single().statusText)
+        assertEquals("Updating guide…", vm.state.value.epg.single().statusText.en())
         val done = EpgStatusEntity(1, Instant.parse("2026-01-02T03:04:00Z"), 7, ok = true, message = null)
         f.statuses.value = mapOf(1L to done)
         gate.complete(done)
         assertFalse(vm.state.value.epg.single().updating)
-        assertEquals("EPG is successfully updated for 7 channels on 2/1/26 3:04 AM", vm.state.value.epg.single().statusText)
+        assertEquals("EPG is successfully updated for 7 channels on 2/1/26 3:04 AM", vm.state.value.epg.single().statusText.en())
     }
 
     @Test fun accountRowsShowWhatIsKnown() = runTest {
@@ -713,20 +719,20 @@ class SettingsViewModelTest {
             }
         }
         val rows = f.vm().state.value.playlists.associateBy { it.id }
-        assertEquals(listOf("Account" to "Active", "Expires" to "4 Mar 2030", "Connections" to "2"), rows.getValue(1).accountRows)
-        assertEquals(emptyList<Pair<String, String>>(), rows.getValue(2).accountRows)
+        assertEquals(listOf("Account" to "Active", "Expires" to "4 Mar 2030", "Connections" to "2"), rows.getValue(1).accountRows.en())
+        assertEquals(emptyList<Pair<String, String>>(), rows.getValue(2).accountRows.en())
     }
 
     @Test fun unlimitedShowsNever() = runTest {
         val f = Fakes(listOf(playlist(1, type = PlaylistType.STALKER)))
         f.playlists.update { l -> l.map { it.copy(accountStatus = "Active", accountExpiresAt = NEVER_EXPIRES) } }
-        assertEquals(listOf("Account" to "Active", "Expires" to "Never"), f.vm().state.value.playlists.single().accountRows)
+        assertEquals(listOf("Account" to "Active", "Expires" to "Never"), f.vm().state.value.playlists.single().accountRows.en())
     }
 
     @Test fun m3uPlaylistShowsNoAccountRows() = runTest {
         val f = Fakes(listOf(playlist(1)))
         f.playlists.update { l -> l.map { it.copy(accountStatus = "Active", accountMaxConnections = 2) } }
-        assertEquals(emptyList<Pair<String, String>>(), f.vm().state.value.playlists.single().accountRows)
+        assertEquals(emptyList<Pair<String, String>>(), f.vm().state.value.playlists.single().accountRows.en())
     }
 
     @Test fun channelCountShown() = runTest {
@@ -735,7 +741,7 @@ class SettingsViewModelTest {
         val vm = f.vm()
         val row = vm.state.value.playlists.single()
         assertEquals("Home", row.name)
-        assertTrue(row.secondaryText, row.secondaryText.startsWith("1,234 channels · "))
+        assertTrue(row.secondaryText.en(), row.secondaryText.en()!!.startsWith("1,234 channels · "))
     }
 
     @Test fun optionsReflectStore() = runTest {
@@ -755,14 +761,14 @@ class SettingsViewModelTest {
     }
 
     @Test fun intervalAndDaysText() {
-        assertEquals("Off", intervalText(0))
-        assertEquals("Every 12 hours", intervalText(12))
-        assertEquals("None", pastDaysText(0))
-        assertEquals("1 day", pastDaysText(1))
-        assertEquals("Automatic", pastDaysText(AUTO_PAST_DAYS))
-        assertEquals("5 days", pastDaysText(5))
-        assertEquals("On", onOff(true))
-        assertEquals("Off", onOff(false))
+        assertEquals("Off", intervalText(EnglishTexts, 0))
+        assertEquals("Every 12 hours", intervalText(EnglishTexts, 12))
+        assertEquals("None", pastDaysText(EnglishTexts, 0))
+        assertEquals("1 day", pastDaysText(EnglishTexts, 1))
+        assertEquals("Automatic", pastDaysText(EnglishTexts, AUTO_PAST_DAYS))
+        assertEquals("5 days", pastDaysText(EnglishTexts, 5))
+        assertEquals("On", onOff(EnglishTexts, true))
+        assertEquals("Off", onOff(EnglishTexts, false))
     }
 
     @Test fun clearEpgNeedsConfirmation() = runTest {
@@ -798,7 +804,7 @@ class SettingsViewModelTest {
         assertEquals(listOf(1L), f.playlistRefreshes)
         assertEquals(listOf(1L), f.epgRefreshes)
         assertTrue(vm.state.value.epg.single().updating)
-        assertEquals("Updating guide…", vm.state.value.epg.single().statusText)
+        assertEquals("Updating guide…", vm.state.value.epg.single().statusText.en())
         gate.complete(EpgStatusEntity(1, Instant.EPOCH, 0, ok = true, message = null))
     }
 
@@ -864,28 +870,28 @@ class SettingsViewModelTest {
         assertEquals(1, f.refreshAllCalls)
         assertTrue(vm.state.value.updatingAll)
         report(1, 250)
-        assertEquals("Updating Home… 250 channels", vm.state.value.updateAllText)
+        assertEquals("Updating Home… 250 channels", vm.state.value.updateAllText.en())
         report(2, 1360)
-        assertEquals("Updating Sport… 1,360 channels", vm.state.value.updateAllText)
+        assertEquals("Updating Sport… 1,360 channels", vm.state.value.updateAllText.en())
         vm.updateAll() // ignored while running
         assertEquals(1, f.refreshAllCalls)
         gate.complete(Unit)
         assertFalse(vm.state.value.updatingAll)
-        assertNull(vm.state.value.updateAllText)
+        assertNull(vm.state.value.updateAllText.en())
         val rows = vm.state.value.playlists
         assertEquals(PlaylistOp.Updated(1360), rows[0].op)
-        assertEquals(PlaylistOp.Failed("The server rejected the username or password."), rows[1].op)
+        assertEquals(PlaylistOp.Failed(knownMessage("The server rejected the username or password.")), rows[1].op)
         // The coordinator chains the EPG itself; the VM must not add a second refresh.
         assertTrue(f.epgRefreshes.isEmpty())
     }
 
     @Test fun intervalChoicesStartWithSameAsDefault() {
-        val choices = playlistIntervalChoices(AppSettings())
+        val choices = playlistIntervalChoices(EnglishTexts, AppSettings())
         assertEquals("Same as default (Every 24 hours)", choices.first().second)
         assertNull(choices.first().first)
         assertEquals(listOf<Int?>(null) + AppSettings.INTERVAL_HOURS, choices.map { it.first })
         assertEquals("Off", choices[1].second)
-        val onStart = playlistOnStartChoices(AppSettings(playlistUpdateOnStart = false))
+        val onStart = playlistOnStartChoices(EnglishTexts, AppSettings(playlistUpdateOnStart = false))
         assertEquals(listOf("Same as default (Off)", "On", "Off"), onStart.map { it.second })
         assertEquals(listOf(null, true, false), onStart.map { it.first })
     }
@@ -909,8 +915,8 @@ class SettingsViewModelTest {
         vm.setPlaylistUserAgent(1, "  VLC/3.0  ")
         vm.setPlaylistUserAgent(1, "   ")
         assertEquals(listOf(1L to "VLC/3.0", 1L to null), f.uaSet)
-        assertEquals("Default", userAgentText(null))
-        assertEquals("VLC/3.0", userAgentText("VLC/3.0"))
+        assertEquals("Default", userAgentText(EnglishTexts, null))
+        assertEquals("VLC/3.0", userAgentText(EnglishTexts, "VLC/3.0"))
     }
 
     @Test fun nonAsciiUserAgentIsNotSaved() = runTest {
@@ -930,8 +936,8 @@ class SettingsViewModelTest {
         assertEquals("Kodi/20", f.settings.value.userAgent)
         vm.setGeneralUserAgent(" ")
         assertNull(f.settings.value.userAgent)
-        assertEquals("Default (Loophole/1.2.3)", generalUserAgentText(null, "1.2.3"))
-        assertEquals("Kodi/20", generalUserAgentText("Kodi/20", "1.2.3"))
+        assertEquals("Default (Loophole/1.2.3)", generalUserAgentText(EnglishTexts, null, "1.2.3"))
+        assertEquals("Kodi/20", generalUserAgentText(EnglishTexts, "Kodi/20", "1.2.3"))
     }
 
     @Test fun udpProxyInvalidShowsHintAndIsNotSaved() = runTest {
@@ -939,7 +945,7 @@ class SettingsViewModelTest {
         f.settings.value = AppSettings(udpProxy = "10.0.0.1:4022")
         val vm = f.vm()
         vm.setUdpProxy("not a proxy")
-        assertEquals("Use the form 192.168.1.1:4022", vm.state.value.udpProxyError)
+        assertEquals("Use the form 192.168.1.1:4022", vm.state.value.udpProxyError?.resolve(EnglishTexts))
         assertEquals("10.0.0.1:4022", f.settings.value.udpProxy)
         vm.setUdpProxy("")
         assertNull(f.settings.value.udpProxy)
@@ -1009,11 +1015,11 @@ class SettingsViewModelTest {
         f.counts.value = mapOf(1L to 1360, 2L to 1, 3L to 0, 4L to 12)
         val vm = f.vm()
         val rows = vm.state.value.playlists
-        assertEquals("1,360 channels · On · Updated 9 Nov 14:05", rows[0].secondaryText)
-        assertEquals("1 channel · Off · Not updated yet", rows[1].secondaryText)
+        assertEquals("1,360 channels · On · Updated 9 Nov 14:05", rows[0].secondaryText.en())
+        assertEquals("1 channel · Off · Not updated yet", rows[1].secondaryText.en())
         // A failed edit or update (e.g. a type change) is never shown as a success; raw text never shows.
-        assertEquals("0 channels · On · Last update failed", rows[2].secondaryText)
-        assertEquals("12 channels · On · Couldn't open the file. Using the copy from 9 Nov.", rows[3].secondaryText)
+        assertEquals("0 channels · On · Last update failed", rows[2].secondaryText.en())
+        assertEquals("12 channels · On · Couldn't open the file. Using the copy from 9 Nov.", rows[3].secondaryText.en())
     }
 
     @Test fun rowSecondaryShowsSessionProgressAndFailure() = runTest {
@@ -1025,11 +1031,11 @@ class SettingsViewModelTest {
         val vm = f.vm()
         vm.updatePlaylist(1)
         report(2500)
-        assertEquals("3 channels · On · Updating… 2,500 channels", vm.state.value.playlists.single().secondaryText)
+        assertEquals("3 channels · On · Updating… 2,500 channels", vm.state.value.playlists.single().secondaryText.en())
         gate.complete(ImportResult.Failure(ImportError.Unreachable, "raw"))
         assertEquals(
             "3 channels · On · Couldn't reach the server. Check the address and your internet connection.",
-            vm.state.value.playlists.single().secondaryText,
+            vm.state.value.playlists.single().secondaryText.en(),
         )
     }
 
@@ -1081,15 +1087,15 @@ class SettingsViewModelTest {
         vm.updatePlaylist(1)
         vm.updatePlaylist(2)
         val rows = vm.state.value.playlists
-        assertEquals(PlaylistOp.Failed("The portal refused this MAC address or login."), rows[0].op)
-        assertEquals(PlaylistOp.Failed("The server rejected the username or password."), rows[1].op)
+        assertEquals(PlaylistOp.Failed(knownMessage("The portal refused this MAC address or login.")), rows[0].op)
+        assertEquals(PlaylistOp.Failed(knownMessage("The server rejected the username or password.")), rows[1].op)
     }
 
     @Test fun storedPortalErrorShownAsIs() = runTest {
         val f = Fakes(listOf(playlist(1, type = PlaylistType.STALKER, lastError = "Couldn't reach the portal.")))
         f.counts.value = mapOf(1L to 2)
         val row = f.vm().state.value.playlists.single()
-        assertEquals("2 channels · On · Couldn't reach the portal.", row.secondaryText)
+        assertEquals("2 channels · On · Couldn't reach the portal.", row.secondaryText.en())
         assertTrue(row.statusIsError)
     }
 
@@ -1116,16 +1122,16 @@ class SettingsViewModelTest {
         vm.updateAll()
         val ui = vm.state.value
         assertFalse(ui.updatingAll)
-        assertNull(ui.updateAllText)
+        assertNull(ui.updateAllText.en())
         assertEquals(PlaylistOp.Idle, ui.playlists.single().op)
-        assertTrue(ui.playlists.single().statusText, ui.playlists.single().statusText.startsWith("Updated "))
+        assertTrue(ui.playlists.single().statusText.en(), ui.playlists.single().statusText.en()!!.startsWith("Updated "))
     }
 
     @Test fun udpProxyErrorClearedOnRequest() = runTest {
         val f = Fakes(listOf(playlist(1)))
         val vm = f.vm()
         vm.setUdpProxy("not a proxy")
-        assertEquals(UDP_PROXY_INVALID, vm.state.value.udpProxyError)
+        assertEquals(UiText.Res(R.string.settings_general_udp_proxy_invalid), vm.state.value.udpProxyError)
         vm.clearUdpProxyError()
         assertNull(vm.state.value.udpProxyError)
     }
@@ -1135,7 +1141,7 @@ class SettingsViewModelTest {
     @Test fun playbackSectionEnabledAndKeyed() {
         assertEquals(SettingsPage.Playback, SettingsPage.fromKey("playback"))
         assertEquals("playback", SettingsPage.Playback.key)
-        assertFalse("Playback" in DISABLED_SECTIONS)
+        assertFalse("Playback" in DISABLED_SECTIONS.map { EnglishTexts.get(it) })
     }
 
     @Test fun setAppearancePersists() = runTest {
@@ -1167,7 +1173,7 @@ class SettingsViewModelTest {
     @Test fun subtitleLanguageOffStoresNull() = runTest {
         val f = Fakes(listOf(playlist(1)))
         val vm = f.vm()
-        val choices = subtitleLanguageChoices()
+        val choices = subtitleLanguageChoices(EnglishTexts)
         vm.setPlayback { it.copy(subtitleLanguage = choices.first { c -> c.second == "German" }.first) }
         assertEquals("de", f.settings.value.playback.subtitleLanguage)
         vm.setPlayback { it.copy(subtitleLanguage = choices.first().first) }
@@ -1209,15 +1215,15 @@ class SettingsViewModelTest {
     }
 
     @Test fun choiceTextFallsBackForUnknownValues() {
-        val intervals = playlistIntervalChoices(AppSettings())
-        assertEquals("Every 7 hours", choiceText(intervals, 7) { intervalText(it ?: 0) })
-        assertEquals("Off", choiceText(intervals, 0) { intervalText(it ?: 0) })
+        val intervals = playlistIntervalChoices(EnglishTexts, AppSettings())
+        assertEquals("Every 7 hours", choiceText(intervals, 7) { intervalText(EnglishTexts, it ?: 0) })
+        assertEquals("Off", choiceText(intervals, 0) { intervalText(EnglishTexts, it ?: 0) })
     }
 
     // --- Remote control page ---
 
     @Test fun remoteSectionEnabled() {
-        assertEquals(listOf("Other"), DISABLED_SECTIONS)
+        assertEquals(listOf("Other"), DISABLED_SECTIONS.map { EnglishTexts.get(it) })
         assertEquals(SettingsPage.Remote, SettingsPage.fromKey("remote"))
         assertEquals(SettingsPage.RemoteButtons(BindingContext.GUIDE), SettingsPage.fromKey("remoteButtons:guide"))
         assertEquals(SettingsPage.Sections, SettingsPage.fromKey("remoteButtons:other"))
@@ -1314,7 +1320,7 @@ class SettingsViewModelTest {
         f.phoneJob.value = PhoneJob(1, PhoneJobKind.REFRESH, 2, "List 2", PhoneJobPhase.LoadingChannels(250))
         assertEquals(PlaylistOp.Idle, vm.state.value.playlists[0].op)
         assertEquals(PlaylistOp.Updating(250), vm.state.value.playlists[1].op)
-        assertEquals("Updating… 250 channels", vm.state.value.playlists[1].statusText)
+        assertEquals("Updating… 250 channels", vm.state.value.playlists[1].statusText.en())
         // Busy while the phone's load runs: no delete meanwhile.
         vm.requestDelete(2)
         assertNull(vm.state.value.confirmDelete)
@@ -1339,9 +1345,9 @@ class SettingsViewModelTest {
         f.pairedPhones.value = 2
         val vm = f.vm()
         assertEquals(2, vm.state.value.pairedPhones)
-        assertEquals("2 phones paired", pairedPhonesText(2))
-        assertEquals("1 phone paired", pairedPhonesText(1))
-        assertEquals("No phones paired", pairedPhonesText(0))
+        assertEquals("2 phones paired", pairedPhonesText(EnglishTexts, 2))
+        assertEquals("1 phone paired", pairedPhonesText(EnglishTexts, 1))
+        assertEquals("No phones paired", pairedPhonesText(EnglishTexts, 0))
         vm.requestForgetPhones()
         assertTrue(vm.forgetPhonesPrompt.value)
         vm.cancelForgetPhones()
@@ -1364,7 +1370,7 @@ class SettingsViewModelTest {
         assertNull(vm.state.value.forgetPhonesError)
         vm.requestForgetPhones()
         vm.confirmForgetPhones()
-        assertEquals("Couldn't forget paired phones. Try again.", vm.state.value.forgetPhonesError)
+        assertEquals("Couldn't forget paired phones. Try again.", vm.state.value.forgetPhonesError?.resolve(EnglishTexts))
         assertEquals(2, vm.state.value.pairedPhones)
         // Trying again and succeeding clears the error.
         f.forgetPhones = { f.pairedPhones.value = 0 }
@@ -1374,3 +1380,7 @@ class SettingsViewModelTest {
         assertEquals(0, vm.state.value.pairedPhones)
     }
 }
+
+private fun UiText?.en(): String? = this?.resolve(EnglishTexts)
+
+private fun List<Pair<UiText, UiText>>.en(): List<Pair<String, String>> = map { it.first.resolve(EnglishTexts) to it.second.resolve(EnglishTexts) }

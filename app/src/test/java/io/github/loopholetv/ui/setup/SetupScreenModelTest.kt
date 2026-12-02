@@ -17,6 +17,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SetupScreenModelTest {
@@ -70,7 +72,7 @@ class SetupScreenModelTest {
         h.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         h.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         h.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertEquals("6", padLabel(h.model.pad.focused))
+        assertEquals("6", padLabel(EnglishTexts, h.model.pad.focused))
         h.press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals("706", h.model.pad.digits)
 
@@ -79,7 +81,7 @@ class SetupScreenModelTest {
         h.press(KeyEvent.KEYCODE_DPAD_DOWN)
         h.press(KeyEvent.KEYCODE_DPAD_LEFT)
         h.press(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertEquals("Delete", padLabel(h.model.pad.focused))
+        assertEquals("Delete", padLabel(EnglishTexts, h.model.pad.focused))
         h.press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals("70", h.model.pad.digits)
 
@@ -112,12 +114,12 @@ class SetupScreenModelTest {
         val h = harness()
         h.setup.state.value = asking
         repeat(4) { h.press(KeyEvent.KEYCODE_DPAD_DOWN) }
-        assertEquals("Cancel", padLabel(h.model.pad.focused))
+        assertEquals("Cancel", padLabel(EnglishTexts, h.model.pad.focused))
         // Further down stays put; Up comes back to 0.
         h.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertEquals("Cancel", padLabel(h.model.pad.focused))
+        assertEquals("Cancel", padLabel(EnglishTexts, h.model.pad.focused))
         h.press(KeyEvent.KEYCODE_DPAD_UP)
-        assertEquals("0", padLabel(h.model.pad.focused))
+        assertEquals("0", padLabel(EnglishTexts, h.model.pad.focused))
         h.press(KeyEvent.KEYCODE_DPAD_DOWN)
 
         h.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -136,7 +138,7 @@ class SetupScreenModelTest {
         h.setup.state.value = wrong
 
         assertEquals(wrong, h.model.shown.value)
-        assertEquals("Wrong code. 2 tries left.", (h.model.shown.value as SetupState.EnterCode).error)
+        assertEquals("Wrong code. 2 tries left.", (h.model.shown.value as SetupState.EnterCode).error?.resolve(EnglishTexts))
         assertEquals("the entry starts again", "", h.model.pad.digits)
         h.press(KeyEvent.KEYCODE_5)
         assertEquals("5", h.model.pad.digits)
@@ -184,7 +186,7 @@ class SetupScreenModelTest {
             for (close in closers) {
                 val h = harness()
                 h.setup.state.value = asking
-                h.setup.state.value = SetupState.Done(message, copied = message.startsWith("Setup copied"))
+                h.setup.state.value = SetupState.Done(message, copied = message.resolve(EnglishTexts).startsWith("Setup copied"))
                 close(h)
                 assertNull("closed after \"$message\"", h.model.shown.value)
                 assertEquals(SetupState.Idle, h.setup.state.value)

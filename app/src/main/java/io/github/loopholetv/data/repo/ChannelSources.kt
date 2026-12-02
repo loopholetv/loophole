@@ -52,7 +52,7 @@ internal class M3uSourceOpener(private val http: OkHttpClient) {
     /** [userAgent] is sent as `User-Agent` (playlist > general > Loophole/<version>). */
     suspend fun open(url: String, userAgent: String? = null): ChannelSource {
         val httpUrl = withHttpScheme(url).toHttpUrlOrNull()
-            ?: throw ImportFailure(ImportError.Unreachable, "That address isn't a valid http(s) link.")
+            ?: throw ImportFailure(ImportError.Unreachable, "That address isn't a valid http(s) link.") // not UI text
         val request = Request.Builder().url(httpUrl)
             .apply { if (!userAgent.isNullOrBlank()) header("User-Agent", userAgent) }
             .build()
@@ -60,12 +60,12 @@ internal class M3uSourceOpener(private val http: OkHttpClient) {
         val response = blockingCall(call) { call.execute() }
         try {
             when (val code = response.code) {
-                401, 403 -> throw ImportFailure(ImportError.AuthFailed, "Server refused access (HTTP $code)")
-                !in 200..299 -> throw ImportFailure(ImportError.Http(code), "Server returned HTTP $code")
+                401, 403 -> throw ImportFailure(ImportError.AuthFailed, "Server refused access (HTTP $code)") // not UI text
+                !in 200..299 -> throw ImportFailure(ImportError.Http(code), "Server returned HTTP $code") // not UI text
             }
             val sniff = blockingCall(call) { sniff(response.body.source()) }
             if (sniff.looksLikeMarkup) {
-                throw ImportFailure(ImportError.NotAPlaylist, "The address returned a web page, not an M3U playlist")
+                throw ImportFailure(ImportError.NotAPlaylist, "The address returned a web page, not an M3U playlist") // not UI text
             }
             return M3uSource(call, response, sniff.looksLikePlaylist)
         } catch (e: Throwable) {

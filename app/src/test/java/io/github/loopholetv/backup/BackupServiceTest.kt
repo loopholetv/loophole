@@ -52,6 +52,10 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -186,8 +190,8 @@ class BackupServiceTest {
         val target = Tv("dst")
         target.addPlaylist("Old")
 
-        val saved = runBlocking { source.service().write(BackupTarget.Folder(tmp.root, "Loophole folder"), password, source.cleared()) }
-        assertEquals(BackupSaved.Saved("Loophole folder", 0), saved)
+        val saved = runBlocking { source.service().write(BackupTarget.Folder(tmp.root), password, source.cleared()) }
+        assertEquals(BackupSaved.Saved(UiText.Res(R.string.files_loophole_folder), 0), saved)
         val bytes = source.out.toByteArray()
         assertEquals(password != null, BackupCipher.isEncrypted(bytes))
 
@@ -213,7 +217,7 @@ class BackupServiceTest {
             target.settings.update {
                 it.copy(openOnBoot = true, openOnWake = true, castTvName = "Den", castAllowJoin = false, usbTreeUri = "content://usb/tree")
             }
-            source.service().write(BackupTarget.Folder(tmp.root, "Loophole folder"), null, source.cleared())
+            source.service().write(BackupTarget.Folder(tmp.root), null, source.cleared())
             val service = target.service()
             service.restore(service.read({ source.out.toByteArray().inputStream() }, null) as BackupRead.Contents, target.cleared())
             val s = target.settings.current()
@@ -233,7 +237,7 @@ class BackupServiceTest {
             target.lock.setPin("1111")
             target.lock.unlock()
             assertTrue(target.lock.state.value is LockState.Unlocked)
-            source.service().write(BackupTarget.Folder(tmp.root, "Loophole folder"), null, source.cleared())
+            source.service().write(BackupTarget.Folder(tmp.root), null, source.cleared())
             val service = target.service()
             service.restore(service.read({ source.out.toByteArray().inputStream() }, null) as BackupRead.Contents, target.cleared())
             assertEquals(LockState.Locked, target.lock.state.value)
@@ -271,8 +275,8 @@ class BackupServiceTest {
             val dest = real.create(t, d)
             BackupDestination(dest.name, FullDisk(dest.stream, 1024), dest.commit, { source.discarded.incrementAndGet(); dest.discard() })
         })
-        val result = runBlocking { service.write(BackupTarget.Folder(dir, "Loophole folder"), null, source.cleared()) }
-        assertEquals(BackupSaved.Failed("There's no space left."), result)
+        val result = runBlocking { service.write(BackupTarget.Folder(dir), null, source.cleared()) }
+        assertEquals(BackupSaved.Failed(UiText.Res(R.string.backup_no_space)), result)
         assertEquals(1, source.discarded.get())
         assertEquals(emptyList<String>(), dir.list().orEmpty().toList())
         assertEquals(emptyList<File>(), source.temps())
@@ -281,19 +285,19 @@ class BackupServiceTest {
     @Test fun aSuccessfulWriteLeavesNoStagedPlaylistTemp() {
         val source = sourceTv()
         source.localFile("small.m3u", 200)
-        val result = runBlocking { source.service().write(BackupTarget.Folder(tmp.root, "Loophole folder"), null, source.cleared()) }
-        assertEquals(BackupSaved.Saved("Loophole folder", 0), result)
+        val result = runBlocking { source.service().write(BackupTarget.Folder(tmp.root), null, source.cleared()) }
+        assertEquals(BackupSaved.Saved(UiText.Res(R.string.files_loophole_folder), 0), result)
         assertEquals(emptyList<File>(), source.temps())
     }
 
     @Test fun skippedFilesCounted() {
         val source = Tv("src", maxFileBytes = 100)
         source.localFile("big.m3u", 500)
-        val result = runBlocking { source.service().write(BackupTarget.Folder(tmp.root, "Loophole folder"), null, source.cleared()) }
-        assertEquals(BackupSaved.Saved("Loophole folder", 1), result)
+        val result = runBlocking { source.service().write(BackupTarget.Folder(tmp.root), null, source.cleared()) }
+        assertEquals(BackupSaved.Saved(UiText.Res(R.string.files_loophole_folder), 1), result)
         assertEquals(
             "Backup saved to Loophole folder. 1 playlist file was too large to include.",
-            backupSavedText("Loophole folder", 1),
+            backupSavedText(UiText.Res(R.string.files_loophole_folder), 1).resolve(EnglishTexts),
         )
     }
 
@@ -304,7 +308,7 @@ class BackupServiceTest {
         val auckland = ZoneId.of("Pacific/Auckland")
         val clock = { Instant.parse("2026-11-27T23:30:00Z") }
         val service = source.service(create = real::create, clock = clock, zone = auckland)
-        runBlocking { service.write(BackupTarget.Folder(dir, "Loophole folder"), null, source.cleared()) }
+        runBlocking { service.write(BackupTarget.Folder(dir), null, source.cleared()) }
         assertEquals(listOf("loophole-backup-2026-11-28.loophole"), dir.list().orEmpty().toList())
         assertEquals("loophole-backup-2026-11-28.loophole", service.todayFileName())
     }
@@ -329,17 +333,17 @@ class BackupServiceTest {
         val source = sourceTv()
         val leaky = "http://zeta-user:omega-pass@host.example.test/list.m3u?password=omega-pass"
         val failing = source.service(export = { throw IllegalStateException(leaky) })
-        val folder = BackupTarget.Folder(tmp.root, "Loophole folder")
+        val folder = BackupTarget.Folder(tmp.root)
         assertEquals(BackupSaved.Failed(null), runBlocking { failing.write(folder, null, source.cleared()) })
 
-        val usb = BackupTarget.UsbTree(android.net.Uri.parse("content://usb/tree"), "Drive")
-        assertEquals("The USB drive was removed.", saveFailureReason(FileNotFoundException(leaky), usb))
+        val usb = BackupTarget.UsbTree(android.net.Uri.parse("content://usb/tree"), UiText.Raw("Drive"))
+        assertEquals("The USB drive was removed.", saveFailureReason(FileNotFoundException(leaky), usb)?.resolve(EnglishTexts))
         assertNull(saveFailureReason(FileNotFoundException(leaky), folder))
         assertNull(saveFailureReason(IOException(leaky), folder))
 
         val dir = tmp.newFolder("target")
         val real = BackupTargets(ApplicationProvider.getApplicationContext(), 28)
-        runBlocking { source.service(create = real::create).write(BackupTarget.Folder(dir, "Loophole folder"), null, source.cleared()) }
+        runBlocking { source.service(create = real::create).write(BackupTarget.Folder(dir), null, source.cleared()) }
         val name = dir.list().orEmpty().single().lowercase()
         for (secret in listOf("den", "tv", "zeta-user", "omega-pass", "main", "xtream", "example")) {
             assertFalse("the file name holds $secret", name.contains(secret))
@@ -347,17 +351,17 @@ class BackupServiceTest {
     }
 
     @Test fun reasonsComeFromTheTypeAndErrnoOnly() {
-        val folder = BackupTarget.Folder(tmp.root, "Loophole folder")
-        val usb = BackupTarget.UsbTree(android.net.Uri.parse("content://usb/tree"), "Drive")
+        val folder = BackupTarget.Folder(tmp.root)
+        val usb = BackupTarget.UsbTree(android.net.Uri.parse("content://usb/tree"), UiText.Raw("Drive"))
         fun io(errno: Int) = IOException(ErrnoException("write", errno))
-        assertEquals("There's no space left.", saveFailureReason(io(OsConstants.ENOSPC), folder))
-        assertEquals("There's no space left.", saveFailureReason(io(OsConstants.ENOSPC), usb))
+        assertEquals("There's no space left.", saveFailureReason(io(OsConstants.ENOSPC), folder)?.resolve(EnglishTexts))
+        assertEquals("There's no space left.", saveFailureReason(io(OsConstants.ENOSPC), usb)?.resolve(EnglishTexts))
         for (code in listOf(OsConstants.ENODEV, OsConstants.ENOENT, OsConstants.EIO)) {
-            assertEquals("The USB drive was removed.", saveFailureReason(io(code), usb))
+            assertEquals("The USB drive was removed.", saveFailureReason(io(code), usb)?.resolve(EnglishTexts))
         }
-        assertEquals("Loophole can't write here.", saveFailureReason(SecurityException("x"), folder))
-        assertEquals("Loophole can't write here.", saveFailureReason(io(OsConstants.EACCES), usb))
-        assertEquals("Loophole can't write here.", saveFailureReason(io(OsConstants.EROFS), folder))
+        assertEquals("Loophole can't write here.", saveFailureReason(SecurityException("x"), folder)?.resolve(EnglishTexts))
+        assertEquals("Loophole can't write here.", saveFailureReason(io(OsConstants.EACCES), usb)?.resolve(EnglishTexts))
+        assertEquals("Loophole can't write here.", saveFailureReason(io(OsConstants.EROFS), folder)?.resolve(EnglishTexts))
         assertNull(saveFailureReason(io(OsConstants.EIO), folder))
     }
 
@@ -365,12 +369,12 @@ class BackupServiceTest {
         val source = sourceTv()
         val target = Tv("dst")
         runBlocking {
-            source.service().write(BackupTarget.Folder(tmp.root, "Loophole folder"), null, source.cleared())
+            source.service().write(BackupTarget.Folder(tmp.root), null, source.cleared())
             val service = target.service()
             val contents = service.read({ source.out.toByteArray().inputStream() }, null) as BackupRead.Contents
             val heard = async(start = CoroutineStart.UNDISPATCHED) { service.messages.first() }
             service.restore(contents, target.cleared(), fromPhone = true)
-            assertEquals("Backup restored from your phone", withTimeout(5_000) { heard.await() })
+            assertEquals("Backup restored from your phone", withTimeout(5_000) { heard.await() }.resolve(EnglishTexts))
         }
     }
 
@@ -423,24 +427,24 @@ class BackupServiceTest {
     }
 
     @Test fun textsMatchTheCopy() {
-        assertEquals("Backup saved to Download", backupSavedText("Download", 0))
-        assertEquals("Backup saved to Download. 3 playlist files were too large to include.", backupSavedText("Download", 3))
-        assertEquals("Couldn't save the backup", saveFailedText(null))
-        assertEquals("Couldn't save the backup. There's no space left.", saveFailedText("There's no space left."))
-        assertEquals("Backup restored", backupRestoredText(0))
-        assertEquals("Backup restored. 1 playlist file wasn't in the backup.", backupRestoredText(1))
-        assertEquals("Backup restored. 2 playlist files weren't in the backup.", backupRestoredText(2))
-        assertEquals("Backup restored from your phone. 2 playlist files weren't in the backup.", backupRestoredText(2, fromPhone = true))
+        assertEquals("Backup saved to Download", backupSavedText(UiText.Raw("Download"), 0).resolve(EnglishTexts))
+        assertEquals("Backup saved to Download. 3 playlist files were too large to include.", backupSavedText(UiText.Raw("Download"), 3).resolve(EnglishTexts))
+        assertEquals("Couldn't save the backup", saveFailedText(null).resolve(EnglishTexts))
+        assertEquals("Couldn't save the backup. There's no space left.", saveFailedText(UiText.Res(R.string.backup_no_space)).resolve(EnglishTexts))
+        assertEquals("Backup restored", backupRestoredText(0).resolve(EnglishTexts))
+        assertEquals("Backup restored. 1 playlist file wasn't in the backup.", backupRestoredText(1).resolve(EnglishTexts))
+        assertEquals("Backup restored. 2 playlist files weren't in the backup.", backupRestoredText(2).resolve(EnglishTexts))
+        assertEquals("Backup restored from your phone. 2 playlist files weren't in the backup.", backupRestoredText(2, fromPhone = true).resolve(EnglishTexts))
         assertEquals(
             "It replaces this TV's playlists, channel edits, favourites and settings. Backup from 28 Nov 2026 on Den TV.",
-            restoreConfirmBody(BackupInfo(Instant.parse("2026-11-27T23:30:00Z"), "Den TV", false), ZoneId.of("Pacific/Auckland"), java.util.Locale.UK),
+            restoreConfirmBody(BackupInfo(Instant.parse("2026-11-27T23:30:00Z"), "Den TV", false), ZoneId.of("Pacific/Auckland")).resolve(EnglishTexts),
         )
-        assertEquals("This isn't a Loophole backup", backupProblemText(BackupRead.NotBackup))
-        assertEquals("This backup is from a newer version of Loophole. Update this TV first.", backupProblemText(BackupRead.Newer))
-        assertEquals("Wrong password", backupProblemText(BackupRead.WrongPassword))
-        assertEquals("Couldn't restore the backup", backupProblemText(BackupRead.Failed))
-        assertNull(backupProblemText(BackupRead.NeedsPassword))
-        assertEquals("Use at least 6 characters", passwordProblem("12345"))
+        assertEquals("This isn't a Loophole backup", backupProblemText(BackupRead.NotBackup)?.resolve(EnglishTexts))
+        assertEquals("This backup is from a newer version of Loophole. Update this TV first.", backupProblemText(BackupRead.Newer)?.resolve(EnglishTexts))
+        assertEquals("Wrong password", backupProblemText(BackupRead.WrongPassword)?.resolve(EnglishTexts))
+        assertEquals("Couldn't restore the backup", backupProblemText(BackupRead.Failed)?.resolve(EnglishTexts))
+        assertNull(backupProblemText(BackupRead.NeedsPassword)?.resolve(EnglishTexts))
+        assertEquals("Use at least 6 characters", passwordProblem("12345")?.resolve(EnglishTexts))
         assertNull(passwordProblem("123456"))
         // Six code points, though twelve UTF-16 units.
         assertNull(passwordProblem("😀".repeat(6)))
@@ -463,7 +467,7 @@ class BackupServiceTest {
         val source = sourceTv()
         val dir = tmp.newFolder("target")
         val real = BackupTargets(ApplicationProvider.getApplicationContext(), 28, sync = { throw IOException(ErrnoException("fsync", OsConstants.EIO)) })
-        val result = runBlocking { source.service(create = real::create).write(BackupTarget.Folder(dir, "Loophole folder"), null, source.cleared()) }
+        val result = runBlocking { source.service(create = real::create).write(BackupTarget.Folder(dir), null, source.cleared()) }
         assertEquals(BackupSaved.Failed(null), result)
         assertEquals(emptyList<String>(), dir.list().orEmpty().toList())
     }
@@ -471,16 +475,16 @@ class BackupServiceTest {
     @Test fun aGoneDriveGivesItsReason() {
         val source = sourceTv()
         val real = BackupTargets(ApplicationProvider.getApplicationContext(), 28)
-        val usb = BackupTarget.UsbTree(android.net.Uri.parse("content://com.android.externalstorage.documents/tree/1234-ABCD%3A"), "Drive")
+        val usb = BackupTarget.UsbTree(android.net.Uri.parse("content://com.android.externalstorage.documents/tree/1234-ABCD%3A"), UiText.Raw("Drive"))
         assertEquals(
-            BackupSaved.Failed("The USB drive was removed."),
+            BackupSaved.Failed(UiText.Res(R.string.backup_usb_removed)),
             runBlocking { source.service(create = real::create).write(usb, null, source.cleared()) },
         )
     }
 
     @Test fun passwordsOver128AreRefused() {
         assertNull(passwordProblem("a".repeat(128)))
-        assertEquals("Use at most 128 characters", passwordProblem("a".repeat(129)))
+        assertEquals("Use at most 128 characters", passwordProblem("a".repeat(129))?.resolve(EnglishTexts))
         assertNull(passwordProblem("\uD83D\uDE00".repeat(128)))
     }
 

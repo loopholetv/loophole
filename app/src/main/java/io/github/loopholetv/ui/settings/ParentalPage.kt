@@ -12,7 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -22,6 +24,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.data.settings.ParentalSettings
 import io.github.loopholetv.data.settings.SettingsLock
+import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.data.settings.UNLOCK_CHOICES
 import io.github.loopholetv.ui.parental.LocalPinPrompter
 import io.github.loopholetv.ui.parental.PinPurpose
@@ -30,9 +33,6 @@ import kotlinx.coroutines.launch
 
 internal const val PIN_KEY = "pin"
 internal const val TURN_OFF_KEY = "turnOff"
-
-internal const val NO_PIN_HINT = "Lock groups and channels from their options menu."
-internal const val TURN_OFF_TITLE = "Turn off PIN and remove every lock?"
 
 /**
  * Whether opening [page] asks for the PIN. Never without a PIN. Parental controls always asks; the
@@ -83,9 +83,10 @@ fun ParentalPage(
 
     val parental = ui.options.parental
     val hasPin = parental.hasPin
+    val t = rememberTexts()
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ActionRow(
-            if (hasPin) "Change PIN" else "Set PIN",
+            stringResource(if (hasPin) R.string.parental_change_pin else R.string.parental_set_pin),
             onClick = {
                 scope.launch {
                     prompter.ask(pinRowPurpose(hasPin))
@@ -96,7 +97,7 @@ fun ParentalPage(
         )
         if (!hasPin) {
             Text(
-                NO_PIN_HINT,
+                stringResource(R.string.parental_no_pin_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Tokens.Muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -104,28 +105,30 @@ fun ParentalPage(
             return@Column
         }
         host.Row(
-            "Don't ask again for",
+            stringResource(R.string.parental_unlock_for),
             UNLOCK_CHOICES,
             parental.unlockMinutes,
-            ::unlockText,
+            { unlockText(t, it) },
+            key = "parental:unlock",
         ) { m -> vm.setOption { it.copy(parental = it.parental.copy(unlockMinutes = m)) } }
         host.Row(
-            "Ask for PIN to open",
+            stringResource(R.string.parental_settings_lock),
             SettingsLock.entries,
             parental.settingsLock,
-            ::settingsLockText,
+            { settingsLockText(t, it) },
+            key = "parental:settingsLock",
         ) { l -> vm.setOption { it.copy(parental = it.parental.copy(settingsLock = l)) } }
         // Informational: what is locked, read here and not changed.
-        ValueRow("Locked", lockSummary(ui.lockCounts), {})
+        ValueRow(stringResource(R.string.parental_locked_row), lockSummary(t, ui.lockCounts), {})
         ActionRow(
-            "Turn off PIN",
+            stringResource(R.string.parental_turn_off_pin),
             onClick = {
                 scope.launch {
                     if (prompter.ask()) onTurnOff() else focusSoon(host.requester(TURN_OFF_KEY))
                 }
             },
             modifier = Modifier.focusRequester(host.requester(TURN_OFF_KEY)),
-            supporting = "Removes the PIN and every lock",
+            supporting = stringResource(R.string.parental_turn_off_pin_note),
         )
     }
 }

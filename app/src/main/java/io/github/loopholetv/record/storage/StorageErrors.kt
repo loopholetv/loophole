@@ -16,11 +16,23 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeoutException
 
-const val NFS_REFUSED_MESSAGE = "Your NAS refused Loophole. On the NAS, allow 'insecure' ports (above 1024) for this export."
-const val SMB_AUTH_MESSAGE = "The NAS refused the user name or password."
-const val SHARE_NOT_FOUND_MESSAGE = "Couldn't find that share on the NAS."
-const val EXPORT_NOT_FOUND_MESSAGE = "Couldn't find that export on the NAS."
-const val NETWORK_WRITE_MESSAGE = "Couldn't write to the network folder."
+// The English forms below are what a storage reports; a result is shown through knownMessage, which
+// maps each to its translated text.
+const val NFS_REFUSED_MESSAGE = "Your NAS refused Loophole. On the NAS, allow 'insecure' ports (above 1024) for this export." // not UI text
+const val SMB_AUTH_MESSAGE = "The NAS refused the user name or password." // not UI text
+const val SHARE_NOT_FOUND_MESSAGE = "Couldn't find that share on the NAS." // not UI text
+const val EXPORT_NOT_FOUND_MESSAGE = "Couldn't find that export on the NAS." // not UI text
+const val NETWORK_WRITE_MESSAGE = "Couldn't write to the network folder." // not UI text
+const val NAS_UNREACHABLE_PREFIX = "Couldn't reach the NAS at " // not UI text
+const val READ_BACK_MESSAGE = "Could not read back what was written" // not UI text
+const val STORAGE_WRITE_MESSAGE = "Could not write to this storage" // not UI text
+const val CANNOT_CREATE_PREFIX = "Cannot create " // not UI text
+const val DRIVE_CREATE_FILE_MESSAGE = "Could not create a file on the drive" // not UI text
+const val DRIVE_WRITE_MESSAGE = "Could not write to the drive" // not UI text
+const val DRIVE_USE_MESSAGE = "Could not use the drive" // not UI text
+const val DRIVE_MISSING_MESSAGE = "The drive is not available" // not UI text
+const val STORAGE_NOT_SET_UP_MESSAGE = "Network folder not set up" // not UI text
+const val STORAGE_UNAVAILABLE_MESSAGE = "Not available" // not UI text
 
 private const val MAX_CAUSE_DEPTH = 8
 
@@ -49,7 +61,7 @@ private enum class Kind(val text: (String) -> String) {
     SHARE_MISSING({ SHARE_NOT_FOUND_MESSAGE }),
     EXPORT_MISSING({ EXPORT_NOT_FOUND_MESSAGE }),
     NFS_REFUSED({ NFS_REFUSED_MESSAGE }),
-    UNREACHABLE({ host -> "Couldn't reach the NAS at $host." }),
+    UNREACHABLE({ host -> "$NAS_UNREACHABLE_PREFIX$host." }),
 }
 
 private fun classify(t: Throwable, kind: StorageKind): Kind? = when (t) {

@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.guide
 
+import io.github.loopholetv.i18n.groupText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,7 @@ import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.cachedIn
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.cast.CastControls
 import io.github.loopholetv.cast.CastState
 import io.github.loopholetv.cast.NoCast
@@ -28,6 +30,7 @@ import io.github.loopholetv.data.db.label
 import io.github.loopholetv.data.db.ref
 import io.github.loopholetv.data.db.toArg
 import io.github.loopholetv.data.repo.GuideKey
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.record.BookResult
 import io.github.loopholetv.record.Mark
 import io.github.loopholetv.record.MarkKey
@@ -87,7 +90,7 @@ import java.time.ZoneId
  */
 data class GroupItem(
     val scope: ChannelScope,
-    val label: String,
+    val label: UiText,
     val count: Int,
     val playlistName: String = "",
     val sortMode: GroupSort = GroupSort.PLAYLIST,
@@ -126,7 +129,7 @@ fun withHeadings(groups: List<GroupItem>): List<GroupEntry> {
 fun visibleOnly(channel: ChannelEntity?): ChannelEntity? = channel?.takeIf { it.visible }
 
 /** A hide or move that couldn't be saved. */
-const val NOTICE_EDIT_FAILED = "Couldn't save the change"
+private val EDIT_FAILED = UiText.Res(R.string.guide_notice_edit_failed)
 
 /** Only a playlist's groups have options (Favourites and All channels don't). */
 fun hasGroupOptions(group: GroupItem): Boolean = group.scope is ChannelScope.Group
@@ -138,22 +141,19 @@ enum class MoveKind { FAVOURITE, GROUP_CHANNEL, GROUP }
 fun channelLabel(channel: ChannelEntity, showNumber: Boolean): String =
     numberedName(channel.guideNumber, channel.displayName, showNumber)
 
-/** Shown in the grid area when playlists exist but every one is turned off. */
-const val ALL_PLAYLISTS_OFF = "All playlists are turned off. Turn one on in Settings \u2192 Playlists."
-
-/** Shown in the grid area when there is no playlist at all (setup was skipped). */
-const val NO_PLAYLIST_HINT = "No playlist yet. Add one in Settings \u2192 Playlists, or choose Copy from another TV."
-
-/** The grid area's message for an empty list, or null. */
+/**
+ * The grid area's message for an empty list, or null: no playlist at all (setup was skipped),
+ * playlists that are all turned off, or an empty Favourites group.
+ */
 fun emptyHintFor(
     allPlaylistsOff: Boolean,
     scope: ChannelScope,
     listEmpty: Boolean,
     noPlaylists: Boolean = false,
-): String? = when {
-    noPlaylists -> NO_PLAYLIST_HINT
-    allPlaylistsOff -> ALL_PLAYLISTS_OFF
-    scope == ChannelScope.Favourites && listEmpty -> FAVOURITES_EMPTY_HINT
+): UiText? = when {
+    noPlaylists -> UiText.Res(R.string.guide_no_playlist_hint)
+    allPlaylistsOff -> UiText.Res(R.string.guide_playlists_off_hint)
+    scope == ChannelScope.Favourites && listEmpty -> UiText.Res(R.string.guide_favourites_empty_hint)
     else -> null
 }
 
@@ -213,27 +213,16 @@ const val CHANNEL_RELOAD_DEBOUNCE_MS = 300L
 /** How long the start waits for the groups list before giving up on the remembered group. */
 private const val GROUPS_WAIT_MS = 2_000L
 
-/** The preview's notice is this and the channel's name. */
-const val PREVIEW_RECORDING_PREFIX = "Recording on "
-
-/** The preview notice when the recording's channel is locked. */
-const val PREVIEW_RECORDING_HIDDEN = "A recording is using the stream"
-
-private fun previewText(channel: String): String =
-    if (channel.isEmpty()) PREVIEW_RECORDING_HIDDEN else "$PREVIEW_RECORDING_PREFIX$channel"
-
-private const val WARNING_SEPARATOR = " \u00b7 "
+/** The preview's notice while a recording holds the stream: the channel's name, or none for a locked channel. */
+private fun previewText(channel: String): UiText =
+    if (channel.isEmpty()) UiText.Res(R.string.guide_preview_recording_hidden) else UiText.Res(R.string.guide_preview_recording, listOf(channel))
 
 /** The booking's caveats as one line, or null when it has none. */
-internal fun BookResult.Booked.warning(): String? = listOfNotNull(
-    clash?.let { "Clashes with ${it.title}" },
-    fallback?.let { "from ${it.name}" },
-    "May not fit".takeIf { mayNotFit },
-).takeIf { it.isNotEmpty() }?.joinToString(WARNING_SEPARATOR)
-
-const val NOTICE_ADDED = "Added to favourites"
-const val NOTICE_REMOVED = "Removed from favourites"
-private const val NOTICE_FAILED = "Couldn't change favourites"
+internal fun BookResult.Booked.warning(): UiText? = listOfNotNull<UiText>(
+    clash?.let { UiText.Res(R.string.guide_booking_clash, listOf(it.title)) },
+    fallback?.let { UiText.Res(R.string.guide_booking_fallback, listOf(it.name)) },
+    UiText.Res(R.string.guide_booking_may_not_fit).takeIf { mayNotFit },
+).reduceOrNull { line, next -> UiText.Res(R.string.guide_booking_join, listOf(line, next)) }
 
 /** The channel loading or playing; null when idle or failed. */
 private fun PlaybackState.playingChannelId(): Long? = when (this) {
@@ -356,7 +345,7 @@ class GuideViewModel(
             GroupItem(ChannelScope.Favourites, ChannelScope.Favourites.label(), favourites),
             GroupItem(ChannelScope.All, ChannelScope.All.label(), rows.sumOf { it.count }),
         ) + rows.map {
-            GroupItem(ChannelScope.Group(it.playlistId, it.title), it.label, it.count, it.playlistName, it.sortMode)
+            GroupItem(ChannelScope.Group(it.playlistId, it.title), groupText(it.label), it.count, it.playlistName, it.sortMode)
         }
     }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -456,14 +445,14 @@ class GuideViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Shown over the preview while a recording holds the stream. */
-    val previewNotice: StateFlow<String?> = previewTaken
+    val previewNotice: StateFlow<UiText?> = previewTaken
         .map { channel -> channel?.let(::previewText) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, previewTaken.value?.let(::previewText))
 
-    private val _bookingWarning = MutableStateFlow<String?>(null)
+    private val _bookingWarning = MutableStateFlow<UiText?>(null)
 
     /** What a booking could not avoid ("Clashes with <title>", "from <playlist>", "May not fit"), under the buttons. */
-    val bookingWarning: StateFlow<String?> = _bookingWarning.asStateFlow()
+    val bookingWarning: StateFlow<UiText?> = _bookingWarning.asStateFlow()
 
     fun clearBookingWarning() {
         _bookingWarning.value = null
@@ -499,10 +488,10 @@ class GuideViewModel(
         if (result is BookResult.Booked) _bookingWarning.value = result.warning()
     }
 
-    private val _notice = MutableStateFlow<String?>(null)
+    private val _notice = MutableStateFlow<UiText?>(null)
 
     /** A one-shot message for a toast ("Added to favourites"); see [consumeNotice]. */
-    val notice: StateFlow<String?> = _notice.asStateFlow()
+    val notice: StateFlow<UiText?> = _notice.asStateFlow()
 
     fun consumeNotice() {
         _notice.value = null
@@ -530,11 +519,11 @@ class GuideViewModel(
     fun toggleFavourite(c: ChannelEntity) {
         viewModelScope.launch {
             val added = runCatching { favouriteOps.withLock { toggleFavouriteOp(c) } }.getOrElse {
-                _notice.value = NOTICE_FAILED
+                _notice.value = UiText.Res(R.string.common_favourites_failed)
                 return@launch
             }
             if (!added && _moveKind.value == MoveKind.FAVOURITE && _moving.value?.id == c.id) endMove()
-            _notice.value = if (added) NOTICE_ADDED else NOTICE_REMOVED
+            _notice.value = UiText.Res(if (added) R.string.common_favourite_added else R.string.common_favourite_removed)
         }
     }
 
@@ -588,7 +577,7 @@ class GuideViewModel(
                 throw e
             } catch (_: Exception) {
                 // A failed favourites move is silent; a group or channel move shows a notice.
-                if (kind != MoveKind.FAVOURITE) _notice.value = NOTICE_EDIT_FAILED
+                if (kind != MoveKind.FAVOURITE) _notice.value = EDIT_FAILED
             }
         }
     }
@@ -622,7 +611,7 @@ class GuideViewModel(
         return (groups.value.firstOrNull { it.scope == scope }?.count ?: 0) <= 1
     }
 
-    /** Runs a hide or move; a failure shows [NOTICE_EDIT_FAILED] (the row stays as it was). */
+    /** Runs a hide or move; a failure shows [EDIT_FAILED] (the row stays as it was). */
     private fun edit(block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
@@ -630,7 +619,7 @@ class GuideViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _notice.value = NOTICE_EDIT_FAILED
+                _notice.value = EDIT_FAILED
             }
         }
     }

@@ -17,8 +17,12 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import io.github.loopholetv.R
 import io.github.loopholetv.cast.CastPeer
 import io.github.loopholetv.data.db.ChannelScope
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.setup.SetupState
 import io.github.loopholetv.setup.SetupView
 import io.github.loopholetv.ui.nav.Routes
@@ -41,6 +45,9 @@ import org.robolectric.annotation.Config
 class GuideEmptyStateTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private val playlistsOff = UiText.Res(R.string.guide_playlists_off_hint)
+    private val noPlaylist = UiText.Res(R.string.guide_no_playlist_hint)
+
     private class FakeSetup : SetupView {
         override val state = MutableStateFlow<SetupState>(SetupState.Idle)
         override fun sendTo(peerId: String) {}
@@ -59,16 +66,16 @@ class GuideEmptyStateTest {
     @Test fun anotherEmptyListShowsItsHintWithoutTheButton() {
         val focus = FocusRequester()
         compose.setContent {
-            LoopholeTheme { GuideEmptyState(ALL_PLAYLISTS_OFF, onCopyFromAnotherTv = {}, buttonFocus = focus) }
+            LoopholeTheme { GuideEmptyState(playlistsOff, onCopyFromAnotherTv = {}, buttonFocus = focus) }
         }
         compose.waitForIdle()
-        compose.onNodeWithText(ALL_PLAYLISTS_OFF).assertIsDisplayed()
+        compose.onNodeWithText(playlistsOff.resolve(EnglishTexts)).assertIsDisplayed()
         compose.onNodeWithText("Copy from another TV").assertDoesNotExist()
     }
 
     @Test fun theButtonTakesFocusWhenTheEmptyStateShowsLateButOnlyOnce() {
         // The list loads empty before the playlists are known: the plain empty list shows first.
-        val hint = androidx.compose.runtime.mutableStateOf(ALL_PLAYLISTS_OFF)
+        val hint = androidx.compose.runtime.mutableStateOf(playlistsOff)
         val focus = FocusRequester()
         val elsewhere = FocusRequester()
         val tick = androidx.compose.runtime.mutableIntStateOf(0)
@@ -87,7 +94,7 @@ class GuideEmptyStateTest {
         compose.waitForIdle()
         compose.onNodeWithText("Elsewhere").assertIsFocused()
 
-        hint.value = NO_PLAYLIST_HINT
+        hint.value = noPlaylist
         compose.waitForIdle()
         compose.onNodeWithText("Copy from another TV").assertIsFocused()
 
@@ -107,7 +114,7 @@ class GuideEmptyStateTest {
                 nav = rememberNavController()
                 NavHost(nav, startDestination = Routes.GUIDE) {
                     composable(Routes.GUIDE) {
-                        GuideEmptyState(NO_PLAYLIST_HINT, onCopyFromAnotherTv = { nav.openCopyFrom() }, buttonFocus = focus)
+                        GuideEmptyState(noPlaylist, onCopyFromAnotherTv = { nav.openCopyFrom() }, buttonFocus = focus)
                         androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
                     }
                     copyFromDestination(MutableStateFlow<List<CastPeer>>(emptyList()), FakeSetup())
@@ -115,7 +122,7 @@ class GuideEmptyStateTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText(NO_PLAYLIST_HINT).assertIsDisplayed()
+        compose.onNodeWithText(noPlaylist.resolve(EnglishTexts)).assertIsDisplayed()
         compose.onNodeWithText("Copy from another TV").assertIsFocused()
 
         compose.onNodeWithText("Copy from another TV").performKeyInput { pressKey(Key.DirectionCenter) }

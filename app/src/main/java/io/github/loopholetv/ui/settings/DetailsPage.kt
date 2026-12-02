@@ -19,12 +19,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.R
 import io.github.loopholetv.data.tmdb.KeyStatus
+import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.ui.manage.TextEntryDialog
 import io.github.loopholetv.ui.theme.Tokens
 
@@ -43,6 +45,7 @@ fun DetailsPage(ui: SettingsUi, vm: SettingsViewModel, focusKey: String?, onFocu
     var rechecked by rememberSaveable { mutableStateOf(false) }
     // An entry typed on this visit; a refused one says so though no key is stored.
     var entered by rememberSaveable { mutableStateOf(false) }
+    val t = rememberTexts()
     val key = ui.options.tmdbKey
     val hasKey = key.isNotBlank()
 
@@ -64,14 +67,14 @@ fun DetailsPage(ui: SettingsUi, vm: SettingsViewModel, focusKey: String?, onFocu
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ValueRow(
-            DT_KEY,
-            if (hasKey) maskedTmdbKey(key) else "$DT_NOT_SET\n$DT_KEY_HINT",
+            stringResource(R.string.details_key),
+            if (hasKey) maskedTmdbKey(t, key) else t.get(R.string.common_not_set_value) + "\n" + t.get(R.string.details_key_hint),
             onClick = { editing = true },
             modifier = Modifier.focusRequester(host.requester(KEY_ROW)),
         )
         // Without a key nothing is said, except about an entry just refused.
         if (hasKey || (entered && ui.tmdbStatus == KeyStatus.BAD_KEY)) {
-            keyStatusText(ui.tmdbStatus)?.let { text ->
+            keyStatusText(t, ui.tmdbStatus)?.let { text ->
                 val failed = ui.tmdbStatus == KeyStatus.BAD_KEY || ui.tmdbStatus == KeyStatus.UNREACHABLE
                 Text(
                     text,
@@ -83,7 +86,7 @@ fun DetailsPage(ui: SettingsUi, vm: SettingsViewModel, focusKey: String?, onFocu
         }
         if (hasKey) {
             ActionRow(
-                DT_REMOVE,
+                stringResource(R.string.details_remove_key_action),
                 onClick = {
                     vm.removeTmdbKey()
                     entered = false
@@ -99,8 +102,8 @@ fun DetailsPage(ui: SettingsUi, vm: SettingsViewModel, focusKey: String?, onFocu
     if (editing) {
         val close: () -> Unit = { refocus = KEY_ROW; editing = false }
         TextEntryDialog(
-            title = DT_KEY,
-            label = DT_KEY,
+            title = stringResource(R.string.details_key),
+            label = stringResource(R.string.details_key),
             // The saved key is never put back on screen.
             initial = "",
             keyboardType = KeyboardType.Ascii,
@@ -115,7 +118,7 @@ fun DetailsPage(ui: SettingsUi, vm: SettingsViewModel, focusKey: String?, onFocu
 @Composable
 internal fun TmdbCredit(modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.tmdb_logo), contentDescription = "TMDB")
-        Text(TMDB_CREDIT, style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted, modifier = Modifier.weight(1f, fill = false))
+        Image(painterResource(R.drawable.tmdb_logo), contentDescription = stringResource(R.string.details_tmdb_name))
+        Text(stringResource(R.string.details_credit), style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted, modifier = Modifier.weight(1f, fill = false))
     }
 }

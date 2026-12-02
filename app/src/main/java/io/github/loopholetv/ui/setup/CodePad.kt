@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.Texts
 
 /** How many digits a code has. */
 internal const val CODE_LENGTH = 4
@@ -19,16 +21,12 @@ internal const val PAD_CANCEL = 12
 /** The digit rows end at [PAD_OK]; [PAD_CANCEL] is a row of its own. */
 private const val PAD_ROWS = 4
 
-internal const val DELETE_LABEL = "Delete"
-internal const val OK_LABEL = "OK"
-internal const val CANCEL_LABEL = "Cancel"
-
-internal fun padLabel(index: Int): String = when (index) {
+internal fun padLabel(t: Texts, index: Int): String = when (index) {
     in 0..8 -> "${index + 1}"
-    PAD_DELETE -> DELETE_LABEL
+    PAD_DELETE -> t.get(R.string.setup_pad_delete_action)
     PAD_ZERO -> "0"
-    PAD_OK -> OK_LABEL
-    PAD_CANCEL -> CANCEL_LABEL
+    PAD_OK -> t.get(R.string.common_ok_action)
+    PAD_CANCEL -> t.get(R.string.common_cancel_action)
     else -> ""
 }
 

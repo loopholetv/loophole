@@ -1,5 +1,6 @@
 package io.github.loopholetv
 
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.player.StreamTags
 import io.github.loopholetv.ui.nav.Routes
@@ -20,7 +21,7 @@ class ActivityPolicyTest {
         assertFalse(shouldEnterPipOnLeave(pipOnHome = true, playerShowing = true, state = PlaybackState.Idle, supported = true))
         assertFalse(
             shouldEnterPipOnLeave(
-                pipOnHome = true, playerShowing = true, state = PlaybackState.Error(5, "x"), supported = true,
+                pipOnHome = true, playerShowing = true, state = PlaybackState.Error(5, UiText.Raw("x")), supported = true,
             ),
         )
     }

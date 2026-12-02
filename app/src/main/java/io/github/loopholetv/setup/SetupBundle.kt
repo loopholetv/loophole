@@ -69,7 +69,7 @@ data class SetupBundle(
     val skippedFiles: Int = 0,
 ) {
     override fun toString() =
-        "SetupBundle(version=$version, playlists=${playlists.size}, favourites=${favourites.size}, skippedFiles=$skippedFiles)"
+        "SetupBundle(version=$version, playlists=${playlists.size}, favourites=${favourites.size}, skippedFiles=$skippedFiles)" // not UI text
 
     companion object {
         const val VERSION = 2
@@ -116,8 +116,8 @@ data class SetupPlaylist(
     val showLocks: List<SetupShowLock> = emptyList(),
 ) {
     override fun toString() =
-        "SetupPlaylist(type=$type, file=${file != null}, guideLinks=${guideLinks.size}, " +
-            "channelEdits=${channelEdits.size}, groupEdits=${groupEdits.size}, showLocks=${showLocks.size})"
+        "SetupPlaylist(type=$type, file=${file != null}, guideLinks=${guideLinks.size}, " + // not UI text
+            "channelEdits=${channelEdits.size}, groupEdits=${groupEdits.size}, showLocks=${showLocks.size})" // not UI text
 }
 
 /**
@@ -383,8 +383,11 @@ internal object SetupFields {
 
     val APPEARANCE_COPIED = setOf("theme", "showLogos", "showNumbers", "panelOpacity", "panelHideSeconds")
 
-    /** Depends on this TV's screen size and distance. */
-    val APPEARANCE_NOT_COPIED = setOf("textSize", "rowHeight")
+    /**
+     * textSize, rowHeight: depend on this TV's screen size and distance.
+     * language: each TV may be used by different people.
+     */
+    val APPEARANCE_NOT_COPIED = setOf("textSize", "rowHeight", "language")
 
     val PLAYBACK_COPIED = setOf("bufferPreset", "audioLanguage", "subtitleLanguage", "subtitleStyle", "pipOnHome", "autoPlayNext")
 
@@ -506,18 +509,18 @@ object SetupJson {
         private var position = 0
 
         override fun write(b: Int) {
-            if (position >= array.size) throw IOException("Setup size changed while writing")
+            if (position >= array.size) throw IOException("Setup size changed while writing") // not UI text
             array[position++] = b.toByte()
         }
 
         override fun write(b: ByteArray, off: Int, len: Int) {
-            if (len > array.size - position) throw IOException("Setup size changed while writing")
+            if (len > array.size - position) throw IOException("Setup size changed while writing") // not UI text
             System.arraycopy(b, off, array, position, len)
             position += len
         }
 
         override fun close() {
-            if (position != array.size) throw IOException("Setup size changed while writing")
+            if (position != array.size) throw IOException("Setup size changed while writing") // not UI text
         }
     }
 
@@ -551,7 +554,7 @@ object SetupJson {
                 val read = readBundleValue(r, stage, maxFileBytes, maxTotalFileBytes)
                 if (read !is BundleRead.Ok) return null
                 bundle = read.bundle
-                if (r.peek() != JsonReader.Token.END_DOCUMENT) throw JsonDataException("trailing data")
+                if (r.peek() != JsonReader.Token.END_DOCUMENT) throw JsonDataException("trailing data") // not UI text
             }
         } catch (_: Exception) {
             // Trailing data, or the input failing as it is closed.
@@ -790,7 +793,7 @@ object SetupJson {
         if (version != SetupBundle.VERSION.toLong()) return BundleRead.OtherVersion(version)
         while (r.hasNext()) {
             when (r.nextName()) {
-                "version" -> throw JsonDataException("repeated version")
+                "version" -> throw JsonDataException("repeated version") // not UI text
                 "fromName" -> fromName = r.string()
                 "skippedFiles" -> skipped = r.nextInt()
                 "settings" -> settings = readSettings(r)
@@ -881,13 +884,13 @@ object SetupJson {
         val hash = v.requireKey("parentalPinHash").string("parentalPinHash")
         val salt = v.requireKey("parentalPinSalt").string("parentalPinSalt")
         // The two go together, and what is there must be Base64 of a PIN hash (32 bytes) and its salt (16).
-        if ((hash == null) != (salt == null)) throw JsonDataException("PIN hash and salt")
-        if (hash != null && hash.decodeBase64()?.size != PinHasher.HASH_BYTES) throw JsonDataException("PIN hash")
-        if (salt != null && salt.decodeBase64()?.size != PinHasher.SALT_BYTES) throw JsonDataException("PIN salt")
+        if ((hash == null) != (salt == null)) throw JsonDataException("PIN hash and salt") // not UI text
+        if (hash != null && hash.decodeBase64()?.size != PinHasher.HASH_BYTES) throw JsonDataException("PIN hash") // not UI text
+        if (salt != null && salt.decodeBase64()?.size != PinHasher.SALT_BYTES) throw JsonDataException("PIN salt") // not UI text
         val minutes = v.requireKey("parentalUnlockMinutes").int("parentalUnlockMinutes")
-            ?.takeIf { it in UNLOCK_CHOICES } ?: throw JsonDataException("unlock minutes")
+            ?.takeIf { it in UNLOCK_CHOICES } ?: throw JsonDataException("unlock minutes") // not UI text
         val lock = v.requireKey("parentalSettingsLock").string("parentalSettingsLock")
-            ?.let { name -> SettingsLock.entries.firstOrNull { it.name == name } } ?: throw JsonDataException("settings lock")
+            ?.let { name -> SettingsLock.entries.firstOrNull { it.name == name } } ?: throw JsonDataException("settings lock") // not UI text
         return ParentalSettings(pinHash = hash, pinSalt = salt, unlockMinutes = minutes, settingsLock = lock)
     }
 
@@ -902,7 +905,7 @@ object SetupJson {
         while (r.hasNext()) {
             when (val name = r.nextName()) {
                 "file" -> file = if (r.peek() == JsonReader.Token.NULL) r.nextNull() else readFile(r, d)
-                "guideLinks" -> links = r.list { it.string() ?: throw JsonDataException("null link") }
+                "guideLinks" -> links = r.list { it.string() ?: throw JsonDataException("null link") } // not UI text
                 "channelEdits" -> channelEdits = r.list { readChannelEdit(it) }
                 "groupEdits" -> groupEdits = r.list { readGroupEdit(it) }
                 "showLocks" -> showLocks = r.list { readShowLock(it) }
@@ -912,7 +915,7 @@ object SetupJson {
         r.endObject()
         val v = Fields(fields)
         return SetupPlaylist(
-            name = v.string("name") ?: throw JsonDataException("no name"),
+            name = v.string("name") ?: throw JsonDataException("no name"), // not UI text
             type = PlaylistType.entries.firstOrNull { it.name == v.string("type") } ?: throw JsonDataException("type"),
             url = v.string("url"),
             xtreamServer = v.string("xtreamServer"),
@@ -938,7 +941,7 @@ object SetupJson {
             guideLinks = links,
             channelEdits = channelEdits,
             groupEdits = groupEdits,
-            showLocks = showLocks ?: throw JsonDataException("no showLocks"),
+            showLocks = showLocks ?: throw JsonDataException("no showLocks"), // not UI text
         )
     }
 
@@ -948,19 +951,19 @@ object SetupJson {
         while (r.hasNext()) {
             when (r.nextName()) {
                 "data" -> {
-                    if (file != null) throw JsonDataException("repeated data")
+                    if (file != null) throw JsonDataException("repeated data") // not UI text
                     file = stageBase64(r, d)
                 }
                 else -> r.skipValue()
             }
         }
         r.endObject()
-        return file ?: throw JsonDataException("no data")
+        return file ?: throw JsonDataException("no data") // not UI text
     }
 
     /** Decodes the Base64 value into a new temp file; [DROPPED] (temp removed) past the caps. */
     private fun stageBase64(r: JsonReader, d: Decoding): SetupFile {
-        val (temp, out) = d.stage() ?: throw IOException("No temp file")
+        val (temp, out) = d.stage() ?: throw IOException("No temp file") // not UI text
         d.staged += temp
         val budget = minOf(d.maxFile, d.maxTotal - d.total)
         val written = out.use { readBase64(r, it, budget) }
@@ -980,9 +983,9 @@ object SetupJson {
      * escapes; anything else in it is malformed.
      */
     private fun readBase64(r: JsonReader, out: OutputStream, budget: Long): Long {
-        if (r.peek() != JsonReader.Token.STRING) throw JsonDataException("expected Base64")
+        if (r.peek() != JsonReader.Token.STRING) throw JsonDataException("expected Base64") // not UI text
         r.nextSource().use { raw ->
-            if (raw.readByte() != QUOTE) throw JsonDataException("expected Base64")
+            if (raw.readByte() != QUOTE) throw JsonDataException("expected Base64") // not UI text
             var written = 0L
             var over = false
             while (true) {
@@ -993,9 +996,9 @@ object SetupJson {
                     raw.request(BASE64_TEXT_CHUNK) -> BASE64_TEXT_CHUNK
                     else -> throw JsonDataException("unterminated")
                 }
-                if (n % 4 != 0L) throw JsonDataException("bad Base64")
+                if (n % 4 != 0L) throw JsonDataException("bad Base64") // not UI text
                 if (n > 0) {
-                    val chunk = raw.readUtf8(n).decodeBase64() ?: throw JsonDataException("bad Base64")
+                    val chunk = raw.readUtf8(n).decodeBase64() ?: throw JsonDataException("bad Base64") // not UI text
                     if (!over && written + chunk.size > budget) over = true
                     if (!over) {
                         chunk.write(out)
@@ -1005,7 +1008,7 @@ object SetupJson {
                 if (end >= 0) break
             }
             raw.readByte()
-            if (!raw.exhausted()) throw JsonDataException("trailing data")
+            if (!raw.exhausted()) throw JsonDataException("trailing data") // not UI text
             return if (over) -1 else written
         }
     }
@@ -1013,7 +1016,7 @@ object SetupJson {
     private fun readChannelEdit(r: JsonReader): SetupChannelEdit {
         val v = r.fields()
         return SetupChannelEdit(
-            key = v.string("key") ?: throw JsonDataException("no key"),
+            key = v.string("key") ?: throw JsonDataException("no key"), // not UI text
             hidden = v.bool("hidden") ?: false,
             customName = v.string("customName"),
             customLogo = v.string("customLogo"),
@@ -1028,7 +1031,7 @@ object SetupJson {
     private fun readGroupEdit(r: JsonReader): SetupGroupEdit {
         val v = r.fields()
         return SetupGroupEdit(
-            title = v.string("title") ?: throw JsonDataException("no title"),
+            title = v.string("title") ?: throw JsonDataException("no title"), // not UI text
             hidden = v.bool("hidden") ?: false,
             customName = v.string("customName"),
             position = v.int("position"),
@@ -1039,14 +1042,14 @@ object SetupJson {
 
     private fun readShowLock(r: JsonReader): SetupShowLock {
         val v = r.fields()
-        return SetupShowLock(v.string("showKey") ?: throw JsonDataException("no showKey"))
+        return SetupShowLock(v.string("showKey") ?: throw JsonDataException("no showKey")) // not UI text
     }
 
     private fun readFavourite(r: JsonReader): SetupFavourite {
         val v = r.fields()
         return SetupFavourite(
-            playlist = v.int("playlist") ?: throw JsonDataException("no playlist"),
-            key = v.string("key") ?: throw JsonDataException("no key"),
+            playlist = v.int("playlist") ?: throw JsonDataException("no playlist"), // not UI text
+            key = v.string("key") ?: throw JsonDataException("no key"), // not UI text
             addedAtMs = v.long("addedAt") ?: 0,
         )
     }
@@ -1063,7 +1066,7 @@ object SetupJson {
     private fun JsonReader.string(): String? = when (peek()) {
         JsonReader.Token.NULL -> nextNull()
         JsonReader.Token.STRING -> nextString()
-        else -> throw JsonDataException("expected a string")
+        else -> throw JsonDataException("expected a string") // not UI text
     }
 
     /** A flat object of scalars (strings, whole numbers, booleans, nulls). */
@@ -1080,7 +1083,7 @@ object SetupJson {
         JsonReader.Token.NUMBER -> nextLong()
         JsonReader.Token.BOOLEAN -> nextBoolean()
         JsonReader.Token.NULL -> nextNull()
-        else -> throw JsonDataException("expected a value")
+        else -> throw JsonDataException("expected a value") // not UI text
     }
 
     /** Typed reads of [fields]: a missing or null value is null, a value of the wrong type is malformed. */
@@ -1088,11 +1091,11 @@ object SetupJson {
         private inline fun <reified T> typed(key: String): T? = when (val v = values[key]) {
             null -> null
             is T -> v
-            else -> throw JsonDataException("wrong type")
+            else -> throw JsonDataException("wrong type") // not UI text
         }
 
         /** [this] when the object has [key] (even as null); a bundle that lacks it is malformed. */
-        fun requireKey(key: String): Fields = also { if (key !in values) throw JsonDataException("missing $key") }
+        fun requireKey(key: String): Fields = also { if (key !in values) throw JsonDataException("missing $key") } // not UI text
 
         fun string(key: String): String? = typed(key)
         fun bool(key: String): Boolean? = typed(key)

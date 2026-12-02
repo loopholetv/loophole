@@ -5,6 +5,9 @@ import io.github.loopholetv.cast.CastPeer
 import io.github.loopholetv.cast.CastStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.R
 
 class CastFollowKeysTest {
     @Test
@@ -42,13 +45,13 @@ class CastFollowKeysTest {
     @Test
     fun followLabelUsesTheLatestName() {
         val peer = CastPeer("p", "Living room", "192.168.1.20", 8000, CastStatus.CASTING, true, "c", "t", 1L, 0)
-        assertEquals("From Living room", followLabel(peer, emptyList()))
+        assertEquals("From Living room", followLabel(peer, emptyList()).resolve(EnglishTexts))
         // Renamed while followed: the list's name wins.
-        assertEquals("From Lounge", followLabel(peer, listOf(peer.copy(name = "Lounge"))))
+        assertEquals("From Lounge", followLabel(peer, listOf(peer.copy(name = "Lounge"))).resolve(EnglishTexts))
     }
 
     @Test
     fun inviteText() {
-        assertEquals("Living room is casting", inviteText("Living room"))
+        assertEquals("Living room is casting", EnglishTexts.get(R.string.cast_invite, "Living room"))
     }
 }

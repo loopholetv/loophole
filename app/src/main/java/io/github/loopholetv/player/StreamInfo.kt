@@ -3,22 +3,18 @@ package io.github.loopholetv.player
 import android.media.MediaCodecList
 import android.os.Build
 import androidx.annotation.OptIn
+import androidx.annotation.StringRes
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.UiText
+import java.text.DecimalFormatSymbols
 import java.util.Locale
-
-/** Shown for a value the stream or the device does not report. */
-const val INFO_UNKNOWN = "Unknown"
-
-/** Shown for a colour field the stream leaves untagged. */
-const val INFO_NOT_TAGGED = "Not tagged"
-
-/** Shown for the audio decoder when audio goes to the TV or receiver undecoded. */
-const val INFO_PASSTHROUGH = "Passthrough"
 
 /**
  * What the player is decoding right now, read on the main thread: the decoded formats, the decoder
@@ -37,20 +33,30 @@ data class StreamSnapshot(
 data class DisplaySnapshot(val width: Int, val height: Int, val refreshHz: Float, val hdrTypes: List<Int>)
 
 /** One labelled line of the stream info card. */
-data class InfoRow(val label: String, val value: String)
+data class InfoRow(val label: UiText, val value: UiText)
 
-data class InfoSection(val title: String, val rows: List<InfoRow>)
+/** The card's sections; identity is the id, never the title shown. */
+enum class InfoSectionId { VIDEO, COLOUR, DISPLAY, AUDIO, PLAYBACK }
+
+data class InfoSection(val id: InfoSectionId, val title: UiText, val rows: List<InfoRow>)
 
 /** The stream info card's content, section by section. */
 data class StreamInfo(val sections: List<InfoSection>) {
-    fun section(title: String): InfoSection? = sections.firstOrNull { it.title == title }
+    fun section(id: InfoSectionId): InfoSection? = sections.firstOrNull { it.id == id }
 }
 
+private fun res(@StringRes id: Int, vararg args: Any) = UiText.Res(id, args.toList())
+
+private fun raw(text: String) = UiText.Raw(text)
+
+private fun unknown() = res(R.string.player_info_unknown_value)
+
 /**
- * Builds the card from [stream] and [display] (either null when unknown). [hardware] tells whether
- * a decoder name is hardware accelerated, null when it can't tell.
+ * Builds the card from [stream] and [display] (either null when unknown), numbers written for
+ * [t]'s locale. [hardware] tells whether a decoder name is hardware accelerated, null when it can't tell.
  */
 fun streamInfo(
+    t: Texts,
     stream: StreamSnapshot?,
     display: DisplaySnapshot?,
     hardware: (String) -> Boolean? = ::hardwareByName,
@@ -58,137 +64,154 @@ fun streamInfo(
     val s = stream ?: StreamSnapshot()
     return StreamInfo(
         listOf(
-            videoSection(s, hardware),
-            colourSection(s.video),
-            displaySection(display),
-            audioSection(s, hardware),
+            videoSection(t, s, hardware),
+            colourSection(t, s.video),
+            displaySection(t, display),
+            audioSection(t, s, hardware),
             InfoSection(
-                "Playback",
+                InfoSectionId.PLAYBACK,
+                res(R.string.player_info_playback),
                 listOf(
-                    InfoRow("Dropped frames", s.droppedFrames?.takeIf { it >= 0 }?.toString() ?: INFO_UNKNOWN),
-                    InfoRow("Buffered", s.bufferedMs?.takeIf { it >= 0 }?.let(::secondsText) ?: INFO_UNKNOWN),
+                    InfoRow(
+                        res(R.string.player_info_dropped_frames),
+                        s.droppedFrames?.takeIf { it >= 0 }?.let { raw(it.toString()) } ?: unknown(),
+                    ),
+                    InfoRow(
+                        res(R.string.player_info_buffered),
+                        s.bufferedMs?.takeIf { it >= 0 }?.let { raw(secondsText(t, it)) } ?: unknown(),
+                    ),
                 ),
             ),
         ),
     )
 }
 
-private fun videoSection(s: StreamSnapshot, hardware: (String) -> Boolean?): InfoSection {
+private fun videoSection(t: Texts, s: StreamSnapshot, hardware: (String) -> Boolean?): InfoSection {
     val v = s.video
     return InfoSection(
-        "Video",
+        InfoSectionId.VIDEO,
+        res(R.string.player_video),
         listOf(
-            InfoRow("Resolution", v?.let { resolutionText(it.width, it.height) } ?: INFO_UNKNOWN),
-            InfoRow("Frame rate", v?.frameRate?.takeIf { it > 0f }?.let { "${decimalText(it)} fps" } ?: INFO_UNKNOWN),
-            InfoRow("Codec", codecText(v)),
-            InfoRow("Bitrate", v?.let(::bitrateOf)?.let(::bitrateText) ?: INFO_UNKNOWN),
-            InfoRow("Decoder", s.videoDecoder?.let { decoderText(it, hardware(it)) } ?: INFO_UNKNOWN),
+            InfoRow(res(R.string.player_info_resolution), v?.let { resolutionText(it.width, it.height) }?.let(::raw) ?: unknown()),
+            InfoRow(
+                res(R.string.player_info_frame_rate),
+                v?.frameRate?.takeIf { it > 0f }?.let { res(R.string.player_info_fps_value, decimalText(it, locale = t.locale)) } ?: unknown(),
+            ),
+            InfoRow(res(R.string.player_info_codec), codecText(v)),
+            InfoRow(res(R.string.player_info_bitrate), v?.let(::bitrateOf)?.let { raw(bitrateText(t, it)) } ?: unknown()),
+            InfoRow(res(R.string.player_info_decoder), s.videoDecoder?.let { raw(decoderText(t, it, hardware(it))) } ?: unknown()),
         ),
     )
 }
 
-private fun colourSection(video: Format?): InfoSection {
+private fun colourSection(t: Texts, video: Format?): InfoSection {
     val c = video?.colorInfo
     return InfoSection(
-        "Colour",
+        InfoSectionId.COLOUR,
+        res(R.string.player_info_colour),
         listOf(
-            InfoRow("Colour space", colorSpaceText(c?.colorSpace ?: Format.NO_VALUE)),
-            InfoRow("Range", colorRangeText(c?.colorRange ?: Format.NO_VALUE)),
-            InfoRow("Transfer", colorTransferText(c?.colorTransfer ?: Format.NO_VALUE)),
-            InfoRow("Bit depth", bitDepthText(c)),
-            InfoRow("HDR", if (isHdrTransfer(c?.colorTransfer ?: Format.NO_VALUE)) "Yes" else "No"),
+            InfoRow(res(R.string.player_info_colour_space), raw(colorSpaceText(t, c?.colorSpace ?: Format.NO_VALUE))),
+            InfoRow(res(R.string.player_info_range), raw(colorRangeText(t, c?.colorRange ?: Format.NO_VALUE))),
+            InfoRow(res(R.string.player_info_transfer), raw(colorTransferText(t, c?.colorTransfer ?: Format.NO_VALUE))),
+            InfoRow(res(R.string.player_info_bit_depth), raw(bitDepthText(t, c))),
+            InfoRow(
+                res(R.string.player_info_hdr),
+                res(if (isHdrTransfer(c?.colorTransfer ?: Format.NO_VALUE)) R.string.common_yes_value else R.string.common_no_value),
+            ),
         ),
     )
 }
 
-private fun displaySection(d: DisplaySnapshot?): InfoSection = InfoSection(
-    "Display",
+private fun displaySection(t: Texts, d: DisplaySnapshot?): InfoSection = InfoSection(
+    InfoSectionId.DISPLAY,
+    res(R.string.player_info_display),
     listOf(
         InfoRow(
-            "Mode",
+            res(R.string.player_info_mode),
             d?.let {
                 val size = resolutionText(it.width, it.height)
-                val hz = it.refreshHz.takeIf { r -> r > 0f }?.let { r -> "${decimalText(r)} Hz" }
+                val hz = it.refreshHz.takeIf { r -> r > 0f }?.let { r -> t.get(R.string.player_info_hz_value, decimalText(r, locale = t.locale)) }
                 listOfNotNull(size, hz).joinToString(" @ ").ifEmpty { null }
-            } ?: INFO_UNKNOWN,
+            }?.let(::raw) ?: unknown(),
         ),
-        InfoRow("HDR support", d?.let { hdrTypesText(it.hdrTypes) } ?: INFO_UNKNOWN),
+        InfoRow(res(R.string.player_info_hdr_support), d?.let { raw(hdrTypesText(t, it.hdrTypes)) } ?: unknown()),
     ),
 )
 
-private fun audioSection(s: StreamSnapshot, hardware: (String) -> Boolean?): InfoSection {
+private fun audioSection(t: Texts, s: StreamSnapshot, hardware: (String) -> Boolean?): InfoSection {
     val a = s.audio
     val decoder = when {
-        s.audioDecoder != null -> decoderText(s.audioDecoder, hardware(s.audioDecoder))
-        a != null -> INFO_PASSTHROUGH
-        else -> INFO_UNKNOWN
+        s.audioDecoder != null -> raw(decoderText(t, s.audioDecoder, hardware(s.audioDecoder)))
+        a != null -> res(R.string.player_info_passthrough_value)
+        else -> unknown()
     }
     return InfoSection(
-        "Audio",
+        InfoSectionId.AUDIO,
+        res(R.string.player_audio),
         listOf(
-            InfoRow("Codec", codecText(a)),
-            InfoRow("Channels", a?.channelCount?.let(::channelsText) ?: INFO_UNKNOWN),
-            InfoRow("Sample rate", a?.sampleRate?.let(::sampleRateText) ?: INFO_UNKNOWN),
-            InfoRow("Decoder", decoder),
+            InfoRow(res(R.string.player_info_codec), codecText(a)),
+            InfoRow(res(R.string.player_info_channels), a?.channelCount?.let { channelsText(t, it) }?.let(::raw) ?: unknown()),
+            InfoRow(res(R.string.player_info_sample_rate), a?.sampleRate?.let { sampleRateText(t, it) }?.let(::raw) ?: unknown()),
+            InfoRow(res(R.string.player_info_decoder), decoder),
         ),
     )
 }
 
 /** `C.COLOR_SPACE_*` in words. */
-fun colorSpaceText(space: Int): String = when (space) {
-    C.COLOR_SPACE_BT709 -> "BT.709"
-    C.COLOR_SPACE_BT601 -> "BT.601"
-    C.COLOR_SPACE_BT2020 -> "BT.2020"
-    Format.NO_VALUE -> INFO_NOT_TAGGED
-    else -> "Other ($space)"
+fun colorSpaceText(t: Texts, space: Int): String = when (space) {
+    C.COLOR_SPACE_BT709 -> "BT.709" // not UI text
+    C.COLOR_SPACE_BT601 -> "BT.601" // not UI text
+    C.COLOR_SPACE_BT2020 -> "BT.2020" // not UI text
+    Format.NO_VALUE -> t.get(R.string.player_info_not_tagged_value)
+    else -> t.get(R.string.player_info_other_value, space)
 }
 
 /** `C.COLOR_RANGE_*` in words. */
-fun colorRangeText(range: Int): String = when (range) {
-    C.COLOR_RANGE_LIMITED -> "Limited"
-    C.COLOR_RANGE_FULL -> "Full"
-    Format.NO_VALUE -> INFO_NOT_TAGGED
-    else -> "Other ($range)"
+fun colorRangeText(t: Texts, range: Int): String = when (range) {
+    C.COLOR_RANGE_LIMITED -> t.get(R.string.player_info_range_limited_value)
+    C.COLOR_RANGE_FULL -> t.get(R.string.player_info_range_full_value)
+    Format.NO_VALUE -> t.get(R.string.player_info_not_tagged_value)
+    else -> t.get(R.string.player_info_other_value, range)
 }
 
 /** `C.COLOR_TRANSFER_*` in words. */
-fun colorTransferText(transfer: Int): String = when (transfer) {
-    C.COLOR_TRANSFER_SDR -> "SDR"
+fun colorTransferText(t: Texts, transfer: Int): String = when (transfer) {
+    C.COLOR_TRANSFER_SDR -> "SDR" // not UI text
     C.COLOR_TRANSFER_SRGB -> "sRGB"
-    C.COLOR_TRANSFER_ST2084 -> "PQ (HDR10)"
-    C.COLOR_TRANSFER_HLG -> "HLG"
-    C.COLOR_TRANSFER_GAMMA_2_2 -> "Gamma 2.2"
-    C.COLOR_TRANSFER_LINEAR -> "Linear"
-    Format.NO_VALUE -> INFO_NOT_TAGGED
-    else -> "Other ($transfer)"
+    C.COLOR_TRANSFER_ST2084 -> "PQ (HDR10)" // not UI text
+    C.COLOR_TRANSFER_HLG -> "HLG" // not UI text
+    C.COLOR_TRANSFER_GAMMA_2_2 -> t.get(R.string.player_info_transfer_gamma_value)
+    C.COLOR_TRANSFER_LINEAR -> t.get(R.string.player_info_transfer_linear_value)
+    Format.NO_VALUE -> t.get(R.string.player_info_not_tagged_value)
+    else -> t.get(R.string.player_info_other_value, transfer)
 }
 
 /** Whether [transfer] is an HDR one (PQ or HLG). */
 fun isHdrTransfer(transfer: Int): Boolean = transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
 
 /** "10-bit"; luma and chroma both when they differ. */
-fun bitDepthText(c: ColorInfo?): String {
+fun bitDepthText(t: Texts, c: ColorInfo?): String {
     val luma = c?.lumaBitdepth?.takeIf { it > 0 }
     val chroma = c?.chromaBitdepth?.takeIf { it > 0 }
     return when {
-        luma != null && chroma != null && luma != chroma -> "$luma-bit luma, $chroma-bit chroma"
-        luma != null -> "$luma-bit"
-        chroma != null -> "$chroma-bit"
-        else -> INFO_NOT_TAGGED
+        luma != null && chroma != null && luma != chroma -> t.get(R.string.player_info_bit_luma_chroma_value, luma, chroma)
+        luma != null -> t.get(R.string.player_info_bit_value, luma)
+        chroma != null -> t.get(R.string.player_info_bit_value, chroma)
+        else -> t.get(R.string.player_info_not_tagged_value)
     }
 }
 
 /** `Display.HDR_TYPE_*` values in words; "None" for an empty list. */
-fun hdrTypesText(types: List<Int>): String =
+fun hdrTypesText(t: Texts, types: List<Int>): String =
     types.distinct().sorted().map {
         when (it) {
-            HDR_TYPE_DOLBY_VISION -> "Dolby Vision"
-            HDR_TYPE_HDR10 -> "HDR10"
-            HDR_TYPE_HLG -> "HLG"
+            HDR_TYPE_DOLBY_VISION -> "Dolby Vision" // not UI text
+            HDR_TYPE_HDR10 -> "HDR10" // not UI text
+            HDR_TYPE_HLG -> "HLG" // not UI text
             HDR_TYPE_HDR10_PLUS -> "HDR10+"
-            else -> "Type $it"
+            else -> t.get(R.string.player_info_hdr_type_value, it)
         }
-    }.joinToString(", ").ifEmpty { "None" }
+    }.joinToString(", ").ifEmpty { t.get(R.string.common_none_value) }
 
 // android.view.Display.HdrCapabilities values, kept here so the mapping is testable off-device.
 private const val HDR_TYPE_DOLBY_VISION = 1
@@ -201,40 +224,41 @@ fun resolutionText(width: Int, height: Int): String? =
     if (width > 0 && height > 0) "$width×$height" else null
 
 /** The sample MIME type and, when given, the codecs string: "video/avc · avc1.640028". */
-fun codecText(format: Format?): String {
+fun codecText(format: Format?): UiText {
     val mime = format?.sampleMimeType
     val codecs = format?.codecs?.takeIf { it.isNotBlank() }
-    return listOfNotNull(mime, codecs).joinToString(" · ").ifEmpty { INFO_UNKNOWN }
+    return listOfNotNull(mime, codecs).joinToString(" · ").ifEmpty { null }?.let(::raw) ?: unknown()
 }
 
 private fun bitrateOf(f: Format): Int? =
     listOf(f.bitrate, f.averageBitrate, f.peakBitrate).firstOrNull { it > 0 }
 
 /** "4.5 Mbps", "128 kbps". */
-fun bitrateText(bitsPerSecond: Int): String =
-    if (bitsPerSecond >= 1_000_000) "${decimalText(bitsPerSecond / 1_000_000f, 1)} Mbps"
-    else "${(bitsPerSecond + 500) / 1_000} kbps"
+fun bitrateText(t: Texts, bitsPerSecond: Int): String =
+    if (bitsPerSecond >= 1_000_000) t.get(R.string.player_info_mbps_value, decimalText(bitsPerSecond / 1_000_000f, 1, t.locale))
+    else t.get(R.string.player_info_kbps_value, (bitsPerSecond + 500) / 1_000)
 
 /** "Stereo", "5.1"; the count otherwise. */
-fun channelsText(channels: Int): String? = when {
+fun channelsText(t: Texts, channels: Int): String? = when {
     channels <= 0 -> null
-    channels == 1 -> "Mono"
-    channels == 2 -> "Stereo"
+    channels == 1 -> t.get(R.string.player_info_mono_value)
+    channels == 2 -> t.get(R.string.player_info_stereo_value)
     channels == 6 -> "5.1"
     channels == 8 -> "7.1"
-    else -> "$channels channels"
+    else -> t.plural(R.plurals.player_info_channel_count_value, channels)
 }
 
 /** "48 kHz", "44.1 kHz". */
-fun sampleRateText(hz: Int): String? = if (hz > 0) "${decimalText(hz / 1_000f, 1)} kHz" else null
+fun sampleRateText(t: Texts, hz: Int): String? =
+    if (hz > 0) t.get(R.string.player_info_khz_value, decimalText(hz / 1_000f, 1, t.locale)) else null
 
 /** "12.3 s". */
-fun secondsText(ms: Long): String = "${decimalText(ms / 1_000f, 1)} s"
+fun secondsText(t: Texts, ms: Long): String = t.get(R.string.player_info_seconds_value, decimalText(ms / 1_000f, 1, t.locale))
 
 /** The decoder name with "(hardware)" or "(software)" when known. */
-fun decoderText(name: String, hardware: Boolean?): String = when (hardware) {
-    true -> "$name (hardware)"
-    false -> "$name (software)"
+fun decoderText(t: Texts, name: String, hardware: Boolean?): String = when (hardware) {
+    true -> t.get(R.string.player_info_hardware_value, name)
+    false -> t.get(R.string.player_info_software_value, name)
     null -> name
 }
 
@@ -249,10 +273,11 @@ fun hardwareByName(name: String): Boolean? {
 
 private val SOFTWARE_PREFIXES = listOf("omx.google.", "c2.android.", "c2.google.", "ffmpeg", "lib")
 
-/** [value] with up to [maxDecimals] decimals, trailing zeros dropped: 25, 29.97, 59.94. */
-internal fun decimalText(value: Float, maxDecimals: Int = 3): String {
-    val s = String.format(Locale.ROOT, "%.${maxDecimals}f", value)
-    return if ('.' in s) s.trimEnd('0').trimEnd('.') else s
+/** [value] with up to [maxDecimals] decimals in [locale], trailing zeros dropped: 25, 29.97, 59.94. */
+internal fun decimalText(value: Float, maxDecimals: Int = 3, locale: Locale = Locale.ROOT): String {
+    val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    val s = String.format(locale, "%.${maxDecimals}f", value)
+    return if (separator in s) s.trimEnd('0').trimEnd(separator) else s
 }
 
 /**

@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.manage
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.groupText
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +31,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,11 +42,13 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.EditorChannelRow
 import io.github.loopholetv.data.db.GroupSort
 import io.github.loopholetv.data.db.displayName
 import io.github.loopholetv.data.repo.ChannelPlaybackPrefs
+import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.ui.common.ChannelOptionsDialog
 import io.github.loopholetv.ui.common.HeldKeyGate
 import io.github.loopholetv.ui.common.KeyPhase
@@ -57,9 +62,6 @@ import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-
-const val EDITOR_TITLE = "Groups and channels"
-const val EDITOR_EMPTY = "No channels yet."
 
 /**
  * Settings → Playlists → (playlist) → "Groups and channels", sized for the 35 % panel.
@@ -115,6 +117,7 @@ private fun GroupsPage(
     onMove: (String, Int) -> Unit,
     onEndMove: () -> Unit,
 ) {
+    val texts = rememberTexts()
     val first = remember { FocusRequester() }
     val target = remember { FocusRequester() }
     val gate = remember(movingGroup) { HeldKeyGate() }
@@ -125,8 +128,8 @@ private fun GroupsPage(
     val hasTarget = focusTitle != null && groups.any { it.title == focusTitle }
     LaunchedEffect(groups.isNotEmpty(), hasTarget) { if (groups.isNotEmpty()) focusSoon(if (hasTarget) target else first) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(EDITOR_TITLE, style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
-        if (groups.isEmpty()) Text(EDITOR_EMPTY, style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
+        Text(stringResource(R.string.manage_editor_title), style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
+        if (groups.isEmpty()) Text(stringResource(R.string.manage_editor_empty), style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
         LazyColumn(
             state = list,
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -137,8 +140,8 @@ private fun GroupsPage(
             itemsIndexed(groups, key = { _, g -> g.title }) { index, g ->
                 val isTarget = g.title == focusTitle
                 EditorRow(
-                    headline = g.label,
-                    trailing = g.tagText,
+                    headline = groupText(g.label).resolve(texts),
+                    trailing = g.tagText(texts),
                     moving = g.title == movingGroup,
                     modifier = when {
                         isTarget -> Modifier.focusRequester(target)
@@ -154,6 +157,7 @@ private fun GroupsPage(
 
 @Composable
 private fun GroupPage(vm: ManageViewModel, title: String, group: EditorGroupItem?, onMoveGroup: () -> Unit) {
+    val texts = rememberTexts()
     val channels = vm.groupChannels.collectAsLazyPagingItems()
     val first = remember { FocusRequester() }
     val target = remember { FocusRequester() }
@@ -172,7 +176,7 @@ private fun GroupPage(vm: ManageViewModel, title: String, group: EditorGroupItem
     val sort = group?.sort ?: GroupSort.PLAYLIST
     val lockAvailable = LocalLockMarks.current.lockAvailable
     val groupOptions = groupEditOptions(
-        hidden = group?.hidden == true, sort = sort, locked = group?.locked == true, lockAvailable = lockAvailable,
+        texts, hidden = group?.hidden == true, sort = sort, locked = group?.locked == true, lockAvailable = lockAvailable,
     ) { edit ->
         if (edit == GroupEdit.Move) onMoveGroup() else groupEdit = edit
     }
@@ -185,13 +189,13 @@ private fun GroupPage(vm: ManageViewModel, title: String, group: EditorGroupItem
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            group?.label ?: title,
+            groupText(group?.label ?: title).resolve(texts),
             style = MaterialTheme.typography.titleLarge,
             color = Tokens.OnBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        group?.tagText?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted) }
+        group?.tagText(texts)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted) }
         LazyColumn(
             state = list,
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -219,7 +223,7 @@ private fun GroupPage(vm: ManageViewModel, title: String, group: EditorGroupItem
                 }
                 EditorRow(
                     headline = numberedName(c.guideNumber, c.displayName, showNumbers),
-                    trailing = row.tags.takeIf { it.isNotEmpty() }?.joinToString(", "),
+                    trailing = row.tagText(texts),
                     moving = isMoving,
                     modifier = if (isMoving || c.id == focusId) Modifier.focusRequester(target) else Modifier,
                     onClick = { if (moving == null) options = row },
@@ -233,7 +237,7 @@ private fun GroupPage(vm: ManageViewModel, title: String, group: EditorGroupItem
         ChannelOptionsDialog(
             title = channelOptionsTitle(c, showNumbers),
             options = channelEditOptions(
-                c, hidden = row.hidden, canMove = true, playback = rememberChannelPlayback(c) ?: ChannelPlaybackPrefs.NONE,
+                texts, c, hidden = row.hidden, canMove = true, playback = rememberChannelPlayback(c) ?: ChannelPlaybackPrefs.NONE,
                 locked = row.locked, lockAvailable = lockAvailable,
             ) { edit ->
                 options = null

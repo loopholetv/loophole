@@ -28,11 +28,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.knownMessage
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.phone.PhoneAddress
 import io.github.loopholetv.phone.PhoneJob
 import io.github.loopholetv.phone.PhoneJobPhase
@@ -42,10 +47,6 @@ import io.github.loopholetv.ui.onboarding.guideProgressText
 import io.github.loopholetv.ui.settings.focusSoon
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.flow.StateFlow
-
-private const val NO_NETWORK_TEXT = "Connect this TV to your home network to use the phone page."
-private const val WAITING_TEXT = "Waiting for a phone…"
-private const val CONNECTED_TEXT = "Phone connected"
 
 internal fun codeDigitTag(index: Int) = "phoneCode$index"
 
@@ -89,23 +90,23 @@ internal fun PhoneSetupScreen(
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.widthIn(max = 820.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Set up from your phone", style = MaterialTheme.typography.headlineMedium, color = Tokens.OnBackground)
+            Text(stringResource(R.string.phone_setup_title), style = MaterialTheme.typography.headlineMedium, color = Tokens.OnBackground)
             Text(
-                "Your phone or laptop must be on the same Wi‑Fi as this TV.",
+                stringResource(R.string.phone_same_wifi),
                 style = MaterialTheme.typography.bodyLarge,
                 color = Tokens.Muted,
             )
             Spacer(Modifier.height(16.dp))
             val at = where
             if (at == null) {
-                Text(NO_NETWORK_TEXT, style = MaterialTheme.typography.titleMedium, color = Tokens.OnBackground)
+                Text(stringResource(R.string.phone_no_network), style = MaterialTheme.typography.titleMedium, color = Tokens.OnBackground)
             } else {
                 Steps(at, code)
             }
             Spacer(Modifier.height(16.dp))
             StatusLine(shown, connected, hasAddress = at != null)
             Spacer(Modifier.height(8.dp))
-            PillButton("Done", selected = false, modifier = Modifier.focusRequester(done), onClick = onDone)
+            PillButton(stringResource(R.string.common_done_action), selected = false, modifier = Modifier.focusRequester(done), onClick = onDone)
         }
     }
 }
@@ -119,12 +120,12 @@ private fun Steps(address: PhoneAddress, code: String?) {
         QrImage(address.url, Modifier.size(240.dp))
         Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
             Step(1) {
-                Text("Scan the code with your phone's camera", style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
-                Text("or type this into a browser:", style = MaterialTheme.typography.bodyLarge, color = Tokens.Muted)
+                Text(stringResource(R.string.phone_step_scan), style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
+                Text(stringResource(R.string.phone_step_scan_or), style = MaterialTheme.typography.bodyLarge, color = Tokens.Muted)
                 Text(address.short, style = MaterialTheme.typography.headlineSmall, color = Tokens.AccentLight)
             }
             Step(2) {
-                Text("Enter this code on the page", style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
+                Text(stringResource(R.string.phone_step_code), style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
                 Spacer(Modifier.height(8.dp))
                 CodeBoxes(code.orEmpty())
             }
@@ -169,14 +170,15 @@ private fun CodeBoxes(code: String) {
 @Composable
 private fun StatusLine(phase: PhoneJobPhase?, connected: Boolean, hasAddress: Boolean) {
     val style = MaterialTheme.typography.bodyLarge
+    val t = rememberTexts()
     when (phase) {
-        is PhoneJobPhase.LoadingChannels -> Text("Loading channels… ${phase.count}", style = style, color = Tokens.AccentLight)
-        is PhoneJobPhase.LoadingGuide -> Text(guideProgressText(phase.programmes), style = style, color = Tokens.AccentLight)
-        is PhoneJobPhase.Failed -> Text(phase.message, style = style, color = Tokens.Error)
+        is PhoneJobPhase.LoadingChannels -> Text(t.plural(R.plurals.playlist_loading_channels, phase.count), style = style, color = Tokens.AccentLight)
+        is PhoneJobPhase.LoadingGuide -> Text(guideProgressText(t, phase.programmes), style = style, color = Tokens.AccentLight)
+        is PhoneJobPhase.Failed -> Text(knownMessage(phase.message).resolve(t), style = style, color = Tokens.Error)
         is PhoneJobPhase.Done, null -> when {
-            connected -> Text(CONNECTED_TEXT, style = style, color = Tokens.AccentLight)
+            connected -> Text(t.get(R.string.phone_connected), style = style, color = Tokens.AccentLight)
             // Without a network no phone can reach the TV: nothing to wait for.
-            hasAddress -> Text(WAITING_TEXT, style = style, color = Tokens.AccentLight)
+            hasAddress -> Text(t.get(R.string.phone_waiting), style = style, color = Tokens.AccentLight)
         }
     }
 }

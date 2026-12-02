@@ -1,5 +1,7 @@
 package io.github.loopholetv.player
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
@@ -27,6 +29,9 @@ class PlaybackErrorMessageTest {
         return ExoPlaybackException.createForSource(cause, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
     }
 
+    /** The message in English. */
+    private fun english(channel: String, error: PlaybackException): String = errorMessage(channel, error).resolve(EnglishTexts)
+
     private fun httpIo(cause: IOException, code: Int = PlaybackException.ERROR_CODE_IO_UNSPECIFIED): PlaybackException {
         val wrapped = HttpDataSource.HttpDataSourceException(
             "Unable to connect to $url", cause, spec, code, HttpDataSource.HttpDataSourceException.TYPE_OPEN,
@@ -38,7 +43,7 @@ class PlaybackErrorMessageTest {
     fun http509MapsToConnectionLimitMessage() {
         assertEquals(
             "BBC One: provider connection limit reached (another device may be watching)",
-            errorMessage("BBC One", httpCode(509)),
+            english("BBC One", httpCode(509)),
         )
     }
 
@@ -53,15 +58,15 @@ class PlaybackErrorMessageTest {
             509 to "Ch: provider connection limit reached (another device may be watching)",
             500 to "Ch: can't play this stream",
         )
-        cases.forEach { (code, expected) -> assertEquals("HTTP $code", expected, errorMessage("Ch", httpCode(code))) }
+        cases.forEach { (code, expected) -> assertEquals("HTTP $code", expected, english("Ch", httpCode(code))) }
     }
 
     @Test
     fun unreachableServerCauses() {
         val expected = "Ch: can't reach server"
-        assertEquals(expected, errorMessage("Ch", httpIo(UnknownHostException("provider.example.test"))))
-        assertEquals(expected, errorMessage("Ch", httpIo(SocketTimeoutException("timeout"))))
-        assertEquals(expected, errorMessage("Ch", httpIo(ConnectException("refused"))))
+        assertEquals(expected, english("Ch", httpIo(UnknownHostException("provider.example.test"))))
+        assertEquals(expected, english("Ch", httpIo(SocketTimeoutException("timeout"))))
+        assertEquals(expected, english("Ch", httpIo(ConnectException("refused"))))
     }
 
     @Test
@@ -71,21 +76,21 @@ class PlaybackErrorMessageTest {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
         ).forEach { code ->
-            assertEquals(expected, errorMessage("Ch", PlaybackException("io $url", IOException(url), code)))
+            assertEquals(expected, english("Ch", PlaybackException("io $url", IOException(url), code)))
         }
     }
 
     @Test
     fun otherErrorsAreGeneric() {
         val error = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
-        assertEquals("Ch: can't play this stream", errorMessage("Ch", error))
+        assertEquals("Ch: can't play this stream", english("Ch", error))
     }
 
     @Test
     fun errorMessageHasNoUrl() {
         val errors = listOf(httpCode(509), httpCode(404), httpCode(500), httpIo(UnknownHostException(url)))
         errors.forEach { error ->
-            val message = errorMessage("Ch", error)
+            val message = english("Ch", error)
             assertFalse(message, message.contains("://"))
             assertFalse(message, message.contains("provider.example.test"))
             assertFalse(message, message.contains("somepass"))

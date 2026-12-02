@@ -1,5 +1,6 @@
 package io.github.loopholetv.data.repo
 
+import io.github.loopholetv.i18n.groupText
 import androidx.paging.PagingSource
 import io.github.loopholetv.data.db.ChannelDao
 import io.github.loopholetv.data.db.ChannelEntity
@@ -7,6 +8,7 @@ import io.github.loopholetv.data.db.ChannelScope
 import io.github.loopholetv.data.db.FavouriteDao
 import io.github.loopholetv.data.db.label
 import io.github.loopholetv.data.db.AppDatabase
+import io.github.loopholetv.i18n.UiText
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -62,8 +64,8 @@ class ScopedChannels(private val channelDao: ChannelDao, private val favouriteDa
     }
 
     /** What the guide and the player call [scope]: a group's custom name when it was renamed. */
-    suspend fun label(scope: ChannelScope): String = when (val s = resolveLegacy(scope)) {
-        is ChannelScope.Group -> channelDao.groupCustomName(s.playlistId, s.title) ?: s.title
+    suspend fun label(scope: ChannelScope): UiText = when (val s = resolveLegacy(scope)) {
+        is ChannelScope.Group -> groupText(channelDao.groupCustomName(s.playlistId, s.title) ?: s.title)
         else -> s.label()
     }
 

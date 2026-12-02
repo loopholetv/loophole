@@ -12,6 +12,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
 
 @RunWith(RobolectricTestRunner::class)
 class BackupTargetsTest {
@@ -52,7 +54,7 @@ class BackupTargetsTest {
     @Config(sdk = [28])
     fun secondBackupSameDayGetsDash2InTheLoopholeFolder() {
         val dir = tmp.newFolder("folder")
-        twoOnOneDay(BackupTarget.Folder(dir, "Loophole folder"), dir)
+        twoOnOneDay(BackupTarget.Folder(dir), dir)
     }
 
     @Test
@@ -97,7 +99,7 @@ class BackupTargetsTest {
     @Test
     fun defaultTargetsAreDownloadAndLoopholeFolder() {
         val list = targets().saveTargets("")
-        assertEquals(listOf("Download", "Loophole folder"), list.map { it.label })
+        assertEquals(listOf("Download", "Loophole folder"), list.map { it.label.resolve(EnglishTexts) })
         assertTrue(list[0] is BackupTarget.Downloads)
         assertTrue(list[1] is BackupTarget.Folder)
     }
@@ -105,13 +107,13 @@ class BackupTargetsTest {
     @Test
     fun aStoredDriveWithoutAGrantIsNotListed() {
         val list = targets().saveTargets("content://com.android.externalstorage.documents/tree/1234-ABCD%3A")
-        assertEquals(listOf("Download", "Loophole folder"), list.map { it.label })
+        assertEquals(listOf("Download", "Loophole folder"), list.map { it.label.resolve(EnglishTexts) })
     }
 
     @Test
     fun discardRemovesTheFile() {
         val dir = tmp.newFolder("folder")
-        val d = targets().create(BackupTarget.Folder(dir, "Loophole folder"), day)
+        val d = targets().create(BackupTarget.Folder(dir), day)
         d.stream.write(ByteArray(2048))
         d.stream.close()
         assertFalse("nothing is named like a backup before commit", dir.list().orEmpty().any { it.endsWith(".loophole") })
@@ -122,7 +124,7 @@ class BackupTargetsTest {
     @Test
     fun aFileIsPublishedOnlyOnCommit() {
         val dir = tmp.newFolder("folder")
-        val d = targets().create(BackupTarget.Folder(dir, "Loophole folder"), day)
+        val d = targets().create(BackupTarget.Folder(dir), day)
         d.stream.use { it.write(1) }
         d.commit()
         assertEquals(listOf(base), dir.list().orEmpty().toList())

@@ -319,7 +319,7 @@ class CastDiscovery(
         )
 
         /** Never the TV's name: that is user text and can collide. */
-        internal fun serviceName(id: String) = "Loophole-" + id.take(8)
+        internal fun serviceName(id: String) = "Loophole-" + id.take(8) // not UI text
 
         /** The fields that make a new service registration worthwhile when they change. */
         private fun registrationKey(a: CastAnnounce) = listOf(a.name, a.status, a.castId, a.port, a.rec)

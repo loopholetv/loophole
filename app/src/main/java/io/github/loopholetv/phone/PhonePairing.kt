@@ -177,25 +177,25 @@ class PhonePairing(
 fun phoneName(userAgent: String?): String {
     val ua = userAgent.orEmpty()
     val browser = when {
-        "Edg/" in ua || "EdgA/" in ua || "EdgiOS/" in ua -> "Edge"
-        "OPR/" in ua -> "Opera"
-        "SamsungBrowser" in ua -> "Samsung Internet"
-        "Firefox/" in ua || "FxiOS/" in ua -> "Firefox"
-        "Chrome/" in ua || "CriOS/" in ua -> "Chrome"
-        "Safari/" in ua -> "Safari"
+        "Edg/" in ua || "EdgA/" in ua || "EdgiOS/" in ua -> "Edge" // not UI text
+        "OPR/" in ua -> "Opera" // not UI text
+        "SamsungBrowser" in ua -> "Samsung Internet" // not UI text
+        "Firefox/" in ua || "FxiOS/" in ua -> "Firefox" // not UI text
+        "Chrome/" in ua || "CriOS/" in ua -> "Chrome" // not UI text
+        "Safari/" in ua -> "Safari" // not UI text
         else -> null
-    } ?: return "Browser"
+    } ?: return "Browser" // not UI text
     val os = when {
         "iPhone" in ua -> "iPhone"
         "iPad" in ua -> "iPad"
-        "Android" in ua -> "Android"
-        "Windows" in ua -> "Windows"
-        "Mac OS X" in ua || "Macintosh" in ua -> "Mac"
-        "CrOS" in ua -> "ChromeOS"
-        "Linux" in ua -> "Linux"
+        "Android" in ua -> "Android" // not UI text
+        "Windows" in ua -> "Windows" // not UI text
+        "Mac OS X" in ua || "Macintosh" in ua -> "Mac" // not UI text
+        "CrOS" in ua -> "ChromeOS" // not UI text
+        "Linux" in ua -> "Linux" // not UI text
         else -> null
     }
-    return if (os == null) browser else "$browser on $os"
+    return if (os == null) browser else "$browser on $os" // not UI text
 }
 
 internal fun encodePairings(list: List<PairedPhone>): String {

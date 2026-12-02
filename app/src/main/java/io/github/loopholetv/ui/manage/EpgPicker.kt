@@ -16,12 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.EpgChannelEntity
 import io.github.loopholetv.ui.common.DialogCard
 import io.github.loopholetv.ui.common.DialogTitle
@@ -51,13 +53,6 @@ private suspend fun focusWhenReady(requester: FocusRequester) {
         delay(50)
     }
 }
-
-const val EPG_PICKER_TITLE = "Choose TV guide"
-const val EPG_PICKER_AUTOMATIC = "Automatic"
-
-/** Empty state: this playlist's EPG sources have listed no guide channels yet. */
-const val EPG_PICKER_EMPTY = "No guide channels yet. Update the EPG first."
-const val EPG_PICKER_NO_MATCH = "No guide channels match."
 
 /**
  * The `LIKE` pattern (with `ESCAPE '\'`) for the picker's filter, or null (list everything) when
@@ -179,10 +174,10 @@ private fun EpgPickerContent(
         }
     }
     DialogCard(onDismiss = { typing.stop(); onDismiss() }, width = 560.dp) {
-        DialogTitle(EPG_PICKER_TITLE)
+        DialogTitle(stringResource(R.string.manage_choose_guide_title))
         TypingField(
             state = typing,
-            label = "Filter",
+            label = stringResource(R.string.manage_guide_filter),
             value = query,
             onChange = { vm.setQuery(it.take(MAX_FILTER_LENGTH)) },
             keyboardType = KeyboardType.Text,
@@ -190,7 +185,7 @@ private fun EpgPickerContent(
         LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.heightIn(max = 380.dp)) {
             item(key = "automatic") {
                 PickRow(
-                    headline = EPG_PICKER_AUTOMATIC,
+                    headline = stringResource(R.string.manage_guide_automatic_value),
                     trailing = if (current == null) "✓" else null,
                     modifier = Modifier.focusRequester(automatic),
                     onClick = { pick(null) },
@@ -199,7 +194,8 @@ private fun EpgPickerContent(
             if (loaded && results.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        if (resultsQuery.isBlank()) EPG_PICKER_EMPTY else EPG_PICKER_NO_MATCH,
+                        // No guide channels at all, or none that match the filter.
+                        stringResource(if (resultsQuery.isBlank()) R.string.manage_guide_none_yet else R.string.manage_guide_no_match),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Tokens.Muted,
                     )

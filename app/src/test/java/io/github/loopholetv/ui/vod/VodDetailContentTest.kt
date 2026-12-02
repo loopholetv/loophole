@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.UiText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,13 +49,13 @@ class VodDetailContentTest {
     private val film = FilmUi("Heat", "Crime", null, null, null)
 
     private fun episode(key: String, label: String, resume: Long? = null) =
-        EpisodeRowUi(key, label, "Name $key", null, false, resume)
+        EpisodeRowUi(key, UiText.Raw(label), "Name $key", null, false, resume)
 
     private val show = ShowUi(
-        name = "The Show", logo = null, summary = "2 seasons · 3 episodes",
-        tabs = listOf("Season 1", "Season 2"), selectedTab = 0,
+        name = "The Show", logo = null, summary = UiText.Raw("2 seasons · 3 episodes"),
+        tabs = listOf(UiText.Raw("Season 1"), UiText.Raw("Season 2")), selectedTab = 0,
         episodes = listOf(episode("a", "E1"), episode("b", "E2")),
-        continueLabel = "Play S1 E1", continueKey = "a", continueStartMs = 0,
+        continueLabel = UiText.Raw("Play S1 E1"), continueKey = "a", continueStartMs = 0,
     )
 
     @Test fun filmLockPillOnlyWhenOffered() {
@@ -132,7 +133,7 @@ class VodDetailContentTest {
         compose.setContent { ShowContent(ui, onSelectTab = {}, onPlay = { _, _ -> }) }
         compose.waitForIdle()
 
-        ui = show.copy(continueLabel = "Continue S1 E2", continueKey = "b", continueStartMs = 90_000)
+        ui = show.copy(continueLabel = UiText.Raw("Continue S1 E2"), continueKey = "b", continueStartMs = 90_000)
         compose.waitForIdle()
 
         compose.onNodeWithText("Continue S1 E2").assertIsFocused()
@@ -141,7 +142,7 @@ class VodDetailContentTest {
     @Test fun showPlaysEpisodesAndContinueFromTheirPositions() {
         val started = mutableListOf<Pair<String, Long>>()
         val ui = show.copy(
-            continueLabel = "Continue S1 E2", continueKey = "b", continueStartMs = 90_000,
+            continueLabel = UiText.Raw("Continue S1 E2"), continueKey = "b", continueStartMs = 90_000,
             episodes = listOf(episode("a", "E1"), episode("b", "E2", resume = 90_000)),
         )
         compose.setContent { ShowContent(ui, onSelectTab = {}, onPlay = { k, ms -> started += k to ms }) }
@@ -317,7 +318,7 @@ class VodDetailContentTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("Crime").assertExists()
-        compose.onNodeWithText(WRONG_DETAILS_LABEL).assertDoesNotExist()
+        compose.onNodeWithText("Wrong details?").assertDoesNotExist()
     }
 
     @Test fun matchedFilmPageShowsDetailsAndWrongDetailsFallsBackToPlay() {
@@ -334,11 +335,11 @@ class VodDetailContentTest {
         compose.onNodeWithText("Al Pacino, Robert De Niro").assertExists()
         compose.onNodeWithText("4K").assertExists()
 
-        okOn(WRONG_DETAILS_LABEL)
+        okOn("Wrong details?")
         compose.waitForIdle()
 
         assertEquals(1, rejected)
-        compose.onNodeWithText(WRONG_DETAILS_LABEL).assertDoesNotExist()
+        compose.onNodeWithText("Wrong details?").assertDoesNotExist()
         compose.onNodeWithText("Crime").assertExists()
         compose.onNodeWithText("Play").assertIsFocused()
     }
@@ -347,7 +348,7 @@ class VodDetailContentTest {
         var ui by mutableStateOf(
             show.copy(
                 details = details.copy(runtimeMinutes = null, seasonCount = 2),
-                episodes = listOf(episode("a", "E1").copy(tmdbTitle = "Pilot", plot = "It begins.", season = 1), episode("b", "E2")),
+                episodes = listOf(episode("a", "E1").copy(tmdbTitle = "Pilot", plot = "It begins.", season = 1, episode = 1), episode("b", "E2")),
             ),
         )
         compose.setContent {
@@ -360,10 +361,10 @@ class VodDetailContentTest {
         compose.onNodeWithText("It begins.").assertExists()
         compose.onNodeWithText("Name b").assertExists()
 
-        okOn(WRONG_DETAILS_LABEL)
+        okOn("Wrong details?")
         compose.waitForIdle()
 
-        compose.onNodeWithText(WRONG_DETAILS_LABEL).assertDoesNotExist()
+        compose.onNodeWithText("Wrong details?").assertDoesNotExist()
         compose.onNodeWithText("2 seasons · 3 episodes").assertExists()
         compose.onNodeWithText("Play S1 E1").assertIsFocused()
     }
@@ -377,10 +378,10 @@ class VodDetailContentTest {
         // Let the page's own opening focus on the lazily composed tab settle first.
         compose.mainClock.advanceTimeBy(1_000)
 
-        okOn(WRONG_DETAILS_LABEL)
+        okOn("Wrong details?")
         compose.waitForIdle()
 
-        compose.onNodeWithText(WRONG_DETAILS_LABEL).assertDoesNotExist()
+        compose.onNodeWithText("Wrong details?").assertDoesNotExist()
         compose.onNodeWithText("Season 1").assertIsFocused()
     }
 
@@ -393,7 +394,7 @@ class VodDetailContentTest {
         }
         compose.waitForIdle()
 
-        okOn(WRONG_DETAILS_LABEL)
+        okOn("Wrong details?")
         compose.waitForIdle()
 
         compose.onNodeWithText("+ My list").assertIsFocused()
@@ -417,14 +418,14 @@ class VodDetailContentTest {
         compose.onNodeWithText("Name a").assertIsDisplayed()
         // The text gives way; the buttons and the season tabs stay in full.
         compose.onNodeWithText("Play S1 E1").assertIsDisplayed()
-        compose.onNodeWithText(WRONG_DETAILS_LABEL).assertIsDisplayed()
+        compose.onNodeWithText("Wrong details?").assertIsDisplayed()
         compose.onNodeWithText("Season 1").assertIsDisplayed()
         // In full, not squeezed into a sliver of the header.
         compose.onNodeWithText("Season 1").assertHeightIsAtLeast(32.dp)
     }
 
     private val noEpisodes = show.copy(
-        summary = "0 episodes", tabs = emptyList(), episodes = emptyList(), continueLabel = null, continueKey = null,
+        summary = UiText.Raw("0 episodes"), tabs = emptyList(), episodes = emptyList(), continueLabel = null, continueKey = null,
     )
 
     @Test fun noEpisodesPageStillTakesFocus() {
@@ -432,8 +433,8 @@ class VodDetailContentTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1_000)
 
-        compose.onNodeWithText(LOADING_EPISODES).assertIsDisplayed()
-        compose.onNodeWithText(TRY_AGAIN).assertDoesNotExist()
+        compose.onNodeWithText("Loading episodes…").assertIsDisplayed()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
         compose.onNodeWithText("+ My list").assertIsFocused()
     }
 
@@ -448,13 +449,13 @@ class VodDetailContentTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1_000)
 
-        compose.onNodeWithText(NO_EPISODES).assertIsDisplayed()
+        compose.onNodeWithText("No episodes yet").assertIsDisplayed()
         // Focus stays on My list; Try again is one press down.
         compose.onNodeWithText("+ My list").assertIsFocused()
         compose.onNodeWithText("+ My list").performKeyInput { pressKey(Key.DirectionDown) }
         compose.waitForIdle()
-        compose.onNodeWithText(TRY_AGAIN).assertIsFocused()
-        compose.onNodeWithText(TRY_AGAIN).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNodeWithText("Try again").assertIsFocused()
+        compose.onNodeWithText("Try again").performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()
         assertEquals(1, retried)
     }
@@ -466,7 +467,7 @@ class VodDetailContentTest {
 
         compose.onNodeWithText("1995 · ★ 8.3 · Crime").assertExists()
         compose.onNodeWithText("A thief and a detective.").assertExists()
-        compose.onNodeWithText(WRONG_DETAILS_LABEL).assertDoesNotExist()
+        compose.onNodeWithText("Wrong details?").assertDoesNotExist()
     }
 
     @Test fun filmProviderDetailsHaveNoWrongDetailsButton() {
@@ -474,7 +475,7 @@ class VodDetailContentTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("1995 · 2 h 50 min · ★ 8.3 · Crime").assertExists()
-        compose.onNodeWithText(WRONG_DETAILS_LABEL).assertDoesNotExist()
+        compose.onNodeWithText("Wrong details?").assertDoesNotExist()
     }
 
     @Test fun tryAgainShownOnFailure() {
@@ -489,15 +490,15 @@ class VodDetailContentTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1_000)
 
-        compose.onNodeWithText(EPISODES_FAILED).assertIsDisplayed()
+        compose.onNodeWithText("Couldn't load episodes").assertIsDisplayed()
         // The only thing in the list area takes focus, so OK retries straight away.
-        compose.onNodeWithText(TRY_AGAIN).assertIsFocused()
+        compose.onNodeWithText("Try again").assertIsFocused()
 
-        compose.onNodeWithText(TRY_AGAIN).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNodeWithText("Try again").performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()
 
         assertEquals(1, retried)
-        compose.onNodeWithText(LOADING_EPISODES).assertIsDisplayed()
+        compose.onNodeWithText("Loading episodes…").assertIsDisplayed()
         // The button went away; focus is not lost with it.
         compose.onNodeWithText("+ My list").assertIsFocused()
 
@@ -505,7 +506,7 @@ class VodDetailContentTest {
         ui = ui.copy(episodesState = EpisodesState.FAILED)
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithText(TRY_AGAIN).assertIsFocused()
+        compose.onNodeWithText("Try again").assertIsFocused()
     }
 
     @Test fun tryAgainReachableFromMyList() {
@@ -523,6 +524,6 @@ class VodDetailContentTest {
         compose.onNodeWithText("+ My list").performKeyInput { pressKey(Key.DirectionDown) }
         compose.waitForIdle()
 
-        compose.onNodeWithText(TRY_AGAIN).assertIsFocused()
+        compose.onNodeWithText("Try again").assertIsFocused()
     }
 }

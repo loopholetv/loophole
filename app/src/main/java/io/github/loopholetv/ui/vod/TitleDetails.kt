@@ -1,9 +1,10 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.R
 import io.github.loopholetv.data.tmdb.TMDB_BACKDROP_BASE
 import io.github.loopholetv.data.tmdb.TMDB_POSTER_BASE
 import io.github.loopholetv.data.vod.TmdbDetail
-import java.util.Locale
+import io.github.loopholetv.i18n.Texts
 
 /**
  * The details a film or show page shows: TMDB's for a matched title, else the provider's
@@ -26,22 +27,22 @@ data class TitleDetailsUi(
 private const val SEPARATOR = " · "
 
 /** "1999 · 2 h 16 min · ★ 8.2 · Action, Sci-Fi"; a show has "3 seasons" for the running time. Missing parts are left out. */
-fun formatMeta(d: TitleDetailsUi): String = listOfNotNull(
+fun formatMeta(t: Texts, d: TitleDetailsUi): String = listOfNotNull(
     d.year?.toString(),
-    d.runtimeMinutes?.takeIf { it > 0 }?.let(::runtimeText),
-    d.seasonCount?.takeIf { it > 0 }?.let { "$it ${if (it == 1) "season" else "seasons"}" },
-    d.rating?.takeIf { it > 0.0 }?.let { "★ " + String.format(Locale.ROOT, "%.1f", it) },
+    d.runtimeMinutes?.takeIf { it > 0 }?.let { runtimeText(t, it) },
+    d.seasonCount?.takeIf { it > 0 }?.let { t.plural(R.plurals.vod_season_count, it) },
+    d.rating?.takeIf { it > 0.0 }?.let { "★ " + String.format(t.locale, "%.1f", it) },
     d.genres.takeIf { it.isNotEmpty() }?.joinToString(", "),
 ).joinToString(SEPARATOR)
 
 /** "45 min", "2 h" or "2 h 16 min". */
-private fun runtimeText(minutes: Int): String {
+private fun runtimeText(t: Texts, minutes: Int): String {
     val h = minutes / 60
     val m = minutes % 60
     return when {
-        h == 0 -> "$m min"
-        m == 0 -> "$h h"
-        else -> "$h h $m min"
+        h == 0 -> t.get(R.string.vod_runtime_minutes_value, m)
+        m == 0 -> t.get(R.string.vod_runtime_hours_value, h)
+        else -> t.get(R.string.vod_runtime_hours_minutes_value, h, m)
     }
 }
 

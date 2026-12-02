@@ -17,6 +17,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
 
 @RunWith(RobolectricTestRunner::class)
 class SetupControllerTest {
@@ -67,8 +69,8 @@ class SetupControllerTest {
         assertEquals(SetupState.EnterCode("Bedroom", asked = false, triesLeft = null, error = null), enterCode(a))
 
         a.controller.enterCode(showing.code)
-        assertEquals(SetupState.Done("Setup copied from Living room.", copied = true, received = true), b.awaitDone())
-        assertEquals(SetupState.Done("Setup copied to Bedroom.", copied = true), a.awaitDone())
+        assertDone("Setup copied from Living room.", b.awaitDone(), copied = true, received = true)
+        assertDone("Setup copied to Bedroom.", a.awaitDone(), copied = true)
         assertEquals(listOf("Main", "Film"), b.playlistNames())
         b.await { b.imported.size == 1 }
         assertEquals(1, b.importCalls.get())
@@ -85,8 +87,8 @@ class SetupControllerTest {
         assertEquals(SetupState.EnterCode("Bedroom", asked = true, triesLeft = null, error = null), enterCode(a))
 
         a.controller.enterCode(showing.code)
-        assertEquals(SetupState.Done("Setup copied from Living room.", copied = true, received = true), b.awaitDone())
-        assertEquals(SetupState.Done("Setup copied to Bedroom.", copied = true), a.awaitDone())
+        assertDone("Setup copied from Living room.", b.awaitDone(), copied = true, received = true)
+        assertDone("Setup copied to Bedroom.", a.awaitDone(), copied = true)
         assertEquals(listOf("Main", "Film"), b.playlistNames())
         assertTrue(a.temps().isEmpty())
     }
@@ -99,7 +101,7 @@ class SetupControllerTest {
         b.addPlaylist("Old")
 
         a.controller.sendTo("b")
-        assertEquals(SetupState.Done("Living room has no playlists to copy.", copied = false), a.awaitDone())
+        assertDone("Living room has no playlists to copy.", a.awaitDone(), copied = false)
         assertEquals("the other TV was never asked to show a code", SetupState.Idle, b.state)
         assertNull(b.controller.host.current())
         assertNull("this TV is free for another copy", a.controller.host.current())
@@ -114,8 +116,8 @@ class SetupControllerTest {
         kotlinx.coroutines.runBlocking { a.db.setupDao().deleteAllPlaylists() }
 
         a.controller.enterCode(code)
-        assertEquals(SetupState.Done("Living room has no playlists to copy.", copied = false), a.awaitDone())
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), b.awaitDone())
+        assertDone("Living room has no playlists to copy.", a.awaitDone(), copied = false)
+        assertDone("Copy cancelled.", b.awaitDone(), copied = false)
         assertEquals(0, b.importCalls.get())
         assertEquals(listOf("Old"), b.playlistNames())
     }
@@ -128,7 +130,7 @@ class SetupControllerTest {
         b.addPlaylist("Old")
 
         b.controller.copyFrom("a")
-        assertEquals(SetupState.Done("Living room has no playlists to copy.", copied = false), b.awaitDone())
+        assertDone("Living room has no playlists to copy.", b.awaitDone(), copied = false)
         assertEquals("the asked TV shows nothing", SetupState.Idle, a.state)
         assertNull(a.controller.host.current())
         assertNull(b.controller.host.current())
@@ -141,9 +143,9 @@ class SetupControllerTest {
         val code = b.code()
         enterCode(a)
         a.controller.enterCode(wrong(code))
-        assertEquals(SetupState.EnterCode("Bedroom", false, 2, "Wrong code. 2 tries left."), a.await { it is SetupState.EnterCode && it.triesLeft != null })
+        assertEquals(SetupState.EnterCode("Bedroom", false, 2, SetupController.wrongCode(2)), a.await { it is SetupState.EnterCode && it.triesLeft != null })
         a.controller.enterCode(wrong(wrong(code)))
-        assertEquals(SetupState.EnterCode("Bedroom", false, 1, "Wrong code. 1 try left."), a.await { it is SetupState.EnterCode && it.triesLeft == 1 })
+        assertEquals(SetupState.EnterCode("Bedroom", false, 1, SetupController.wrongCode(1)), a.await { it is SetupState.EnterCode && it.triesLeft == 1 })
 
         assertTrue(b.state is SetupState.ShowingCode)
         assertEquals(listOf("Old"), b.playlistNames())
@@ -169,8 +171,8 @@ class SetupControllerTest {
             a.await { s -> s is SetupState.EnterCode && s.triesLeft == left }
         }
         a.controller.enterCode(wrong(guess))
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), a.awaitDone())
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), b.awaitDone())
+        assertDone("Copy cancelled.", a.awaitDone(), copied = false)
+        assertDone("Copy cancelled.", b.awaitDone(), copied = false)
         assertEquals(listOf("Old"), b.playlistNames())
         assertEquals(0, b.importCalls.get())
         // Even the right code can't open it now, and nothing is left behind.
@@ -186,8 +188,8 @@ class SetupControllerTest {
         enterCode(a)
         now += SetupRequest.LIFETIME_MS
         a.controller.enterCode(code)
-        assertEquals(SetupState.Done("The request timed out.", copied = false), a.awaitDone())
-        assertEquals(SetupState.Done("The request timed out.", copied = false), b.awaitDone())
+        assertDone("The request timed out.", a.awaitDone(), copied = false)
+        assertDone("The request timed out.", b.awaitDone(), copied = false)
         assertEquals(listOf("Old"), b.playlistNames())
         assertEquals(0, b.importCalls.get())
     }
@@ -200,8 +202,8 @@ class SetupControllerTest {
         a.addPlaylist("Main")
         a.controller.sendTo("b")
         b.code()
-        assertEquals(SetupState.Done("The request timed out.", copied = false), b.awaitDone())
-        assertEquals(SetupState.Done("The request timed out.", copied = false), a.awaitDone())
+        assertDone("The request timed out.", b.awaitDone(), copied = false)
+        assertDone("The request timed out.", a.awaitDone(), copied = false)
         assertEquals(null, a.controller.host.current())
     }
 
@@ -215,17 +217,17 @@ class SetupControllerTest {
         enterCode(a)
 
         c.controller.sendTo("b")
-        assertEquals(SetupState.Done("Bedroom is busy. Try again in a moment.", copied = false), c.awaitDone())
+        assertDone("Bedroom is busy. Try again in a moment.", c.awaitDone(), copied = false)
         c.controller.cancel()
         c.controller.copyFrom("b")
-        assertEquals(SetupState.Done("Bedroom is busy. Try again in a moment.", copied = false), c.awaitDone())
+        assertDone("Bedroom is busy. Try again in a moment.", c.awaitDone(), copied = false)
         assertEquals("the first request still stands", "Living room", (b.state as SetupState.ShowingCode).fromName)
 
         // A TV that is busy itself doesn't start another copy: it says so for a moment.
         a.sees(c)
         val before = a.state
         a.controller.sendTo("c")
-        assertEquals(SetupState.Done("Finish or cancel the current copy first.", copied = false), a.state)
+        assertDone("Finish or cancel the current copy first.", a.state, copied = false)
         a.controller.copyFrom("c")
         assertEquals(before, a.await { it is SetupState.EnterCode })
         assertTrue(c.state is SetupState.Done)
@@ -240,10 +242,10 @@ class SetupControllerTest {
         val b = tv("b", "Bedroom")
         a.sees(b, setup = 0)
         a.controller.sendTo("b")
-        assertEquals(SetupState.Done("Bedroom is on an older version of Loophole.", copied = false), a.awaitDone())
+        assertDone("Bedroom is on an older version of Loophole.", a.awaitDone(), copied = false)
         a.controller.cancel()
         a.controller.copyFrom("b")
-        assertEquals(SetupState.Done("Bedroom is on an older version of Loophole.", copied = false), a.awaitDone())
+        assertDone("Bedroom is on an older version of Loophole.", a.awaitDone(), copied = false)
         assertTrue("never contacted", b.state is SetupState.Idle)
 
         // A TV that claims the version but has no setup routes reads the same.
@@ -253,7 +255,7 @@ class SetupControllerTest {
             a.seesPeer("old", "Kitchen", port)
             a.controller.cancel()
             a.controller.sendTo("old")
-            assertEquals(SetupState.Done("Kitchen is on an older version of Loophole.", copied = false), a.awaitDone())
+            assertDone("Kitchen is on an older version of Loophole.", a.awaitDone(), copied = false)
             assertEquals(null, a.controller.host.current())
         } finally {
             bare.stop()
@@ -268,7 +270,7 @@ class SetupControllerTest {
         enterCode(a)
         b.controller.cancel()
         assertEquals(SetupState.Idle, b.state)
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), a.awaitDone())
+        assertDone("Copy cancelled.", a.awaitDone(), copied = false)
         assertEquals(null, a.controller.host.current())
 
         // The sending TV cancels while asked for the code.
@@ -282,7 +284,7 @@ class SetupControllerTest {
         enterCode(c)
         c.controller.cancel()
         assertEquals(SetupState.Idle, c.state)
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), d.awaitDone())
+        assertDone("Copy cancelled.", d.awaitDone(), copied = false)
         assertEquals(null, d.controller.host.current())
 
         // Done goes back to idle.
@@ -300,7 +302,7 @@ class SetupControllerTest {
         now += SetupHost.MIN_REQUEST_GAP_MS
         a.controller.cancel()
         a.controller.sendTo("b")
-        assertEquals(SetupState.Done("Bedroom isn't taking requests right now. Try again later.", copied = false), a.awaitDone())
+        assertDone("Bedroom isn't taking requests right now. Try again later.", a.awaitDone(), copied = false)
         assertEquals(SetupState.Idle, b.state)
     }
 
@@ -316,21 +318,20 @@ class SetupControllerTest {
                 a.controller.enterCode(guess)
                 a.await { s -> s is SetupState.Done || (s is SetupState.EnterCode && s.triesLeft == 2 - it) }
             }
-            assertEquals(SetupState.Done("Copy cancelled.", copied = false), a.awaitDone())
+            assertDone("Copy cancelled.", a.awaitDone(), copied = false)
             b.awaitDone()
         }
         failOnce()
         // One offer per address every 30 s.
         a.controller.cancel()
         a.controller.sendTo("b")
-        assertEquals(SetupState.Done("Bedroom isn't taking requests right now. Try again later.", copied = false), a.awaitDone())
-
+        assertDone("Bedroom isn't taking requests right now. Try again later.", a.awaitDone(), copied = false)
         now += SetupHost.MIN_REQUEST_GAP_MS
         failOnce()
         now += SetupHost.MIN_REQUEST_GAP_MS
         a.controller.cancel()
         a.controller.sendTo("b")
-        assertEquals(SetupState.Done("Bedroom isn't taking requests right now. Try again later.", copied = false), a.awaitDone())
+        assertDone("Bedroom isn't taking requests right now. Try again later.", a.awaitDone(), copied = false)
         assertFalse(b.state is SetupState.ShowingCode)
 
         now += SetupHost.THROTTLE_MS
@@ -347,22 +348,27 @@ class SetupControllerTest {
         val code = b.code()
         enterCode(a)
         a.controller.enterCode(code)
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), b.awaitDone())
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), a.awaitDone())
+        assertDone("Couldn't copy the setup.", b.awaitDone(), copied = false)
+        assertDone("Couldn't copy the setup.", a.awaitDone(), copied = false)
         assertEquals(1, b.importCalls.get())
         assertTrue(b.temps().isEmpty())
         assertTrue(a.temps().isEmpty())
         assertEquals(listOf("Old"), b.playlistNames())
     }
 
+    @Test fun wrongCodeCountsTries() {
+        assertEquals("Wrong code. 2 tries left.", SetupController.wrongCode(2).resolve(EnglishTexts))
+        assertEquals("Wrong code. 1 try left.", SetupController.wrongCode(1).resolve(EnglishTexts))
+    }
+
     @Test fun skippedFilePlaylistsAreCounted() {
-        assertEquals("1 playlist from a file was too large to copy.", SetupController.skippedFiles(1))
-        assertEquals("3 playlists from files were too large to copy.", SetupController.skippedFiles(3))
+        assertEquals("1 playlist from a file was too large to copy.", SetupController.skippedFiles(1).resolve(EnglishTexts))
+        assertEquals("3 playlists from files were too large to copy.", SetupController.skippedFiles(3).resolve(EnglishTexts))
         assertEquals(
             "Setup copied from Den. 2 playlists from files were too large to copy.",
-            SetupController.copiedFrom("Den", 2),
+            SetupController.copiedFrom("Den", 2).resolve(EnglishTexts),
         )
-        assertEquals("Setup copied from Den.", SetupController.copiedFrom("Den", 0))
+        assertEquals("Setup copied from Den.", SetupController.copiedFrom("Den", 0).resolve(EnglishTexts))
 
         val (a, b) = pair()
         // A file playlist whose file is gone (and has no copy) is left out by the sender.
@@ -371,20 +377,17 @@ class SetupControllerTest {
         val code = b.code()
         enterCode(a)
         a.controller.enterCode(code)
-        assertEquals(
-            SetupState.Done("Setup copied from Living room. 1 playlist from a file was too large to copy.", copied = true, received = true),
-            b.awaitDone(),
+        assertDone(
+            "Setup copied from Living room. 1 playlist from a file was too large to copy.", b.awaitDone(),
+            copied = true, received = true,
         )
-        assertEquals(
-            SetupState.Done("Setup copied to Bedroom. 1 playlist from a file was too large to copy.", copied = true),
-            a.awaitDone(),
-        )
+        assertDone("Setup copied to Bedroom. 1 playlist from a file was too large to copy.", a.awaitDone(), copied = true)
     }
 
     @Test fun unknownPeerIsReported() {
         val a = tv("a", "Living room")
         a.controller.sendTo("nobody")
-        assertEquals(SetupState.Done("That TV is no longer on the network.", copied = false), a.awaitDone())
+        assertDone("That TV is no longer on the network.", a.awaitDone(), copied = false)
     }
 
     private fun guessTwiceThenCancel(a: SetupTestTv, b: SetupTestTv) {
@@ -398,7 +401,7 @@ class SetupControllerTest {
             a.await { s -> s is SetupState.EnterCode && s.triesLeft == 2 - it }
         }
         a.controller.cancel()
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), b.awaitDone())
+        assertDone("Copy cancelled.", b.awaitDone(), copied = false)
     }
 
     @Test fun wrongCodesCountEvenWhenTheSenderCancels() {
@@ -409,7 +412,7 @@ class SetupControllerTest {
         }
         a.controller.cancel()
         a.controller.sendTo("b")
-        assertEquals(SetupState.Done("Bedroom isn't taking requests right now. Try again later.", copied = false), a.awaitDone())
+        assertDone("Bedroom isn't taking requests right now. Try again later.", a.awaitDone(), copied = false)
         assertFalse(b.state is SetupState.ShowingCode)
         assertEquals(0, b.importCalls.get())
     }
@@ -421,8 +424,8 @@ class SetupControllerTest {
         val code = b.code()
         enterCode(a)
         a.controller.enterCode(code)
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), b.awaitDone())
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), a.awaitDone())
+        assertDone("Couldn't copy the setup.", b.awaitDone(), copied = false)
+        assertDone("Couldn't copy the setup.", a.awaitDone(), copied = false)
         assertEquals(null, b.controller.host.current())
         assertEquals(null, a.controller.host.current())
         assertEquals(0, b.importCalls.get())
@@ -435,8 +438,8 @@ class SetupControllerTest {
         val code = b.code()
         enterCode(a)
         a.controller.enterCode(code)
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), b.awaitDone())
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), a.awaitDone())
+        assertDone("Couldn't copy the setup.", b.awaitDone(), copied = false)
+        assertDone("Couldn't copy the setup.", a.awaitDone(), copied = false)
         assertEquals(null, b.controller.host.current())
 
         // The next copy works.
@@ -457,8 +460,8 @@ class SetupControllerTest {
         val code = b.code()
         enterCode(a)
         a.controller.enterCode(code)
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), b.awaitDone())
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), a.awaitDone())
+        assertDone("Couldn't copy the setup.", b.awaitDone(), copied = false)
+        assertDone("Couldn't copy the setup.", a.awaitDone(), copied = false)
         assertEquals(null, b.controller.host.current())
         assertEquals(listOf("Old"), b.playlistNames())
         assertEquals(0, b.importCalls.get())
@@ -471,8 +474,8 @@ class SetupControllerTest {
         val code = b.code()
         enterCode(a)
         a.controller.enterCode(code)
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), a.awaitDone())
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), b.awaitDone())
+        assertDone("Couldn't copy the setup.", a.awaitDone(), copied = false)
+        assertDone("Copy cancelled.", b.awaitDone(), copied = false)
         assertEquals(null, b.controller.host.current())
         assertEquals(null, a.controller.host.current())
     }
@@ -484,8 +487,8 @@ class SetupControllerTest {
         val code = b.code()
         enterCode(a)
         a.controller.enterCode(code)
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), a.awaitDone())
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), b.awaitDone())
+        assertDone("Couldn't copy the setup.", a.awaitDone(), copied = false)
+        assertDone("Copy cancelled.", b.awaitDone(), copied = false)
         assertEquals(null, a.controller.host.current())
         assertTrue("the scope survives", scope.coroutineContext[kotlinx.coroutines.Job]!!.isActive)
     }
@@ -495,7 +498,7 @@ class SetupControllerTest {
         a.controller.sendTo("b")
         a.controller.cancel()
         assertEquals(SetupState.Idle, a.state)
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), b.awaitDone())
+        assertDone("Copy cancelled.", b.awaitDone(), copied = false)
         assertEquals(null, b.controller.host.current())
         assertEquals(SetupState.Idle, a.state)
     }
@@ -505,7 +508,7 @@ class SetupControllerTest {
         b.controller.copyFrom("a")
         b.controller.cancel()
         assertEquals(SetupState.Idle, b.state)
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), a.awaitDone())
+        assertDone("Copy cancelled.", a.awaitDone(), copied = false)
         assertEquals(null, a.controller.host.current())
     }
 
@@ -532,11 +535,11 @@ class SetupControllerTest {
             a.controller.sendTo("liar")
             enterCode(a)
             a.controller.enterCode("1111")
-            assertEquals(SetupState.EnterCode("Den", false, 2, "Wrong code. 2 tries left."), a.await { it is SetupState.EnterCode && it.triesLeft != null })
+            assertEquals(SetupState.EnterCode("Den", false, 2, SetupController.wrongCode(2)), a.await { it is SetupState.EnterCode && it.triesLeft != null })
             a.controller.enterCode("2222")
-            assertEquals(SetupState.EnterCode("Den", false, 1, "Wrong code. 1 try left."), a.await { it is SetupState.EnterCode && it.triesLeft == 1 })
+            assertEquals(SetupState.EnterCode("Den", false, 1, SetupController.wrongCode(1)), a.await { it is SetupState.EnterCode && it.triesLeft == 1 })
             a.controller.enterCode("3333")
-            assertEquals(SetupState.Done("Copy cancelled.", copied = false), a.awaitDone())
+            assertDone("Copy cancelled.", a.awaitDone(), copied = false)
             assertEquals(null, a.controller.host.current())
             SetupTestTv.eventually { cancels.get() == 1 }
             // No fourth try goes out.
@@ -582,7 +585,7 @@ class SetupControllerTest {
             a.controller.sendTo("liar")
             enterCode(a)
             a.controller.enterCode("1111")
-            assertEquals(SetupState.EnterCode("Den", false, 2, "Wrong code. 2 tries left."), a.await { it is SetupState.EnterCode && it.triesLeft != null })
+            assertEquals(SetupState.EnterCode("Den", false, 2, SetupController.wrongCode(2)), a.await { it is SetupState.EnterCode && it.triesLeft != null })
         } finally {
             liar.stop()
         }

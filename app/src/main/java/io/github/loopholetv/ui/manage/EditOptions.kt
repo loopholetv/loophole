@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.db.GroupSort
@@ -15,9 +17,10 @@ import io.github.loopholetv.data.repo.ChannelEdits
 import io.github.loopholetv.data.repo.ChannelPlaybackPrefs
 import io.github.loopholetv.data.repo.SHIFT_CHOICES
 import io.github.loopholetv.data.settings.DecoderChoice
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.player.ExternalPlayers
 import io.github.loopholetv.ui.common.ChannelOption
-import io.github.loopholetv.ui.common.OPTION_MOVE
 import io.github.loopholetv.ui.parental.LocalPinPrompter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,8 +32,8 @@ import kotlin.math.abs
 // --- Labels -----------------------------------------------------------------------------------
 
 /** Guide time shift as shown: "Off", "+0:30", "−1:00" (U+2212 minus), "+12:00". */
-fun shiftText(minutes: Int): String {
-    if (minutes == 0) return "Off"
+fun shiftText(t: Texts, minutes: Int): String {
+    if (minutes == 0) return t.get(R.string.common_off_value)
     val sign = if (minutes > 0) "+" else "−"
     val m = abs(minutes)
     return "$sign${m / 60}:${(m % 60).toString().padStart(2, '0')}"
@@ -39,11 +42,13 @@ fun shiftText(minutes: Int): String {
 /** The "Sort channels" choices, in the order listed. */
 val SORT_CHOICES: List<GroupSort> = listOf(GroupSort.PLAYLIST, GroupSort.NAME, GroupSort.CUSTOM)
 
-fun sortText(sort: GroupSort): String = when (sort) {
-    GroupSort.PLAYLIST -> "Playlist order"
-    GroupSort.NAME -> "Name A–Z"
-    GroupSort.CUSTOM -> "My order"
-}
+fun sortText(t: Texts, sort: GroupSort): String = t.get(
+    when (sort) {
+        GroupSort.PLAYLIST -> R.string.manage_sort_playlist_value
+        GroupSort.NAME -> R.string.manage_sort_name_value
+        GroupSort.CUSTOM -> R.string.manage_sort_custom_value
+    },
+)
 
 /** One of the channel edit options. */
 sealed interface ChannelEdit {
@@ -72,6 +77,7 @@ sealed interface ChannelEdit {
  * when [lockAvailable] (no PIN, or the PIN is entered).
  */
 fun channelEditOptions(
+    texts: Texts,
     channel: ChannelEntity,
     hidden: Boolean,
     canMove: Boolean,
@@ -80,19 +86,21 @@ fun channelEditOptions(
     lockAvailable: Boolean = false,
     onPick: (ChannelEdit) -> Unit,
 ): List<ChannelOption> = buildList {
-    fun add(label: String, edit: ChannelEdit) = add(ChannelOption(label) { onPick(edit) })
-    if (hidden) add("Show channel", ChannelEdit.Show) else add("Hide channel", ChannelEdit.Hide)
-    if (lockAvailable) if (locked) add("Unlock channel", ChannelEdit.Unlock) else add("Lock channel", ChannelEdit.Lock)
-    add("Rename", ChannelEdit.Rename)
-    if (channel.customName != null) add("Restore original name (${channel.name})", ChannelEdit.RestoreName)
-    add("Change logo", ChannelEdit.Logo)
-    if (channel.customLogo != null) add("Restore original logo", ChannelEdit.RestoreLogo)
-    add(EPG_PICKER_TITLE, ChannelEdit.ChooseGuide)
-    add("Guide time shift (${shiftText(channel.epgShiftMinutes)})", ChannelEdit.TimeShift)
-    add("Video decoder (${decoderText(playback.video)})", ChannelEdit.VideoDecoder)
-    add("Audio decoder (${decoderText(playback.audio)})", ChannelEdit.AudioDecoder)
-    add("External player (${ExternalPlayers.choiceLabel(playback.externalPlayer)})", ChannelEdit.ExternalPlayer)
-    if (canMove) add(OPTION_MOVE, ChannelEdit.Move)
+    fun add(label: Int, edit: ChannelEdit, vararg args: Any) = add(ChannelOption(texts.get(label, *args)) { onPick(edit) })
+    if (hidden) add(R.string.manage_show_channel_action, ChannelEdit.Show) else add(R.string.manage_hide_channel_action, ChannelEdit.Hide)
+    if (lockAvailable) {
+        if (locked) add(R.string.manage_unlock_channel_action, ChannelEdit.Unlock) else add(R.string.manage_lock_channel_action, ChannelEdit.Lock)
+    }
+    add(R.string.manage_rename_action, ChannelEdit.Rename)
+    if (channel.customName != null) add(R.string.manage_restore_name_action, ChannelEdit.RestoreName, channel.name)
+    add(R.string.manage_change_logo_action, ChannelEdit.Logo)
+    if (channel.customLogo != null) add(R.string.manage_restore_logo_action, ChannelEdit.RestoreLogo)
+    add(R.string.manage_choose_guide_action, ChannelEdit.ChooseGuide)
+    add(R.string.manage_time_shift_action, ChannelEdit.TimeShift, shiftText(texts, channel.epgShiftMinutes))
+    add(R.string.manage_video_decoder_action, ChannelEdit.VideoDecoder, decoderText(texts, playback.video))
+    add(R.string.manage_audio_decoder_action, ChannelEdit.AudioDecoder, decoderText(texts, playback.audio))
+    add(R.string.manage_external_player_action, ChannelEdit.ExternalPlayer, ExternalPlayers.choiceLabel(texts, playback.externalPlayer))
+    if (canMove) add(R.string.common_move_action, ChannelEdit.Move)
 }
 
 /** One of the group edit options. */
@@ -108,18 +116,21 @@ sealed interface GroupEdit {
 
 /** A group's options; the lock row follows the hide row, as in [channelEditOptions]. */
 fun groupEditOptions(
+    texts: Texts,
     hidden: Boolean,
     sort: GroupSort,
     locked: Boolean = false,
     lockAvailable: Boolean = false,
     onPick: (GroupEdit) -> Unit,
 ): List<ChannelOption> = buildList {
-    fun add(label: String, edit: GroupEdit) = add(ChannelOption(label) { onPick(edit) })
-    if (hidden) add("Show group", GroupEdit.Show) else add("Hide group", GroupEdit.Hide)
-    if (lockAvailable) if (locked) add("Unlock group", GroupEdit.Unlock) else add("Lock group", GroupEdit.Lock)
-    add("Rename group", GroupEdit.Rename)
-    add("Move group", GroupEdit.Move)
-    add("Sort channels (${sortText(sort)})", GroupEdit.Sort)
+    fun add(label: Int, edit: GroupEdit, vararg args: Any) = add(ChannelOption(texts.get(label, *args)) { onPick(edit) })
+    if (hidden) add(R.string.manage_show_group_action, GroupEdit.Show) else add(R.string.manage_hide_group_action, GroupEdit.Hide)
+    if (lockAvailable) {
+        if (locked) add(R.string.manage_unlock_group_action, GroupEdit.Unlock) else add(R.string.manage_lock_group_action, GroupEdit.Lock)
+    }
+    add(R.string.manage_rename_group_action, GroupEdit.Rename)
+    add(R.string.manage_move_group_action, GroupEdit.Move)
+    add(R.string.manage_sort_channels_action, GroupEdit.Sort, sortText(texts, sort))
 }
 
 /** Longest logo address accepted. */
@@ -316,6 +327,7 @@ internal fun ChannelEditHost(
     playback: ChannelPlaybackPrefs? = ChannelPlaybackPrefs.NONE,
     onDone: () -> Unit,
 ) {
+    val t = rememberTexts()
     if (!playbackEditReady(edit, playback)) return
     val saved = playback ?: ChannelPlaybackPrefs.NONE
     val prompter = if (edit == ChannelEdit.Lock || edit == ChannelEdit.Unlock) LocalPinPrompter.current else null
@@ -323,16 +335,16 @@ internal fun ChannelEditHost(
     when (edit) {
         null -> Unit
         ChannelEdit.Rename -> TextEntryDialog(
-            title = "Rename channel",
-            label = "Name",
+            title = stringResource(R.string.manage_rename_channel_title),
+            label = stringResource(R.string.common_name),
             initial = channel.displayName,
             keyboardType = KeyboardType.Text,
             onSave = { actions.rename(channel, it, onDone) },
             onDismiss = onDone,
         )
         ChannelEdit.Logo -> TextEntryDialog(
-            title = "Logo address",
-            label = "Image link (http…)",
+            title = stringResource(R.string.manage_logo_title),
+            label = stringResource(R.string.manage_logo_hint),
             initial = channel.customLogo.orEmpty(),
             keyboardType = KeyboardType.Uri,
             onSave = { actions.setLogo(channel, it, onDone) },
@@ -347,20 +359,20 @@ internal fun ChannelEditHost(
             onDismiss = onDone,
         )
         ChannelEdit.TimeShift -> ChoiceDialog(
-            title = "Guide time shift",
-            options = SHIFT_CHOICES.map(::shiftText),
+            title = stringResource(R.string.manage_time_shift_title),
+            options = SHIFT_CHOICES.map { shiftText(t, it) },
             selected = SHIFT_CHOICES.indexOf(channel.epgShiftMinutes).takeIf { it >= 0 } ?: SHIFT_CHOICES.indexOf(0),
             onPick = { i -> actions.setShift(channel, SHIFT_CHOICES[i], onDone) },
             onDismiss = onDone,
         )
         ChannelEdit.VideoDecoder -> DecoderDialog(
-            title = "Video decoder",
+            title = stringResource(R.string.manage_video_decoder_title),
             current = saved.video,
             onPick = { actions.setVideoDecoder(channel, it, onDone) },
             onDismiss = onDone,
         )
         ChannelEdit.AudioDecoder -> DecoderDialog(
-            title = "Audio decoder",
+            title = stringResource(R.string.manage_audio_decoder_title),
             current = saved.audio,
             onPick = { actions.setAudioDecoder(channel, it, onDone) },
             onDismiss = onDone,
@@ -410,21 +422,22 @@ internal fun GroupEditHost(
     actions: ChannelEditActions,
     onDone: () -> Unit,
 ) {
+    val t = rememberTexts()
     val prompter = if (edit == GroupEdit.Lock || edit == GroupEdit.Unlock) LocalPinPrompter.current else null
     val ensurePin: suspend () -> Boolean = { prompter?.ensurePinThen() ?: false }
     when (edit) {
         null -> Unit
         GroupEdit.Rename -> TextEntryDialog(
-            title = "Rename group",
-            label = "Name",
+            title = stringResource(R.string.manage_rename_group_title),
+            label = stringResource(R.string.common_name),
             initial = label,
             keyboardType = KeyboardType.Text,
             onSave = { actions.renameGroup(playlistId, title, it, onDone) },
             onDismiss = onDone,
         )
         GroupEdit.Sort -> ChoiceDialog(
-            title = "Sort channels",
-            options = SORT_CHOICES.map(::sortText),
+            title = stringResource(R.string.manage_sort_title),
+            options = SORT_CHOICES.map { sortText(t, it) },
             selected = SORT_CHOICES.indexOf(sort),
             onPick = { i -> actions.setGroupSort(playlistId, title, SORT_CHOICES[i], onDone) },
             onDismiss = onDone,

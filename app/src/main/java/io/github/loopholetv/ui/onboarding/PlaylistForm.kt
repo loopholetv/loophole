@@ -42,13 +42,16 @@ fun AddPlaylistUi.toFormInput() = PlaylistFormInput(
     serial = serial, deviceId = deviceId, deviceId2 = deviceId2, signature = signature,
 )
 
-/** The source and name [input] describes, or why it can't be added yet. */
-fun checkPlaylistForm(input: PlaylistFormInput): FormCheck {
+/** The name the phone page gives a playlist when none is typed and none can be read from its address or file. */
+const val ENGLISH_DEFAULT_NAME = "Playlist" // not UI text
+
+/** The source and name [input] describes ([fallbackName] when nothing names it), or why it can't be added yet. */
+fun checkPlaylistForm(input: PlaylistFormInput, fallbackName: String = ENGLISH_DEFAULT_NAME): FormCheck {
     if (input.mode == Mode.PORTAL && input.portalUrl.isNotBlank() && normaliseMac(input.mac) == null) {
         return FormCheck.InvalidMac
     }
     val source = sourceOf(input) ?: return FormCheck.Incomplete
-    return FormCheck.Ok(source, nameFor(input, source))
+    return FormCheck.Ok(source, nameFor(input, source, fallbackName))
 }
 
 private fun String.typedOrNull(): String? = trim().ifEmpty { null }
@@ -78,11 +81,11 @@ private fun sourceOf(s: PlaylistFormInput): SourceEdit? = when (s.mode) {
     }
 }
 
-private fun nameFor(s: PlaylistFormInput, source: SourceEdit): String = s.name.trim().ifEmpty {
+private fun nameFor(s: PlaylistFormInput, source: SourceEdit, fallback: String): String = s.name.trim().ifEmpty {
     when (source) {
-        is SourceEdit.M3uUrl -> AddPlaylistViewModel.defaultName(source.url)
-        is SourceEdit.LocalFile -> fileBaseName(s.fileName.ifBlank { source.location.substringAfterLast('/') })
-        is SourceEdit.Xtream -> AddPlaylistViewModel.defaultName(s.server)
-        is SourceEdit.Portal -> AddPlaylistViewModel.defaultName(source.cfg.portalUrl)
+        is SourceEdit.M3uUrl -> AddPlaylistViewModel.defaultName(source.url, fallback)
+        is SourceEdit.LocalFile -> fileBaseName(s.fileName.ifBlank { source.location.substringAfterLast('/') }, fallback)
+        is SourceEdit.Xtream -> AddPlaylistViewModel.defaultName(s.server, fallback)
+        is SourceEdit.Portal -> AddPlaylistViewModel.defaultName(source.cfg.portalUrl, fallback)
     }
 }

@@ -1,5 +1,11 @@
 package io.github.loopholetv.ui.player
 
+import io.github.loopholetv.i18n.LeftToRight
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.rememberTexts
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -71,7 +77,7 @@ fun InfoBar(ui: PlayerUi, format: GuideFormat, modifier: Modifier = Modifier, ca
         ChannelBadge(badge, width = 132.dp, height = 74.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = catchup?.title ?: now?.title ?: "No information",
+                text = catchup?.title?.resolve() ?: now?.title ?: stringResource(R.string.common_no_information),
                 style = MaterialTheme.typography.headlineSmall,
                 color = Tokens.OnBackground,
                 maxLines = 1,
@@ -80,22 +86,22 @@ fun InfoBar(ui: PlayerUi, format: GuideFormat, modifier: Modifier = Modifier, ca
             if (catchup != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(catchup.times, style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
-                    TagChip("Catch-up")
-                    if (catchup.paused) Text("Paused", style = MaterialTheme.typography.bodyMedium, color = Tokens.OnBackground)
+                    TagChip(stringResource(R.string.player_catchup_tag))
+                    if (catchup.paused) Text(stringResource(R.string.player_paused), style = MaterialTheme.typography.bodyMedium, color = Tokens.OnBackground)
                 }
             } else if (now != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(format.range(now), style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
                     if (now.isAiring(ui.at)) {
                         ProgressBar(now.progress(ui.at), Modifier.padding(horizontal = 14.dp).width(260.dp))
-                        Text("${now.minutesLeft(ui.at)} min left", style = MaterialTheme.typography.bodyMedium,
+                        Text(rememberTexts().plural(R.plurals.common_minutes_left, now.minutesLeft(ui.at).toInt()), style = MaterialTheme.typography.bodyMedium,
                             color = Tokens.Muted)
                     }
                 }
             }
             val next = ui.next
             Text(
-                text = if (next != null) "${format.time(next.start)}  ${next.title}" else "No information",
+                text = if (next != null) "${format.time(next.start)}  ${next.title}" else stringResource(R.string.common_no_information),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Tokens.Muted,
                 maxLines = 1,
@@ -112,13 +118,13 @@ fun InfoBar(ui: PlayerUi, format: GuideFormat, modifier: Modifier = Modifier, ca
                 )
                 if (ui.favourite) FavouriteStar(MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.width(4.dp))
-                ui.tags.chips().forEach { TagChip(it) }
+                ui.tags.chips(rememberTexts()).forEach { TagChip(it) }
             }
         }
     }
 }
 
-private fun StreamTags.chips(): List<String> = listOfNotNull(resolution, fps, audio)
+private fun StreamTags.chips(t: Texts): List<String> = listOfNotNull(resolution, fps, audio).map { it.resolve(t) }
 
 @Composable
 private fun TagChip(label: String) {
@@ -132,8 +138,11 @@ private fun TagChip(label: String) {
 
 @Composable
 private fun ProgressBar(fraction: Float, modifier: Modifier) {
-    Box(modifier.height(4.dp).background(Tokens.Outline)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Tokens.Accent))
+    // A time axis: it fills from the left in every language.
+    LeftToRight {
+        Box(modifier.height(4.dp).background(Tokens.Outline)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Tokens.Accent))
+        }
     }
 }
 

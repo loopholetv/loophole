@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.player
 
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.EnglishTexts
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -29,7 +31,7 @@ class CatchupBarTest {
     @get:Rule val compose = createComposeRule()
 
     private val bar = CatchupBarUi(
-        title = "News", times = "20:00–21:00", elapsed = "12:34", total = "1:00:00", fraction = 0.2f,
+        title = UiText.Raw("News"), times = "20:00–21:00", elapsed = "12:34", total = "1:00:00", fraction = 0.2f,
         liveFraction = 0.5f, pendingFraction = null, pendingLabel = null, paused = false, behindLive = true,
     )
 
@@ -38,7 +40,7 @@ class CatchupBarTest {
         compose.setContent { LoopholeTheme { CatchupBar(bar, TransportButton.PREVIOUS, { clicked += it }) } }
         compose.waitForIdle()
         for (button in TransportButton.entries) {
-            val node = compose.onNodeWithContentDescription(button.label)
+            val node = compose.onNodeWithContentDescription(EnglishTexts.get(button.labelRes))
             node.assertIsFocused()
             if (button != TransportButton.LIVE) node.performKeyInput { pressKey(Key.DirectionRight) }
         }

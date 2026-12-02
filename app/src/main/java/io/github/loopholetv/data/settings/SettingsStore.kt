@@ -182,6 +182,7 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
             showNumbers = this[APPEARANCE_SHOW_NUMBERS] ?: d.showNumbers,
             panelOpacity = this[APPEARANCE_PANEL_OPACITY].validOr(d.panelOpacity),
             panelHideSeconds = this[APPEARANCE_PANEL_HIDE_SECONDS].validOr(PANEL_HIDE_SECONDS, d.panelHideSeconds),
+            language = this[APPEARANCE_LANGUAGE].validOr(d.language),
         )
     }
 
@@ -288,6 +289,7 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         this[APPEARANCE_SHOW_NUMBERS] = a.showNumbers
         this[APPEARANCE_PANEL_OPACITY] = a.panelOpacity.name
         this[APPEARANCE_PANEL_HIDE_SECONDS] = a.panelHideSeconds
+        this[APPEARANCE_LANGUAGE] = a.language.name
     }
 
     private fun MutablePreferences.writeParental(p: ParentalSettings) {
@@ -403,6 +405,7 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         val APPEARANCE_SHOW_NUMBERS = booleanPreferencesKey("appearance_show_numbers")
         val APPEARANCE_PANEL_OPACITY = stringPreferencesKey("appearance_panel_opacity")
         val APPEARANCE_PANEL_HIDE_SECONDS = intPreferencesKey("appearance_panel_hide_seconds")
+        val APPEARANCE_LANGUAGE = stringPreferencesKey("appearance_language")
         val RECORD_STORAGE = stringPreferencesKey("record_storage")
         val SMB_HOST = stringPreferencesKey("smb_host")
         val SMB_SHARE = stringPreferencesKey("smb_share")

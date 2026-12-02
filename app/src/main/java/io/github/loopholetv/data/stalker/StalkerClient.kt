@@ -85,7 +85,7 @@ class StalkerClient(
     suspend fun discover(portalUrl: String, mac: String): String {
         val cfg = PortalConfig(portalUrl, mac)
         val candidates = candidates(portalUrl)
-        if (candidates.isEmpty()) throw StalkerProtocolException("This isn't a valid portal address")
+        if (candidates.isEmpty()) throw StalkerProtocolException("This isn't a valid portal address") // not UI text
         var transport: StalkerUnreachableException? = null
         for (candidate in candidates) {
             val params = listOf("type" to "itv", "action" to "get_genres")
@@ -113,7 +113,7 @@ class StalkerClient(
             if (found) return candidate
         }
         transport?.let { throw it }
-        throw StalkerProtocolException("No MAC portal was found at this address")
+        throw StalkerProtocolException("No MAC portal was found at this address") // not UI text
     }
 
     private fun candidates(portalUrl: String): List<String> {
@@ -165,7 +165,7 @@ class StalkerClient(
 
         var profile = getProfile(endpoint, cfg, token, random, notValid, secondStep = false)
         if (profile.status == 2) {
-            val login = cfg.typedLogin ?: throw StalkerAuthException("The portal needs a login and password")
+            val login = cfg.typedLogin ?: throw StalkerAuthException("The portal needs a login and password") // not UI text
             val ok = requireAuthOk {
                 exchange(endpoint, cfg, token, buildList {
                     add("type" to "stb"); add("action" to "do_auth")
@@ -174,12 +174,12 @@ class StalkerClient(
                     cfg.typedDeviceId2?.let { add("device_id2" to it) }
                 }) { jsTree(it) }
             }
-            if (!ok.truthy()) throw StalkerAuthException("The portal rejected the login or password")
+            if (!ok.truthy()) throw StalkerAuthException("The portal rejected the login or password") // not UI text
             profile = getProfile(endpoint, cfg, token, random, notValid, secondStep = true)
         }
         when (profile.status) {
             0 -> Unit
-            2 -> throw StalkerAuthException("The portal rejected the login or password")
+            2 -> throw StalkerAuthException("The portal rejected the login or password") // not UI text
             else -> throw StalkerAuthException(refusal(profile.message, cfg, token))
         }
         val session = StalkerSession(endpoint, token, random, profile.watchdog, profile.accountText, profile.endDate)
@@ -217,7 +217,7 @@ class StalkerClient(
             add("api_signature" to "262"); add("prehash" to "0")
         }
         val js = requireAuthOk { exchange(endpoint, cfg, token, params) { jsTree(it) } }
-        val map = js as? Map<*, *> ?: throw StalkerProtocolException("The portal returned an unexpected profile")
+        val map = js as? Map<*, *> ?: throw StalkerProtocolException("The portal returned an unexpected profile") // not UI text
         val status = map["status"].str()?.toDoubleOrNull()?.toInt() ?: 0
         val watchdog = (map["watchdog_timeout"].str()?.toDoubleOrNull()?.toInt() ?: DEFAULT_WATCHDOG)
             .coerceIn(30, 3600)
@@ -238,7 +238,7 @@ class StalkerClient(
     }
 
     private fun refusal(portalText: String?, cfg: PortalConfig, token: String): String {
-        val base = "The portal refused this device"
+        val base = "The portal refused this device" // not UI text
         val text = portalText ?: return base
         return "$base: " + redact(text, stalkerSecrets(cfg, token)).take(200)
     }
@@ -255,7 +255,7 @@ class StalkerClient(
             authed(s, cfg, params) { jsTree(it) }
         }
         val event = ((js as? Map<*, *>)?.get("data") as? Map<*, *>)?.get("event").str()
-        if (event == "cut_off") throw StalkerAuthException("The portal has turned this account off")
+        if (event == "cut_off") throw StalkerAuthException("The portal has turned this account off") // not UI text
     }
 
     // --- channels ---
@@ -517,7 +517,7 @@ class StalkerClient(
         override fun fillInStackTrace(): Throwable = this
     }
 
-    private class HttpStatusException(val code: Int) : Exception("The portal answered HTTP $code")
+    private class HttpStatusException(val code: Int) : Exception("The portal answered HTTP $code") // not UI text
 
     /** Like [httpOk], but HTTP 401 and 403 count as a rejected session ([AuthFailure]). */
     private inline fun <T> sessionCall(refusalIsLinkFault: Boolean = false, block: () -> T): T = try {
@@ -549,14 +549,14 @@ class StalkerClient(
         return try {
             sessionCall(refusalIsLinkFault) { exchange(s.endpoint, cfg, s.token, params, encoded, parse) }
         } catch (_: AuthFailure) {
-            throw StalkerAuthException("The portal rejected this device's session", retryable = true)
+            throw StalkerAuthException("The portal rejected this device's session", retryable = true) // not UI text
         }
     }
 
     private inline fun <T> requireAuthOk(block: () -> T): T = try {
         httpOk(block)
     } catch (_: AuthFailure) {
-        throw StalkerAuthException("The portal rejected this device's session")
+        throw StalkerAuthException("The portal rejected this device's session") // not UI text
     }
 
     private inline fun <T> httpOk(block: () -> T): T = try {
@@ -600,7 +600,7 @@ class StalkerClient(
                                 val text = readSome(source)
                                 when (classifyText(text)) {
                                     TextKind.RETRY -> throw AuthFailure()
-                                    TextKind.DENIED -> throw StalkerAuthException("The portal denied access to this device")
+                                    TextKind.DENIED -> throw StalkerAuthException("The portal denied access to this device") // not UI text
                                     TextKind.OTHER -> Body.Text(text)
                                 }
                             }
@@ -608,11 +608,11 @@ class StalkerClient(
                                 job.ensureActive()
                                 parse(body)
                             } catch (e: JsonEncodingException) {
-                                throw StalkerProtocolException("The portal did not return valid data")
+                                throw StalkerProtocolException("The portal did not return valid data") // not UI text
                             } catch (e: JsonDataException) {
-                                throw StalkerProtocolException("The portal returned unexpected data")
+                                throw StalkerProtocolException("The portal returned unexpected data") // not UI text
                             } catch (e: EOFException) {
-                                throw StalkerProtocolException("The portal's answer was cut short")
+                                throw StalkerProtocolException("The portal's answer was cut short") // not UI text
                             }
                         }
                     } catch (e: IOException) {
@@ -620,10 +620,10 @@ class StalkerClient(
                         // The raw exception is never attached: its message can carry the URL (MAC, token).
                         throw when (e) {
                             is UnknownHostException, is ConnectException, is NoRouteToHostException ->
-                                StalkerUnreachableException("Couldn't reach the portal", StalkerUnreachableException.Kind.REFUSED)
+                                StalkerUnreachableException("Couldn't reach the portal", StalkerUnreachableException.Kind.REFUSED) // not UI text
                             is InterruptedIOException ->
                                 StalkerUnreachableException(TIMEOUT, StalkerUnreachableException.Kind.TIMEOUT)
-                            else -> StalkerUnreachableException("The connection to the portal failed")
+                            else -> StalkerUnreachableException("The connection to the portal failed") // not UI text
                         }
                     }
                 }
@@ -634,13 +634,13 @@ class StalkerClient(
     }
 
     private fun buildUrl(endpoint: String, params: List<Pair<String, String>>, encoded: List<Pair<String, String>>): HttpUrl {
-        val base = endpoint.toHttpUrlOrNull() ?: throw StalkerProtocolException("This isn't a valid portal address")
+        val base = endpoint.toHttpUrlOrNull() ?: throw StalkerProtocolException("This isn't a valid portal address") // not UI text
         val plain = base.newBuilder().apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
-        if (encoded.isEmpty()) return plain.newBuilder().addQueryParameter("JsHttpRequest", "1-xml").build()
+        if (encoded.isEmpty()) return plain.newBuilder().addQueryParameter("JsHttpRequest", "1-xml").build() // not UI text
         // encodedQuery() keeps `=`, `:` and `/` raw inside values (addEncodedQueryParameter would turn `=`
         // into %3D); the values were pre-encoded by encodeCmd (`&`, `#`, space only).
         val raw = encoded.joinToString("&") { (k, v) -> "$k=$v" }
-        val query = listOfNotNull(plain.encodedQuery, raw, "JsHttpRequest=1-xml").joinToString("&")
+        val query = listOfNotNull(plain.encodedQuery, raw, "JsHttpRequest=1-xml").joinToString("&") // not UI text
         return plain.newBuilder().encodedQuery(query).build()
     }
 
@@ -648,7 +648,7 @@ class StalkerClient(
 
     /** MAC uppercase with colons, not URL-encoded; device time zone. */
     private fun cookie(cfg: PortalConfig): String = buildString {
-        append("mac=").append(macOf(cfg)).append("; stb_lang=en; timezone=").append(timeZone())
+        append("mac=").append(macOf(cfg)).append("; stb_lang=en; timezone=").append(timeZone()) // not UI text
         cfg.typedSerial?.let { append("; sn=").append(it) }
     }
 
@@ -672,7 +672,7 @@ class StalkerClient(
     private fun classifyText(text: String): TextKind {
         val t = text.trim().lowercase()
         return when {
-            t.startsWith("access denied") -> TextKind.DENIED
+            t.startsWith("access denied") -> TextKind.DENIED // not UI text
             isAuthText(t) -> TextKind.RETRY
             else -> TextKind.OTHER
         }
@@ -689,7 +689,7 @@ class StalkerClient(
 
     /** The value of the top-level `js` key, as a tree; JSON-level auth errors become [AuthFailure]. */
     private fun jsTree(body: Body): Any? {
-        val r = jsReader(body) ?: throw StalkerProtocolException("The portal returned unexpected data")
+        val r = jsReader(body) ?: throw StalkerProtocolException("The portal returned unexpected data") // not UI text
         val v = r.readJsonValue()
         if (v is Map<*, *>) {
             checkAuthText(v["error"] as? String)
@@ -703,8 +703,8 @@ class StalkerClient(
         val r = when (body) {
             is Body.Json -> body.reader
             is Body.Text -> throw StalkerProtocolException(
-                if (body.text.trimStart().startsWith("<")) "The portal returned a web page instead of data"
-                else "The portal returned unexpected data",
+                if (body.text.trimStart().startsWith("<")) "The portal returned a web page instead of data" // not UI text
+                else "The portal returned unexpected data", // not UI text
             )
         }
         if (r.peek() != Token.BEGIN_OBJECT) return null
@@ -751,18 +751,18 @@ class StalkerClient(
 
     private companion object {
         const val USER_AGENT =
-            "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3"
-        const val X_USER_AGENT = "Model: MAG250; Link: WiFi"
+            "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3" // not UI text
+        const val X_USER_AGENT = "Model: MAG250; Link: WiFi" // not UI text
         const val MODEL = "MAG250"
-        const val VER = "ImageDescription: 0.2.18-r23-250; ImageDate: Fri Jan 15 15:20:44 EET 2016; " +
-            "PORTAL version: 5.6.1; API Version: JS API version: 328; STB API version: 134; Player Engine version: 0x566"
+        const val VER = "ImageDescription: 0.2.18-r23-250; ImageDate: Fri Jan 15 15:20:44 EET 2016; " + // not UI text
+            "PORTAL version: 5.6.1; API Version: JS API version: 328; STB API version: 134; Player Engine version: 0x566" // not UI text
         const val DEFAULT_WATCHDOG = 120
         val END_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         const val MAX_PAGES = 1000
         const val MAX_TEXT = 2048L
-        const val TIMEOUT = "The portal didn't answer in time"
+        const val TIMEOUT = "The portal didn't answer in time" // not UI text
         val LINK_ERRORS = setOf("limit", "nothing_to_play", "link_fault")
-        val AUTH_TEXTS = listOf("authorization failed", "unauthorized request", "invalid token", "auth failed")
+        val AUTH_TEXTS = listOf("authorization failed", "unauthorized request", "invalid token", "auth failed") // not UI text
         val SCHEME = Regex("""^[A-Za-z][A-Za-z0-9+.-]*://""")
         val EMPTY_STREAM = Regex("""([?&])stream=(?=&|$)""")
         val CH_ID = Regex("""/ch/(\d+)""")

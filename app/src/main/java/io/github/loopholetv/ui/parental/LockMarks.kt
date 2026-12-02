@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.parental
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -9,8 +10,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.db.LockDao
 import io.github.loopholetv.data.parental.LockState
@@ -21,11 +24,12 @@ import kotlinx.coroutines.flow.combine
 /** Whether Lock and Unlock rows are offered: there is no PIN, or it has been entered. */
 fun lockAvailable(state: LockState): Boolean = state is LockState.NoPin || state is LockState.Unlocked
 
-/** The side menu's label for the lock item, or null when it isn't listed (no PIN). */
-fun lockRailLabel(state: LockState): String? = when (state) {
+/** The text of the side menu's lock item, or null when it isn't listed (no PIN). */
+@StringRes
+fun lockRailLabel(state: LockState): Int? = when (state) {
     LockState.NoPin -> null
-    LockState.Locked -> "Show locked channels"
-    is LockState.Unlocked -> "Hide locked channels"
+    LockState.Locked -> R.string.parental_show_locked_action
+    is LockState.Unlocked -> R.string.parental_hide_locked_action
 }
 
 /**
@@ -100,12 +104,12 @@ fun lockMarksFlow(state: Flow<LockState>, dao: LockDao): Flow<LockMarks> =
 val LocalLockMarks = compositionLocalOf { LockMarks.NONE }
 
 private const val LOCK_PATH =
-    "M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10" +
-        "c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6" +
-        "c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z"
+    "M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10" + // not UI text
+        "c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6" + // not UI text
+        "c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z" // not UI text
 
 private val PadlockIcon: ImageVector by lazy {
-    ImageVector.Builder("Locked", 24.dp, 24.dp, 24f, 24f)
+    ImageVector.Builder("Locked", 24.dp, 24.dp, 24f, 24f) // not UI text
         .addPath(pathData = addPathNodes(LOCK_PATH), fill = SolidColor(Color.White))
         .build()
 }
@@ -113,5 +117,5 @@ private val PadlockIcon: ImageVector by lazy {
 /** The small padlock drawn after the name of something locked. */
 @Composable
 fun Padlock(modifier: Modifier = Modifier, tint: Color = Tokens.Accent) {
-    Icon(PadlockIcon, contentDescription = "Locked", tint = tint, modifier = modifier.size(16.dp))
+    Icon(PadlockIcon, contentDescription = stringResource(R.string.parental_padlock_description), tint = tint, modifier = modifier.size(16.dp))
 }

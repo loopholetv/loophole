@@ -118,7 +118,7 @@ class StalkerUnreachableException(message: String, val kind: Kind = Kind.BROKEN)
 class StalkerProtocolException(message: String) : Exception(message)
 
 /** `create_link` gave no playable URL. [code]: `limit`, `nothing_to_play`, `link_fault` or `empty`. */
-class StalkerLinkException(val code: String) : Exception("The portal gave no link for this channel ($code)")
+class StalkerLinkException(val code: String) : Exception("The portal gave no link for this channel ($code)") // not UI text
 
 internal fun String?.blankToNull(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
 

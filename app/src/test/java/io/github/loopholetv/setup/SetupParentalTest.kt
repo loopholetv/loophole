@@ -1,5 +1,6 @@
 package io.github.loopholetv.setup
 
+import io.github.loopholetv.i18n.waitPinText
 import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.parental.LockState
 import io.github.loopholetv.data.parental.PinCheck
@@ -94,7 +95,7 @@ class SetupParentalTest {
         assertEquals(listOf("Old"), b.playlistNames())
 
         b.controller.enterCode("1111")
-        assertEquals(SetupState.Done("Setup copied from Living room.", copied = true, received = true), b.awaitDone())
+        assertDone("Setup copied from Living room.", b.awaitDone(), copied = true, received = true)
         assertEquals(1, b.importCalls.get())
         assertEquals(listOf("Main"), b.playlistNames())
         assertEquals(Triple(listOf("ch1"), listOf("News"), listOf("show1")), lockedKeys(b))
@@ -137,7 +138,7 @@ class SetupParentalTest {
             last = b.await { it is SetupState.AskPin && it.error != null && it !== last && it != last } as SetupState.AskPin
             if (i < 4) assertEquals(SetupController.WRONG_PIN, last!!.error)
         }
-        assertEquals(SetupController.waitPin(30), last!!.error)
+        assertEquals(waitPinText(30), last!!.error)
         // Even the right PIN waits out the refusal.
         b.controller.enterCode("1111")
         Thread.sleep(300)
@@ -148,7 +149,7 @@ class SetupParentalTest {
     @Test fun receiverWithoutPinImportsDirectly() {
         val (a, b) = pair(receiverPin = null)
         send(a, b)
-        assertEquals(SetupState.Done("Setup copied from Living room.", copied = true, received = true), b.awaitDone())
+        assertDone("Setup copied from Living room.", b.awaitDone(), copied = true, received = true)
         assertEquals(1, b.importCalls.get())
         assertEquals(Triple(listOf("ch1"), listOf("News"), listOf("show1")), lockedKeys(b))
         assertEquals(PinCheck.Ok, runBlocking { b.lock.check("4321") })
@@ -201,7 +202,7 @@ class SetupParentalTest {
         a.controller.enterCode("4321")
         assertEquals(SetupState.EnterCode("Bedroom", asked = true, triesLeft = null, error = null), a.await { it is SetupState.EnterCode })
         a.controller.enterCode(showing.code)
-        assertEquals(SetupState.Done("Setup copied from Living room.", copied = true, received = true), b.awaitDone())
+        assertDone("Setup copied from Living room.", b.awaitDone(), copied = true, received = true)
         assertEquals(1, b.importCalls.get())
     }
 

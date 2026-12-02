@@ -9,17 +9,19 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 
 /** Opens a system screen for this app; the message says so when this TV has no such screen. */
-internal fun openScreen(context: Context, action: String): String? {
+internal fun openScreen(context: Context, action: String): UiText? {
     val intent = Intent(action, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return try {
         context.startActivity(intent)
         null
     } catch (_: ActivityNotFoundException) {
-        RC_NO_SCREEN
+        UiText.Res(R.string.settings_no_screen)
     } catch (_: SecurityException) {
-        RC_NO_SCREEN
+        UiText.Res(R.string.settings_no_screen)
     }
 }
 

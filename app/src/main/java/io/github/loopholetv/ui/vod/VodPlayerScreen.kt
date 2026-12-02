@@ -35,6 +35,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -44,7 +45,11 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.vod.VodRef
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.player.rememberInPictureInPicture
 import io.github.loopholetv.ui.common.ChannelOption
@@ -235,9 +240,10 @@ fun VodPlayerScreen(ref: VodRef, startMs: Long, onExit: (lastEpisodeKey: String?
             AutoNextHost(autoNext, vm)
             error?.let { ErrorCard(it, onRetry = vm::retry, focus = retryFocus, modifier = Modifier.align(Alignment.Center)) }
             if (optionsOpen) {
-                val options = remember { vm.options() }
+                val texts = rememberTexts()
+                val options = remember(texts) { vm.options(texts) }
                 ChannelOptionsDialog(
-                    title = bar.value?.title.orEmpty(),
+                    title = bar.value?.title?.resolve(texts).orEmpty(),
                     options = options.map { o -> ChannelOption(o.label) { optionsOpen = false; o.onClick() } },
                     onDismiss = { optionsOpen = false },
                 )
@@ -281,7 +287,7 @@ private fun AutoNextHost(state: State<AutoNextUi>, vm: VodPlayerViewModel) {
 }
 
 @Composable
-private fun ErrorCard(message: String, onRetry: () -> Unit, focus: FocusRequester, modifier: Modifier) {
+private fun ErrorCard(message: UiText, onRetry: () -> Unit, focus: FocusRequester, modifier: Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -290,7 +296,7 @@ private fun ErrorCard(message: String, onRetry: () -> Unit, focus: FocusRequeste
             .background(Tokens.SurfaceRaised, RoundedCornerShape(12.dp))
             .padding(28.dp),
     ) {
-        Text(message, style = MaterialTheme.typography.titleMedium, color = Tokens.OnBackground, textAlign = TextAlign.Center)
-        Button(onClick = onRetry, modifier = Modifier.focusRequester(focus)) { Text("Try again") }
+        Text(message.resolve(), style = MaterialTheme.typography.titleMedium, color = Tokens.OnBackground, textAlign = TextAlign.Center)
+        Button(onClick = onRetry, modifier = Modifier.focusRequester(focus)) { Text(stringResource(R.string.common_try_again_action)) }
     }
 }

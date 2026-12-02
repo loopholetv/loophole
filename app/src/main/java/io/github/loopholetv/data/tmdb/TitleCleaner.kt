@@ -51,7 +51,7 @@ fun cleanTitle(raw: String, maxYear: Int = Year.now().value + 1): CleanTitle {
     val tags = TAG.findAll(raw).map { it.value.lowercase() }.toSet()
     val badge = when {
         tags.any { it in UHD_TAGS } -> "4K"
-        tags.any { it in HD_TAGS } -> "HD"
+        tags.any { it in HD_TAGS } -> "HD" // not UI text
         else -> null
     }
     var text = TAG.replace(stripLanguagePrefix(raw), " ")

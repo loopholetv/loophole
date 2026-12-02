@@ -1,5 +1,8 @@
 package io.github.loopholetv.ui.recordings
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.UiText
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -81,7 +84,7 @@ class RecordingsViewModelTest {
         db = inMemoryDb()
         playlist = db.addPlaylist("A")
         storageDir = tmp.newFolder("rec")
-        local = LocalDirStorage(storageDir, "NAS", "nas") { 212L * 1024 * 1024 * 1024 }
+        local = LocalDirStorage(storageDir, UiText.Raw("NAS"), "nas") { 212L * 1024 * 1024 * 1024 }
         val context: Context = ApplicationProvider.getApplicationContext()
         storage = StorageFactory(context, { local }, { local })
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -177,13 +180,14 @@ class RecordingsViewModelTest {
         assertEquals(SectionKind.CLASHES, result.first().kind)
         val row = result.first().rows.single()
         assertEquals("Late", row.title)
-        assertTrue("Clashes with Running" in row.notes)
-        assertEquals("Scheduled", row.stateText)
+        assertEquals(listOf("Clashes with Running"), row.notes.map { it.resolve(EnglishTexts) })
+        assertEquals("Scheduled", row.stateText?.resolve(EnglishTexts))
         assertTrue(result.none { it.kind == SectionKind.SCHEDULED })
     }
 
     @Test fun stateTexts() {
-        fun text(state: RecordingState, reason: RecordingReason = RecordingReason.NONE) = stateText(rec(state = state, reason = reason))
+        fun text(state: RecordingState, reason: RecordingReason = RecordingReason.NONE) =
+            stateText(rec(state = state, reason = reason)).resolve(EnglishTexts)
         assertEquals("Recording", text(RecordingState.RECORDING))
         assertEquals("Scheduled", text(RecordingState.SCHEDULED))
         assertEquals("Done", text(RecordingState.DONE))
@@ -205,7 +209,7 @@ class RecordingsViewModelTest {
 
         val rows = sections(listOf(gone, there), inGuide = { it.id != 1L }).single().rows
 
-        assertEquals(listOf(NOTE_NOT_IN_GUIDE), rows.first { it.title == "Gone" }.notes)
+        assertEquals(listOf("Not in guide"), rows.first { it.title == "Gone" }.notes.map { it.resolve(EnglishTexts) })
         assertTrue(rows.first { it.title == "There" }.notes.isEmpty())
     }
 
@@ -245,10 +249,10 @@ class RecordingsViewModelTest {
     }
 
     @Test fun sizeAndFreeText() {
-        assertEquals("Free: 212 GB (NAS)", freeText(212L * 1024 * 1024 * 1024, "NAS"))
-        assertEquals("4.5 GB", formatSize(4_831_838_208L))
-        assertEquals("630 MB", formatSize(630L * 1024 * 1024))
-        assertEquals("Free: unknown (USB drive)", freeText(null, "USB drive"))
+        assertEquals("Free: 212 GB (NAS)", freeText(212L * 1024 * 1024 * 1024, UiText.Raw("NAS")).resolve(EnglishTexts))
+        assertEquals("4.5 GB", formatSize(EnglishTexts, 4_831_838_208L))
+        assertEquals("630 MB", formatSize(EnglishTexts, 630L * 1024 * 1024))
+        assertEquals("Free: unknown (USB drive)", freeText(null, UiText.Raw("USB drive")).resolve(EnglishTexts))
     }
 
     // --- the view model ---
@@ -260,7 +264,7 @@ class RecordingsViewModelTest {
         val ui = vm().ui.first { it.loaded && it.freeText != null }
 
         assertEquals(listOf(SectionKind.REMINDERS, SectionKind.SCHEDULED), ui.sections.map { it.kind })
-        assertEquals("Free: 212 GB (NAS)", ui.freeText)
+        assertEquals("Free: 212 GB (NAS)", ui.freeText?.resolve(EnglishTexts))
         assertFalse(ui.storageMissing)
     }
 
@@ -300,7 +304,7 @@ class RecordingsViewModelTest {
     @Test fun deleteOnAStorageThatThrowsOffersToRemoveTheRow() = runTest {
         val broken = object : io.github.loopholetv.record.storage.RecordingStorage {
             override val id = "nas"
-            override val label = "NAS"
+            override val label = UiText.Raw("NAS")
             override suspend fun test() = io.github.loopholetv.record.storage.StorageResult.Ok
             override suspend fun freeBytes(): Long? = null
             override suspend fun openAppend(name: String): java.io.OutputStream = throw java.io.IOException("unreachable")
@@ -334,7 +338,7 @@ class RecordingsViewModelTest {
 
         vm.cancelRecording(id)
 
-        assertEquals("Couldn't change the recording.", vm.ui.first { it.message != null }.message)
+        assertEquals("Couldn't change the recording.", vm.ui.first { it.message != null }.message?.resolve(EnglishTexts))
         assertTrue(vm.ui.value.loaded)
     }
 
@@ -373,7 +377,7 @@ class RecordingsViewModelTest {
 
         vm.openPeer(tv)
 
-        assertEquals("Couldn't reach that TV.", vm.ui.first { it.message != null }.message)
+        assertEquals("Couldn't reach that TV.", vm.ui.first { it.message != null }.message?.resolve(EnglishTexts))
     }
 
     @Test fun storageMissingShowsSetup() = runTest {
@@ -393,7 +397,7 @@ class RecordingsViewModelTest {
 
         val row = ui.sections.single().rows.single()
         assertEquals(a, row.recording!!.id)
-        assertTrue(NOTE_NOT_IN_GUIDE in row.notes)
+        assertEquals(listOf("Not in guide"), row.notes.map { it.resolve(EnglishTexts) })
     }
 
     // --- helpers ---
@@ -426,7 +430,7 @@ class RecordingsViewModelTest {
     }
 
     private object NoService : RecordingServiceControl {
-        override fun started(id: Long, title: String) = Unit
+        override fun started(id: Long, title: String, locked: Boolean) = Unit
         override fun ended(id: Long) = Unit
     }
 }

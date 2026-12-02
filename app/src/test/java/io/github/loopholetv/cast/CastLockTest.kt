@@ -42,6 +42,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.UiText
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CastLockTest {
@@ -152,7 +155,7 @@ class CastLockTest {
                 lockedNow
             },
         )
-        backgroundScope.launch { c.messages.collect { messages += it } }
+        backgroundScope.launch { c.messages.collect { messages += it.resolve(EnglishTexts) } }
         c.onForeground(true)
         runCurrent()
         advanceTimeBy(CastController.SETTLE_MS + 1)
@@ -251,7 +254,7 @@ class CastLockTest {
         client.send(playing(2, locked = true))
         runCurrent()
         assertEquals(CastState.Off, c.state.value)
-        assertEquals(listOf(CastController.CAST_ENDED_MESSAGE), messages)
+        assertEquals(listOf(CastController.CAST_ENDED_MESSAGE.resolve(EnglishTexts)), messages)
         assertEquals("Cast ended", messages.single())
         assertEquals(listOf("tv-a"), client.leaves)
         assertEquals(1, playback.casts.size)
@@ -340,7 +343,7 @@ class CastLockTest {
         override val state = MutableStateFlow<CastState>(CastState.Off)
         override val peers = MutableStateFlow(listOf(peer))
         override val invite = MutableStateFlow<CastInvite?>(null)
-        override val messages = MutableSharedFlow<String>()
+        override val messages = MutableSharedFlow<UiText>()
         val joined = mutableListOf<String>()
         override fun startCasting() {}
         override fun stopCasting(reason: StopReason) {}

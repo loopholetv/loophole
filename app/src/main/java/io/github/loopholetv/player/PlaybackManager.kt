@@ -1,6 +1,7 @@
 package io.github.loopholetv.player
 
 import android.content.Context
+import android.content.res.Resources
 import androidx.core.net.toUri
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -21,7 +22,9 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
-import androidx.media3.ui.DefaultTrackNameProvider
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.ResourcesTexts
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.BuildConfig
 import io.github.loopholetv.cast.net.LocalPeersOnly
 import io.github.loopholetv.data.db.ChannelEntity
@@ -66,7 +69,7 @@ sealed interface PlaybackState {
     data object Idle : PlaybackState
     data class Buffering(val channelId: Long) : PlaybackState
     data class Playing(val channelId: Long, val tags: StreamTags) : PlaybackState
-    data class Error(val channelId: Long, val message: String) : PlaybackState
+    data class Error(val channelId: Long, val message: UiText) : PlaybackState
 }
 
 /** The app's single player. Screens and ViewModels depend on this so they can be tested with fakes. */
@@ -212,7 +215,7 @@ class PlaybackManager internal constructor(
     private val http: OkHttpClient,
     private val exoPlayer: ExoPlayer,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
-    private val resolver: StreamResolver = DirectResolver("Loophole/${versionName(context)}"),
+    private val resolver: StreamResolver = DirectResolver("Loophole/${versionName(context)}"), // not UI text
     private val scope: CoroutineScope = MainScope(),
     private val engine: EngineParts = EngineParts(),
     settings: Flow<PlaybackSettings> = flowOf(PlaybackSettings()),
@@ -229,10 +232,12 @@ class PlaybackManager internal constructor(
     private val retryDelay: suspend (Long) -> Unit = { delay(it) },
     /** The client for another TV's relay; separate from [http], whose pool holds provider connections. Built on first use. */
     castHttp: () -> OkHttpClient = ::defaultCastClient,
+    /** The app's resources in the language it is in now; read each time track names are built. */
+    private val resources: () -> Resources = { context.resources },
 ) : Playback {
 
     private val castClient by lazy(LazyThreadSafetyMode.NONE, castHttp)
-    private val castUserAgent by lazy(LazyThreadSafetyMode.NONE) { "Loophole/${versionName(context)}" }
+    private val castUserAgent by lazy(LazyThreadSafetyMode.NONE) { "Loophole/${versionName(context)}" } // not UI text
 
     override val player: Player get() = exoPlayer
 
@@ -266,7 +271,7 @@ class PlaybackManager internal constructor(
 
     private val _tracks = MutableStateFlow(PlayerTracks.NONE)
     override val tracks: StateFlow<PlayerTracks> = _tracks.asStateFlow()
-    private val trackNames = DefaultTrackNameProvider(context.resources)
+    private val trackNames = AppTrackNames(resources)
 
     /** What the last stream start applied, and for which [playGeneration]; live changes compare with it. */
     private var appliedEngine: EngineConfig? = null
@@ -575,7 +580,7 @@ class PlaybackManager internal constructor(
             }
             if (generation != playGeneration) return@launch
             if (stream == null) {
-                _state.value = PlaybackState.Error(channel.id, ARCHIVE_ERROR)
+                _state.value = PlaybackState.Error(channel.id, UiText.Res(R.string.player_error_archive))
                 return@launch
             }
             if (!evictIdle(generation)) return@launch
@@ -849,7 +854,7 @@ class PlaybackManager internal constructor(
             _tracks.value = PlayerTracks.NONE
             return
         }
-        val listed = playerTracks(exoPlayer.currentTracks, exoPlayer.trackSelectionParameters, trackNames)
+        val listed = playerTracks(exoPlayer.currentTracks, exoPlayer.trackSelectionParameters, trackNames, ResourcesTexts(resources()))
         // The rendered format is more exact than the first selected variant of an adaptive group.
         val fps = exoPlayer.videoFormat?.frameRate?.takeIf { it > 0f }
         _tracks.value = if (fps != null) listed.copy(frameRate = fps) else listed
@@ -1009,7 +1014,7 @@ class PlaybackManager internal constructor(
         }
         _state.value = when {
             error != null -> PlaybackState.Error(
-                channel.id, if (archive != null) ARCHIVE_ERROR else errorMessage(channel.displayName, error),
+                channel.id, if (archive != null) UiText.Res(R.string.player_error_archive) else errorMessage(channel.displayName, error),
             )
             exoPlayer.playbackState == Player.STATE_BUFFERING -> PlaybackState.Buffering(channel.id)
             ready -> PlaybackState.Playing(channel.id, streamTags(exoPlayer.videoFormat, exoPlayer.audioFormat))
@@ -1017,7 +1022,7 @@ class PlaybackManager internal constructor(
             exoPlayer.playbackState == Player.STATE_ENDED && archive != null -> PlaybackState.Buffering(channel.id)
             // A live stream that ends has dropped; surface it so play(sameChannel) can retry.
             exoPlayer.playbackState == Player.STATE_ENDED ->
-                PlaybackState.Error(channel.id, "${channel.displayName}: can't play this stream")
+                PlaybackState.Error(channel.id, cantPlayMessage(channel.displayName))
             else -> _state.value
         }
     }
@@ -1092,7 +1097,7 @@ class PlaybackManager internal constructor(
         if (error != null && recoverCast(url, error)) return
         val ready = exoPlayer.isPlaying || exoPlayer.playbackState == Player.STATE_READY
         _state.value = when {
-            error != null -> PlaybackState.Error(CAST_CHANNEL_ID, CAST_ERROR)
+            error != null -> PlaybackState.Error(CAST_CHANNEL_ID, UiText.Res(R.string.player_error_cast))
             exoPlayer.playbackState == Player.STATE_BUFFERING -> PlaybackState.Buffering(CAST_CHANNEL_ID)
             ready -> PlaybackState.Playing(CAST_CHANNEL_ID, streamTags(exoPlayer.videoFormat, exoPlayer.audioFormat))
             // The casting TV switched or paused its stream: wait for the next one, not a failure.
@@ -1287,15 +1292,14 @@ class PlaybackManager internal constructor(
         startResolve(channel, playGeneration, forceHls = wasHls, newChannel = false)
     }
 
-    private fun resolveErrorMessage(channel: ChannelEntity, e: Exception): String {
-        val name = channel.displayName
-        return when {
-            e is StalkerLinkException && e.code == "limit" ->
-                "$name: the portal says too many connections are in use. Try again in a moment."
-            e is StalkerAuthException -> "$name: the portal refused the login."
-            else -> "$name: can't open this channel."
-        }
-    }
+    private fun resolveErrorMessage(channel: ChannelEntity, e: Exception): UiText = channelError(
+        channel.displayName,
+        when {
+            e is StalkerLinkException && e.code == "limit" -> R.string.player_error_portal_limit
+            e is StalkerAuthException -> R.string.player_error_portal_login
+            else -> R.string.player_error_cant_open
+        },
+    )
 
     /** Records a recovery attempt; false once [MAX_LIVE_WINDOW_RECOVERIES] happened within the span. */
     private fun withinLiveWindowBudget(): Boolean {
@@ -1349,8 +1353,6 @@ class PlaybackManager internal constructor(
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
         )
-        const val ARCHIVE_ERROR = "Couldn't play this programme back."
-        const val CAST_ERROR = "Can't play this stream."
         const val CAST_READ_TIMEOUT_S = 8L
 
         /**

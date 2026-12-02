@@ -24,6 +24,9 @@ import androidx.tv.material3.Text
 import io.github.loopholetv.player.DecoderKinds
 import io.github.loopholetv.player.DisplaySnapshot
 import io.github.loopholetv.player.InfoSection
+import io.github.loopholetv.player.InfoSectionId
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.StreamInfo
 import io.github.loopholetv.player.streamInfo
@@ -39,7 +42,7 @@ private val ColumnWidth = 290.dp
 private val LabelWidth = 112.dp
 
 /** Video and colour on the left; display, audio and playback on the right. */
-private val LEFT_SECTIONS = setOf("Video", "Colour")
+private val LEFT_SECTIONS = setOf(InfoSectionId.VIDEO, InfoSectionId.COLOUR)
 
 /**
  * The stream info card: what [playback] decodes and what the display reports, read again every
@@ -48,16 +51,17 @@ private val LEFT_SECTIONS = setOf("Video", "Colour")
 @Composable
 fun StreamInfoCard(playback: Playback, modifier: Modifier = Modifier) {
     val view = LocalView.current
+    val texts = rememberTexts()
     val kinds = remember { DecoderKinds() }
     var info by remember { mutableStateOf<StreamInfo?>(null) }
-    LaunchedEffect(playback, view) {
+    LaunchedEffect(playback, view, texts) {
         while (true) {
             val stream = playback.streamSnapshot()
             val display = view.display?.let(::displaySnapshot)
             // The first lookup reads the platform codec list: off the main thread.
             val names = listOfNotNull(stream?.videoDecoder, stream?.audioDecoder)
             val hardware = withContext(Dispatchers.Default) { names.associateWith(kinds::isHardware) }
-            info = streamInfo(stream, display) { hardware[it] }
+            info = streamInfo(texts, stream, display) { hardware[it] }
             delay(STREAM_INFO_REFRESH_MS)
         }
     }
@@ -68,7 +72,7 @@ fun StreamInfoCard(playback: Playback, modifier: Modifier = Modifier) {
             .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        val (left, right) = content.sections.partition { it.title in LEFT_SECTIONS }
+        val (left, right) = content.sections.partition { it.id in LEFT_SECTIONS }
         SectionColumn(left)
         SectionColumn(right)
     }
@@ -79,17 +83,17 @@ private fun SectionColumn(sections: List<InfoSection>) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.width(ColumnWidth)) {
         sections.forEach { section ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(section.title, style = MaterialTheme.typography.labelLarge, color = Tokens.Accent)
+                Text(section.title.resolve(), style = MaterialTheme.typography.labelLarge, color = Tokens.Accent)
                 section.rows.forEach { row ->
                     Row {
                         Text(
-                            row.label,
+                            row.label.resolve(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = Tokens.Muted,
                             modifier = Modifier.width(LabelWidth),
                         )
                         Text(
-                            row.value,
+                            row.value.resolve(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = Tokens.OnBackground,
                             maxLines = 2,

@@ -4,6 +4,8 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
 import android.speech.RecognizerIntent
 import androidx.test.core.app.ApplicationProvider
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.EnglishTexts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,12 +26,12 @@ class VoiceSearchTest {
         val info = ResolveInfo().apply {
             activityInfo = ActivityInfo().apply { packageName = "com.example.voice"; name = "Recognise" }
         }
-        shadowOf(pm).addResolveInfoForIntent(voiceSearchIntent(), info)
+        shadowOf(pm).addResolveInfoForIntent(voiceSearchIntent(""), info)
         assertTrue(isVoiceSearchAvailable(pm))
     }
 
     @Test fun intentAsksForOneFreeFormResult() {
-        val i = voiceSearchIntent()
+        val i = voiceSearchIntent(EnglishTexts.get(R.string.search_voice_prompt))
         assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, i.action)
         assertEquals(RecognizerIntent.LANGUAGE_MODEL_FREE_FORM, i.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL))
         assertEquals("Say a channel or programme name", i.getStringExtra(RecognizerIntent.EXTRA_PROMPT))

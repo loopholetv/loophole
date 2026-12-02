@@ -6,6 +6,7 @@ import io.github.loopholetv.data.db.GroupSort
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.db.PlaylistType
 import io.github.loopholetv.data.db.ShowPrefsEntity
+import io.github.loopholetv.data.settings.AppLanguage
 import io.github.loopholetv.data.settings.AppSettings
 import io.github.loopholetv.data.settings.AppTheme
 import io.github.loopholetv.data.settings.AppearanceSettings
@@ -537,6 +538,15 @@ class SetupBundleTest {
             AppearanceSettings(AppTheme.LIGHT, TextSize.LARGE, GuideRowHeight.LARGE, false, false, PanelOpacity.STRONG, 15),
             decoded.settings.applyTo(target).appearance,
         )
+    }
+
+    @Test
+    fun languageIsNotCopied() {
+        val source = AppSettings(appearance = AppearanceSettings(language = AppLanguage.GERMAN))
+        val target = AppSettings(appearance = AppearanceSettings(language = AppLanguage.FRENCH))
+        val bundle = sampleBundle().copy(settings = SetupSettings.from(source))
+        val decoded = decode(SetupJson.encode(bundle))!!
+        assertEquals(AppLanguage.FRENCH, decoded.settings.applyTo(target).appearance.language)
     }
 
     private val thisTvsLook = AppearanceSettings(

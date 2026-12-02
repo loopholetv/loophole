@@ -1,5 +1,6 @@
 package io.github.loopholetv.record
 
+import io.github.loopholetv.i18n.EnglishTexts
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
@@ -230,11 +231,11 @@ class RemindersTest {
     private fun prompt(leadMin: Int) = ReminderPrompt(1, "Channel One", "News", Instant.parse("2026-11-22T20:05:00Z"), leadMin)
 
     @Test fun leadZeroSaysStartingNow() {
-        assertEquals("Starting now on Channel One" to "News · 20:05", reminderText(prompt(0), ZoneOffset.UTC))
+        assertEquals("Starting now on Channel One" to "News · 20:05", reminderText(EnglishTexts, prompt(0), ZoneOffset.UTC))
     }
 
     @Test fun leadFiveSaysStartsInFiveMin() {
-        assertEquals("Starts in 5 min on Channel One" to "News · 20:05", reminderText(prompt(5), ZoneOffset.UTC))
+        assertEquals("Starts in 5 min on Channel One" to "News · 20:05", reminderText(EnglishTexts, prompt(5), ZoneOffset.UTC))
     }
 
     @Test fun theChannelTravelsThroughTheLaunchExtra() {

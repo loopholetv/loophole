@@ -32,6 +32,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -45,6 +46,8 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.cast.CastPeer
 import io.github.loopholetv.data.settings.AspectMode
 import io.github.loopholetv.player.PlaybackState
@@ -210,7 +213,7 @@ fun RecordingPlayerScreen(
                 )
             }
             BarHost(bar, recentInput, Modifier.align(Alignment.BottomCenter))
-            error?.let { Card(it, "Try again", vm::retry, retryFocus, Modifier.align(Alignment.Center)) }
+            error?.let { Card(it.resolve(), stringResource(R.string.common_try_again_action), vm::retry, retryFocus, Modifier.align(Alignment.Center)) }
         }
     }
 }
@@ -243,7 +246,7 @@ internal fun Unavailable(onExit: () -> Unit) {
     OverlayTheme {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Text(
-                CANT_PLAY_RECORDING,
+                stringResource(R.string.record_cant_play),
                 style = MaterialTheme.typography.titleMedium,
                 color = Tokens.OnBackground,
                 textAlign = TextAlign.Center,

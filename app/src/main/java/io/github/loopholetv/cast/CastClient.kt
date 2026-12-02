@@ -21,10 +21,10 @@ import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** The casting TV already has as many followers as it takes. */
-class CastFullException : IOException("cast is full")
+class CastFullException : IOException("cast is full") // not UI text
 
 /** The casting TV refused with [code] (for example, a token or cast that is no longer valid). */
-class CastRefusedException(val code: Int) : IOException("refused with $code")
+class CastRefusedException(val code: Int) : IOException("refused with $code") // not UI text
 
 /**
  * A following TV's side of another TV's cast: its event stream, answering its heartbeats, and
@@ -45,9 +45,9 @@ open class CastClient(http: OkHttpClient) {
      */
     open fun events(peer: CastPeer, selfId: String): Flow<CastEvent> = flow {
         val url = castUrl(peer)?.addPathSegment("events")?.addQueryParameter("id", selfId)?.build()
-            ?: throw IOException("not a local peer")
+            ?: throw IOException("not a local peer") // not UI text
         val alive = castUrl(peer)?.addPathSegment("alive")?.addQueryParameter("id", selfId)?.build()
-            ?: throw IOException("not a local peer")
+            ?: throw IOException("not a local peer") // not UI text
         val call = http.newCall(Request.Builder().url(url).build())
         coroutineScope {
             // A blocking read only ends when the call is cancelled.

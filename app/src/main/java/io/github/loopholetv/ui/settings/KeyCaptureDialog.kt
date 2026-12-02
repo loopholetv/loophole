@@ -14,15 +14,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
 import io.github.loopholetv.ui.common.KeyPhase
 import io.github.loopholetv.ui.theme.Tokens
-
-internal const val CAPTURE_TITLE = "Press the button you want to set up"
-internal const val CAPTURE_HINT = "Back cancels"
-internal const val CAPTURE_REJECTED = "That button can't be changed."
 
 sealed interface CaptureResult {
     data object Cancel : CaptureResult
@@ -72,8 +70,8 @@ fun KeyCaptureDialog(onKey: (Int) -> Unit, onCancel: () -> Unit, message: String
             .focusable(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(CAPTURE_TITLE, style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
-        Text(CAPTURE_HINT, style = MaterialTheme.typography.bodyLarge, color = Tokens.Muted)
+        Text(stringResource(R.string.settings_capture_title), style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
+        Text(stringResource(R.string.settings_capture_hint), style = MaterialTheme.typography.bodyLarge, color = Tokens.Muted)
         if (message != null) Text(message, style = MaterialTheme.typography.bodyLarge, color = Tokens.Error)
     }
 }

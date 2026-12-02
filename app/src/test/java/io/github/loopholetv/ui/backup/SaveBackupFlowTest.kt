@@ -9,12 +9,19 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 
 class SaveBackupFlowTest {
-    private val folder = BackupTarget.Folder(File("/storage/emulated/0/Android/data/app/files"), "Loophole folder")
+    private val folder = BackupTarget.Folder(File("/storage/emulated/0/Android/data/app/files"))
+
+    private fun SaveBackupFlow.done(): Pair<String, Boolean> =
+        (step.value as SaveStep.Done).let { it.message.resolve(EnglishTexts) to it.failed }
     private val targets = listOf(BackupTarget.Downloads, folder)
     private val writes = mutableListOf<Pair<BackupTarget, String?>>()
-    private var result: BackupSaved = BackupSaved.Saved("Download", 0)
+    private var result: BackupSaved = BackupSaved.Saved(UiText.Raw("Download"), 0)
 
     private fun flow() = SaveBackupFlow(
         write = { t, pw -> writes += t to pw; result },
@@ -52,7 +59,7 @@ class SaveBackupFlowTest {
         f.addPassword()
         assertEquals(SaveStep.EnterPassword(null), f.step.value)
         f.enterPassword("12345")
-        assertEquals(SaveStep.EnterPassword("Use at least 6 characters"), f.step.value)
+        assertEquals("Use at least 6 characters", (f.step.value as SaveStep.EnterPassword).error?.resolve(EnglishTexts))
         f.enterPassword("123456")
         assertEquals(SaveStep.ConfirmPassword("123456"), f.step.value)
     }
@@ -63,7 +70,7 @@ class SaveBackupFlowTest {
         f.addPassword()
         f.enterPassword("abcdef")
         f.confirmPassword("abcdeg")
-        assertEquals(SaveStep.EnterPassword("Passwords don't match"), f.step.value)
+        assertEquals("Passwords don't match", (f.step.value as SaveStep.EnterPassword).error?.resolve(EnglishTexts))
         // Starting again works and the mismatched attempt is not kept.
         f.enterPassword("ghijkl")
         f.confirmPassword("ghijkl")
@@ -102,31 +109,25 @@ class SaveBackupFlowTest {
         f.pinResult(true)
         f.noPassword()
         f.choose(BackupTarget.Downloads)
-        assertEquals(SaveStep.Done("Backup saved to Download", failed = false), f.step.value)
+        assertEquals("Backup saved to Download" to false, f.done())
     }
 
     @Test fun savedWithSkippedFilesSaysSo() {
-        result = BackupSaved.Saved("Download", 2)
+        result = BackupSaved.Saved(UiText.Raw("Download"), 2)
         val f = flow()
         f.pinResult(true)
         f.noPassword()
         f.choose(BackupTarget.Downloads)
-        assertEquals(
-            SaveStep.Done("Backup saved to Download. 2 playlist files were too large to include.", failed = false),
-            f.step.value,
-        )
+        assertEquals("Backup saved to Download. 2 playlist files were too large to include." to false, f.done())
     }
 
     @Test fun failedShowsReason() {
-        result = BackupSaved.Failed("The USB drive was removed.")
+        result = BackupSaved.Failed(UiText.Res(R.string.backup_usb_removed))
         val f = flow()
         f.pinResult(true)
         f.noPassword()
         f.choose(BackupTarget.Downloads)
-        assertEquals(
-            SaveStep.Done("Couldn't save the backup. The USB drive was removed.", failed = true),
-            f.step.value,
-        )
+        assertEquals("Couldn't save the backup. The USB drive was removed." to true, f.done())
     }
 
     @Test fun downloadNotAllowedMessage() {
@@ -134,10 +135,7 @@ class SaveBackupFlowTest {
         f.pinResult(true)
         f.noPassword()
         f.downloadNotAllowed()
-        assertEquals(
-            SaveStep.Done("Couldn't save the backup. Loophole wasn't allowed to save in Download.", failed = true),
-            f.step.value,
-        )
+        assertEquals("Couldn't save the backup. Loophole wasn't allowed to save in Download." to true, f.done())
         assertTrue(writes.isEmpty())
     }
 
@@ -176,6 +174,6 @@ class SaveBackupFlowTest {
         f.choose(BackupTarget.Downloads)
         val done = f.step.value as SaveStep.Done
         assertTrue(done.failed)
-        assertEquals("Couldn't save the backup", done.message)
+        assertEquals("Couldn't save the backup", done.message.resolve(EnglishTexts))
     }
 }

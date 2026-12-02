@@ -46,6 +46,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -161,7 +163,7 @@ class PinPromptTest {
         val model = PinPromptModel(PinPurpose.UNLOCK, lock, scope) {}
         // A wait of three seconds, as the lock would report it.
         model.startWait(3)
-        assertEquals(waitText(3), model.error)
+        assertEquals(waitText(3), model.error?.resolve(EnglishTexts))
         repeat(3) { model.tick() }
         assertNull(model.error)
         assertEquals(0, model.waitLeft)

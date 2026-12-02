@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.guide
 
+import io.github.loopholetv.i18n.byLayout
+import io.github.loopholetv.i18n.byContent
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.annotation.OptIn
@@ -37,6 +39,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import io.github.loopholetv.data.settings.SubtitleSize
 import io.github.loopholetv.data.settings.SubtitleStyle
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.player.applySubtitleStyle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -90,7 +96,7 @@ fun PreviewPane(
     /** How subtitles are drawn when a channel previews with them on. */
     subtitleStyle: SubtitleStyle = SubtitleStyle(),
     /** Shown instead of the preview's own message while a recording holds the stream ("Recording on <channel>"). */
-    notice: String? = null,
+    notice: UiText? = null,
     rightTo: FocusRequester? = null,
 ) {
     val state by playback.state.collectAsState()
@@ -136,16 +142,16 @@ fun PreviewPane(
         )
         // The video box is dark in every theme, so its labels keep the dark colours.
         OverlayTheme {
-            val message = notice ?: when (val s = state) {
-                is PlaybackState.Buffering -> "Loading…"
-                is PlaybackState.Error -> s.message
-                is PlaybackState.Idle -> if (previewing == null) "Press OK to preview" else null
+            val message = notice?.resolve() ?: when (val s = state) {
+                is PlaybackState.Buffering -> stringResource(R.string.guide_preview_loading)
+                is PlaybackState.Error -> s.message.resolve()
+                is PlaybackState.Idle -> if (previewing == null) stringResource(R.string.guide_preview_press_ok) else null
                 else -> null
             }
             if (message != null) {
                 Text(
                     text = message,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.byLayout(),
                     color = Tokens.Muted,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(8.dp),
@@ -154,7 +160,7 @@ fun PreviewPane(
             if (previewing != null) {
                 Text(
                     text = channelLabel(previewing, LocalAppearance.current.showNumbers),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.byContent(),
                     color = Tokens.OnBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -165,7 +171,7 @@ fun PreviewPane(
                 )
                 if (focused) {
                     Text(
-                        text = "OK  Full screen",
+                        text = stringResource(R.string.guide_preview_full_screen_action),
                         style = MaterialTheme.typography.labelMedium,
                         color = Tokens.OnFocus,
                         maxLines = 1,
@@ -198,19 +204,19 @@ fun ProgrammeInfo(
         if (moving != null) {
             Text(
                 text = moving,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.byContent(),
                 color = Tokens.OnBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(MOVE_HINT, style = MaterialTheme.typography.bodyMedium, color = Tokens.Accent, maxLines = 1)
+            Text(stringResource(R.string.guide_move_hint), style = MaterialTheme.typography.bodyMedium, color = Tokens.Accent, maxLines = 1)
             return@Column
         }
         if (focused == null) return@Column
         val p = focused.programme
         Text(
-            text = p?.title ?: "No information",
-            style = MaterialTheme.typography.titleLarge,
+            text = p?.title ?: stringResource(R.string.common_no_information),
+            style = MaterialTheme.typography.titleLarge.byContent(),
             color = Tokens.OnBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -221,7 +227,7 @@ fun ProgrammeInfo(
                 if (p.isAiring(now)) {
                     ProgressBar(p.progress(now), Modifier.padding(start = 12.dp).width(140.dp))
                     Text(
-                        text = "${p.minutesLeft(now)} min left",
+                        text = rememberTexts().plural(R.plurals.common_minutes_left, p.minutesLeft(now).toInt()),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Tokens.Muted,
                         maxLines = 1,
@@ -231,12 +237,12 @@ fun ProgrammeInfo(
             }
             val catchup = remember(focused.channel) { focused.channel.catchup() }
             if (p.stop <= now && catchup?.canPlay(p.start, now) == true) {
-                Text(CATCHUP_HINT, style = MaterialTheme.typography.bodyMedium, color = Tokens.Accent, maxLines = 1)
+                Text(stringResource(R.string.guide_catchup_hint), style = MaterialTheme.typography.bodyMedium, color = Tokens.Accent, maxLines = 1)
             }
         }
         Text(
             text = channelLabel(focused.channel, LocalAppearance.current.showNumbers),
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.byContent(),
             color = Tokens.OnBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -245,7 +251,7 @@ fun ProgrammeInfo(
         if (!description.isNullOrBlank()) {
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.byContent(),
                 color = Tokens.Muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -253,12 +259,6 @@ fun ProgrammeInfo(
         }
     }
 }
-
-/** The info area's line in Move mode. */
-const val MOVE_HINT = "Up/Down to move \u00b7 OK to finish"
-
-/** The info area's line for a programme that has ended and can be watched from the archive. */
-const val CATCHUP_HINT = "Catch-up \u00b7 Press OK to watch"
 
 @Composable
 private fun ProgressBar(fraction: Float, modifier: Modifier) {

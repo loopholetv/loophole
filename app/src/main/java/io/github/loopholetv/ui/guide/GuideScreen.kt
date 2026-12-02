@@ -1,10 +1,15 @@
 package io.github.loopholetv.ui.guide
 
+import io.github.loopholetv.i18n.byContent
+import io.github.loopholetv.i18n.LeftToRight
+import io.github.loopholetv.i18n.storedGroupName
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,6 +29,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -40,6 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.update.UpdateAction
 import io.github.loopholetv.update.UpdateStatus
 import io.github.loopholetv.update.backActionFor
@@ -78,12 +87,7 @@ import kotlinx.coroutines.delay
 import io.github.loopholetv.data.db.ref
 import io.github.loopholetv.ui.common.ChannelOption
 import io.github.loopholetv.ui.common.ChannelOptionsDialog
-import io.github.loopholetv.ui.common.OPTION_ADD_FAVOURITE
-import io.github.loopholetv.ui.common.OPTION_MOVE
-import io.github.loopholetv.ui.common.OPTION_RECORD_NOW
-import io.github.loopholetv.ui.common.OPTION_STOP_RECORDING
 import io.github.loopholetv.record.MarkKey
-import io.github.loopholetv.ui.common.OPTION_REMOVE_FAVOURITE
 import io.github.loopholetv.ui.common.OkPressTracker
 import io.github.loopholetv.ui.common.channelOptionsTitle
 import io.github.loopholetv.ui.manage.ChannelEdit
@@ -167,6 +171,7 @@ fun GuideScreen(
     val favourites by vm.favourites.collectAsStateWithLifecycle()
     val moving by vm.moving.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
+    val texts = rememberTexts()
     // A new LazyPagingItems per scope (keyed on the flow): it starts empty and Loading, so until the
     // new scope's first page arrives no grid focus request acts on the previous scope's rows, and
     // an empty list below is really this scope's. Before the start scope is known: a list that
@@ -330,7 +335,7 @@ fun GuideScreen(
 
 
     LaunchedEffect(notice) {
-        val text = notice ?: return@LaunchedEffect
+        val text = notice?.resolve(texts) ?: return@LaunchedEffect
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
         vm.consumeNotice()
     }
@@ -505,7 +510,7 @@ fun GuideScreen(
     val updater = container.updater
     val updateStatus by updater.status.collectAsStateWithLifecycle()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val updateCard = cardFor(updateStatus).takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) }
+    val updateCard = cardFor(texts, updateStatus).takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) }
     val cardFocus = remember { FocusRequester() }
     var cardHasFocus by remember { mutableStateOf(false) }
 
@@ -628,7 +633,7 @@ fun GuideScreen(
     }
 
     val showNumbers = LocalAppearance.current.showNumbers
-    val moveTitle = movingGroup?.label ?: moving?.let { channelLabel(it, showNumbers) }
+    val moveTitle = movingGroup?.label?.resolve(texts) ?: moving?.let { channelLabel(it, showNumbers) }
 
     /**
      * Page, day and the other remappable buttons, wherever focus is (a row, the preview, the
@@ -656,11 +661,11 @@ fun GuideScreen(
         animationSpec = tween(GROUPS_SLIDE_MS),
         label = "groupsWidth",
     )
-    val groupName = groups.firstOrNull { it.scope == selectedScope }?.label.orEmpty()
+    val groupName = groups.firstOrNull { it.scope == selectedScope }?.label?.resolve(texts).orEmpty()
     // Seen before the focused element: the list itself would otherwise scroll on Page Up/Down
     // without moving focus. Bound buttons are never arrows, OK, Back or Menu.
-    Box(Modifier.fillMaxSize().onPreviewKeyEvent(::onGuideButton)) {
-        BoxWithConstraints(Modifier.fillMaxSize().padding(start = RAIL_WIDTH + 8.dp, end = 24.dp, top = 12.dp, bottom = 12.dp)) {
+    GuideFrame(Modifier.onPreviewKeyEvent(::onGuideButton)) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(GuideBodyPadding)) {
             val sizes = LocalSizes.current
             // The same snapped height the grid's rows get (rememberGuideCellStyle).
             val layout = guideLayout(maxHeight, snapRowHeight(sizes.guideRow, LocalDensity.current.density), sizes.textScale)
@@ -750,7 +755,7 @@ fun GuideScreen(
                         // Where the user is, above the channel list (the column itself may be hidden).
                         Text(
                             text = groupName,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.byContent(),
                             color = Tokens.OnBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -791,7 +796,7 @@ fun GuideScreen(
         }
         SideRail(
             items = railItems,
-            lockLabel = lockRailLabel(lockState),
+            lockLabel = lockRailLabel(lockState)?.let { stringResource(it) },
             onFocused = vm::commitPendingGroup,
             // Right from any rail item enters the grid like TV does (never focus search to the preview).
             onRight = { if (channels.itemCount > 0) focusGrid() else focusEmptyList() },
@@ -843,7 +848,7 @@ fun GuideScreen(
         val isFavourite = channel.ref in favourites
         val list = buildList {
             add(
-                ChannelOption(if (isFavourite) OPTION_REMOVE_FAVOURITE else OPTION_ADD_FAVOURITE) {
+                ChannelOption(stringResource(if (isFavourite) R.string.common_remove_favourite_action else R.string.common_add_favourite_action)) {
                     val removesRow = isFavourite && selectedScope == ChannelScope.Favourites && !target.fromPreview
                     if (removesRow) {
                         removeRow(channel) { vm.toggleFavourite(channel) }
@@ -855,14 +860,14 @@ fun GuideScreen(
             )
             // A channel with a recording running offers to stop it; otherwise to record from now.
             if (channel.id in recordingChannels) {
-                add(ChannelOption(OPTION_STOP_RECORDING) { vm.stopRecording(channel); closeOptions(back) })
+                add(ChannelOption(stringResource(R.string.common_stop_recording_action)) { vm.stopRecording(channel); closeOptions(back) })
             } else {
-                add(ChannelOption(OPTION_RECORD_NOW) { vm.recordNow(channel); closeOptions(back) })
+                add(ChannelOption(stringResource(R.string.common_record_now_action)) { vm.recordNow(channel); closeOptions(back) })
             }
             // Reordering is for the Favourites list, from its rows.
             if (isFavourite && selectedScope == ChannelScope.Favourites && !target.fromPreview) {
                 add(
-                    ChannelOption(OPTION_MOVE) {
+                    ChannelOption(stringResource(R.string.common_move_action)) {
                         vm.startMove(channel)
                         closeOptions(channel.id)
                     },
@@ -872,7 +877,7 @@ fun GuideScreen(
             val canMove = !target.fromPreview && vm.canMoveInGroup(channel)
             addAll(
                 channelEditOptions(
-                    channel, hidden = false, canMove = canMove, playback = rememberChannelPlayback(channel) ?: ChannelPlaybackPrefs.NONE,
+                    texts, channel, hidden = false, canMove = canMove, playback = rememberChannelPlayback(channel) ?: ChannelPlaybackPrefs.NONE,
                     locked = lockMarks.channel(channel.playlistId, channel.key), lockAvailable = lockMarks.lockAvailable,
                 ) { edit ->
                     when (edit) {
@@ -925,7 +930,7 @@ fun GuideScreen(
     groupOptions?.let { group ->
         val groupScope = group.scope as? ChannelScope.Group
         val list = groupEditOptions(
-            hidden = false, sort = group.sortMode,
+            texts, hidden = false, sort = group.sortMode,
             locked = groupScope != null && lockMarks.group(groupScope.playlistId, groupScope.title),
             lockAvailable = lockMarks.lockAvailable,
         ) { edit ->
@@ -939,15 +944,28 @@ fun GuideScreen(
                 else -> groupEdit = edit to group
             }
         }
-        ChannelOptionsDialog(title = group.label, options = list, onDismiss = { groupOptions = null })
+        ChannelOptionsDialog(title = group.label.resolve(texts), options = list, onDismiss = { groupOptions = null })
     }
 
     groupEdit?.let { (edit, group) ->
         val scope = group.scope as ChannelScope.Group
-        GroupEditHost(edit, scope.playlistId, scope.title, group.label, group.sortMode, container.channelEdits) {
+        GroupEditHost(edit, scope.playlistId, scope.title, storedGroupName(group.label) ?: scope.title, group.sortMode, container.channelEdits) {
             groupEdit = null
         }
     }
+}
+
+/** What the side rail leaves of the screen: the guide's body sits inside it. */
+internal val GuideBodyPadding = PaddingValues(start = RAIL_WIDTH + 8.dp, end = 24.dp, top = 12.dp, bottom = 12.dp)
+
+/**
+ * The guide's whole screen: its body and the side rail over it, filling the window. Always left to
+ * right: the rail, groups, channels and time axis are walked with horizontal keys and the time axis
+ * reads left to right, so mirroring them would put the rail and groups past the end of time.
+ */
+@Composable
+internal fun GuideFrame(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    LeftToRight { Box(modifier.fillMaxSize(), content = content) }
 }
 
 /** Whose options are open: a guide row's channel, or the previewing one. */

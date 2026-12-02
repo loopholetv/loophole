@@ -1,7 +1,7 @@
 package io.github.loopholetv.ui.manage
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,7 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
 import io.github.loopholetv.ui.common.DialogCard
 import io.github.loopholetv.ui.common.DialogTitle
 import io.github.loopholetv.ui.common.RequestFocusOnOpen
@@ -58,6 +60,8 @@ fun TextEntryDialog(
     maxLength: Int = MAX_NAME_LENGTH,
     masked: Boolean = false,
     error: String? = null,
+    /** An address, key or password: laid out left to right whatever the language. */
+    ltr: Boolean = keyboardType != KeyboardType.Text,
 ) {
     // A password is never put in saved state, so it can't be written out with the activity's state.
     var value by if (masked) remember { mutableStateOf(initial.takeCodePoints(maxLength)) }
@@ -87,15 +91,16 @@ fun TextEntryDialog(
             keyboardType = if (masked) KeyboardType.Password else keyboardType,
             masked = masked,
             onDone = save,
+            ltr = ltr,
         )
         if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = Tokens.Error)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(
-                "Save", selected = false, enabled = valid, containerColor = Tokens.Surface,
+                stringResource(R.string.common_save_action), selected = false, enabled = valid, containerColor = Tokens.Surface,
                 modifier = Modifier.focusRequester(saveButton), onFocus = typing::stop, onClick = save,
             )
             PillButton(
-                "Cancel", selected = false, containerColor = Tokens.Surface,
+                stringResource(R.string.common_cancel_action), selected = false, containerColor = Tokens.Surface,
                 modifier = Modifier.focusRequester(cancelButton), onFocus = typing::stop,
             ) {
                 onDismiss()

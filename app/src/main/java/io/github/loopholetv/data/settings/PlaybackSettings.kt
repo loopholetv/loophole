@@ -1,62 +1,77 @@
 package io.github.loopholetv.data.settings
 
+import androidx.annotation.StringRes
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 import kotlin.math.abs
 
 private const val MIB = 1024 * 1024
 
 /** Player buffer sizes: durations in milliseconds and the byte cap the buffer never exceeds. */
 enum class BufferPreset(
+    @StringRes val labelRes: Int,
     val minMs: Int,
     val maxMs: Int,
     val startMs: Int,
     val afterRebufferMs: Int,
     val targetBytes: Int,
 ) {
-    SMALL(4_000, 12_000, 800, 2_000, 16 * MIB),
-    NORMAL(12_000, 30_000, 1_500, 3_000, 32 * MIB),
-    LARGE(30_000, 60_000, 2_500, 6_000, 64 * MIB),
+    SMALL(R.string.settings_buffer_small_value, 4_000, 12_000, 800, 2_000, 16 * MIB),
+    NORMAL(R.string.settings_buffer_normal_value, 12_000, 30_000, 1_500, 3_000, 32 * MIB),
+    LARGE(R.string.settings_buffer_large_value, 30_000, 60_000, 2_500, 6_000, 64 * MIB),
 }
 
 /** Which decoders a stream may use. Software falls back to hardware when it can't decode. */
-enum class DecoderChoice { HARDWARE, SOFTWARE }
+enum class DecoderChoice(@StringRes val labelRes: Int) {
+    HARDWARE(R.string.settings_decoder_hardware_value),
+    SOFTWARE(R.string.settings_decoder_software_value),
+}
 
 /** AUTO passes the stream's colour tags (range, colour space, HDR) to the decoder; STANDARD always uses SDR BT.709 limited range. */
-enum class ColourMode { AUTO, STANDARD }
+enum class ColourMode(@StringRes val labelRes: Int) {
+    AUTO(R.string.common_auto_value),
+    STANDARD(R.string.settings_colour_standard_value),
+}
 
 /** AUTO sends compressed surround audio to the TV or receiver when it supports it; OFF decodes it here. */
-enum class Passthrough { AUTO, OFF }
+enum class Passthrough(@StringRes val labelRes: Int) {
+    AUTO(R.string.common_auto_value),
+    OFF(R.string.common_off_value),
+}
 
 /** How the picture fills the screen. */
-enum class AspectMode(val label: String) {
-    FIT("Fit"),
-    STRETCH("Stretch"),
-    ZOOM("Zoom"),
-    RATIO_16_9("16:9"),
-    RATIO_4_3("4:3"),
+enum class AspectMode(@StringRes val labelRes: Int) {
+    FIT(R.string.player_aspect_fit_value),
+    STRETCH(R.string.player_aspect_stretch_value),
+    ZOOM(R.string.player_aspect_zoom_value),
+    RATIO_16_9(R.string.player_aspect_16_9_value),
+    RATIO_4_3(R.string.player_aspect_4_3_value),
 }
 
-enum class SubtitleSize(val label: String, val scale: Float) {
-    SMALL("Small", 0.8f),
-    NORMAL("Normal", 1f),
-    LARGE("Large", 1.25f),
-    EXTRA_LARGE("Extra large", 1.5f),
+enum class SubtitleSize(@StringRes val labelRes: Int, val scale: Float) {
+    SMALL(R.string.settings_subtitle_size_small_value, 0.8f),
+    NORMAL(R.string.settings_subtitle_size_normal_value, 1f),
+    LARGE(R.string.settings_subtitle_size_large_value, 1.25f),
+    EXTRA_LARGE(R.string.settings_subtitle_size_extra_large_value, 1.5f),
 }
 
-enum class SubtitleColour(val label: String, val argb: Int) {
-    WHITE("White", 0xFFFFFFFF.toInt()),
-    YELLOW("Yellow", 0xFFFFE14D.toInt()),
+enum class SubtitleColour(@StringRes val labelRes: Int, val argb: Int) {
+    WHITE(R.string.settings_subtitle_colour_white_value, 0xFFFFFFFF.toInt()),
+    YELLOW(R.string.settings_subtitle_colour_yellow_value, 0xFFFFE14D.toInt()),
 }
 
-enum class SubtitleBackground(val label: String, val argb: Int) {
-    NONE("None", 0x00000000),
-    SEE_THROUGH("See-through box", 0x99000000.toInt()),
-    BLACK("Black box", 0xFF000000.toInt()),
+enum class SubtitleBackground(@StringRes val labelRes: Int, val argb: Int) {
+    NONE(R.string.common_none_value, 0x00000000),
+    SEE_THROUGH(R.string.settings_subtitle_background_see_through_value, 0x99000000.toInt()),
+    BLACK(R.string.settings_subtitle_background_black_value, 0xFF000000.toInt()),
 }
 
-enum class SubtitleEdge(val label: String) {
-    OUTLINE("Outline"),
-    SHADOW("Shadow"),
-    NONE("None"),
+enum class SubtitleEdge(@StringRes val labelRes: Int) {
+    OUTLINE(R.string.settings_subtitle_edge_outline_value),
+    SHADOW(R.string.settings_subtitle_edge_shadow_value),
+    NONE(R.string.common_none_value),
 }
 
 /** The user's subtitle style; it replaces the stream's own subtitle colours and sizes. */
@@ -104,34 +119,37 @@ fun normaliseAudioDelay(ms: Int): Int {
 }
 
 /** "Off" for 0, otherwise a signed value such as "+150 ms" or "−50 ms" (with a real minus sign). */
-fun audioDelayText(ms: Int): String = when {
-    ms == 0 -> "Off"
-    ms > 0 -> "+$ms ms"
-    else -> "−${-ms} ms"
+fun audioDelayUiText(ms: Int): UiText = when {
+    ms == 0 -> UiText.Res(R.string.common_off_value)
+    ms > 0 -> UiText.Res(R.string.settings_audio_delay_ahead_value, listOf(ms))
+    else -> UiText.Res(R.string.settings_audio_delay_behind_value, listOf(-ms))
 }
 
-data class Language(val code: String, val name: String)
+fun audioDelayText(t: Texts, ms: Int): String = audioDelayUiText(ms).resolve(t)
+
+/** A language offered for audio and subtitle preferences; its name is written in the language shown (see `languageName`). */
+data class Language(val code: String)
 
 /** Languages offered for audio and subtitle preferences, in display order. */
 val PLAYBACK_LANGUAGES: List<Language> = listOf(
-    Language("en", "English"),
-    Language("es", "Spanish"),
-    Language("fr", "French"),
-    Language("de", "German"),
-    Language("it", "Italian"),
-    Language("pt", "Portuguese"),
-    Language("nl", "Dutch"),
-    Language("sv", "Swedish"),
-    Language("da", "Danish"),
-    Language("no", "Norwegian"),
-    Language("fi", "Finnish"),
-    Language("pl", "Polish"),
-    Language("el", "Greek"),
-    Language("tr", "Turkish"),
-    Language("ru", "Russian"),
-    Language("ar", "Arabic"),
-    Language("hi", "Hindi"),
-    Language("zh", "Chinese"),
-    Language("ja", "Japanese"),
-    Language("ko", "Korean"),
+    Language("en"),
+    Language("es"),
+    Language("fr"),
+    Language("de"),
+    Language("it"),
+    Language("pt"),
+    Language("nl"),
+    Language("sv"),
+    Language("da"),
+    Language("no"),
+    Language("fi"),
+    Language("pl"),
+    Language("el"),
+    Language("tr"),
+    Language("ru"),
+    Language("ar"),
+    Language("hi"),
+    Language("zh"),
+    Language("ja"),
+    Language("ko"),
 )

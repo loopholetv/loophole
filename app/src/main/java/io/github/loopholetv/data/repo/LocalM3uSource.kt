@@ -21,8 +21,8 @@ import java.io.OutputStream
 import java.time.Instant
 import java.util.UUID
 
-private const val COULD_NOT_OPEN = "Couldn't open the file."
-private const val COULD_NOT_READ = "Couldn't read the file."
+private const val COULD_NOT_OPEN = "Couldn't open the file." // not UI text
+private const val COULD_NOT_READ = "Couldn't read the file." // not UI text
 private const val TEMP_PREFIX = ".tmp-"
 private const val ORPHAN_AGE_MS = 10L * 60 * 1000
 
@@ -85,7 +85,7 @@ internal class LocalM3uOpener(
                 throw ImportFailure(ImportError.Unreachable, COULD_NOT_READ)
             }
             if (sniff.looksLikeMarkup) {
-                throw ImportFailure(ImportError.NotAPlaylist, "The file is a web page, not an M3U playlist")
+                throw ImportFailure(ImportError.NotAPlaylist, "The file is a web page, not an M3U playlist") // not UI text
             }
             LocalM3uSource(source, sniff.looksLikePlaylist, usedCopyFrom, copies = this@LocalM3uOpener.takeIf { usedCopyFrom == null })
         } catch (e: Throwable) {

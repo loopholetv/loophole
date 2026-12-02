@@ -2,7 +2,9 @@ package io.github.loopholetv
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import io.github.loopholetv.data.db.channelScopeFromArg
 import io.github.loopholetv.data.db.isChannelLocked
 import io.github.loopholetv.data.settings.orDefaultsOnError
+import io.github.loopholetv.i18n.wrapForLanguage
 import io.github.loopholetv.player.DisplayModeSwitcher
 import io.github.loopholetv.player.enterPictureInPicture
 import androidx.compose.runtime.remember
@@ -67,6 +70,16 @@ class MainActivity : ComponentActivity() {
     private var started = false
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapForLanguage(newBase))
+    }
+
+    /** A language or layout direction change is handled in place; one made on the TV's app-language page is adopted. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        (application as LoopholeApp).adoptSystemLanguage()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,7 +156,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settingsFlow = remember { app.container.settingsStore.settings.orDefaultsOnError() }
             // Starts from the stored settings, so a recreated activity opens in the right theme.
-            val settings by settingsFlow.collectAsState(initial = app.container.settingsSnapshot.current)
+            // The language starts from the synchronous mirror: the snapshot's default is "Follow the TV".
+            val initialSettings = remember {
+                val s = app.container.settingsSnapshot.current
+                s.copy(appearance = s.appearance.copy(language = app.container.appLocale.language))
+            }
+            val settings by settingsFlow.collectAsState(initial = initialSettings)
             // The window shows behind the app while it starts and returns: it takes the theme's
             // background, so a light theme doesn't flash dark. The opaque splash covers it, so then
             // the fill is skipped.

@@ -1,7 +1,10 @@
 package io.github.loopholetv.player
 
+import androidx.annotation.StringRes
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.HttpDataSource
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
@@ -16,26 +19,29 @@ private val UNREACHABLE_ERROR_CODES = setOf(
  * A user-facing message for a playback failure. Built only from [channelName] and fixed text, so it
  * never contains the stream URL (Media3 exception messages often do).
  */
-fun errorMessage(channelName: String, error: PlaybackException): String {
+fun errorMessage(channelName: String, error: PlaybackException): UiText {
     val causes = generateSequence<Throwable>(error) { it.cause }.take(MAX_CAUSE_DEPTH).toList()
     val httpCode = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
     val reason = when {
-        httpCode == 401 || httpCode == 403 -> "access denied by provider"
-        httpCode == 404 -> "stream not found"
-        httpCode == 429 || httpCode == 458 || httpCode == 509 ->
-            "provider connection limit reached (another device may be watching)"
+        httpCode == 401 || httpCode == 403 -> R.string.player_error_denied
+        httpCode == 404 -> R.string.player_error_not_found
+        httpCode == 429 || httpCode == 458 || httpCode == 509 -> R.string.player_error_limit
         httpCode != null -> GENERIC
-        error.errorCode in UNREACHABLE_ERROR_CODES || causes.any(::isUnreachable) -> "can't reach server"
+        error.errorCode in UNREACHABLE_ERROR_CODES || causes.any(::isUnreachable) -> R.string.player_error_unreachable
         else -> GENERIC
     }
-    return "$channelName: $reason"
+    return channelError(channelName, reason)
 }
 
 /** The message for a stream that failed for no particular reason. */
-fun cantPlayMessage(name: String): String = "$name: $GENERIC"
+fun cantPlayMessage(name: String): UiText = channelError(name, GENERIC)
+
+/** "<channel>: <reason>" as one text, so a language can order and punctuate it as it needs. */
+fun channelError(name: String, @StringRes reason: Int): UiText =
+    UiText.Res(R.string.player_error_with_channel, listOf(UiText.Raw(name), UiText.Res(reason)))
 
 private fun isUnreachable(t: Throwable): Boolean =
     t is UnknownHostException || t is SocketTimeoutException || t is ConnectException || t is NoRouteToHostException
 
-private const val GENERIC = "can't play this stream"
+private val GENERIC = R.string.player_error_cant_play
 private const val MAX_CAUSE_DEPTH = 16

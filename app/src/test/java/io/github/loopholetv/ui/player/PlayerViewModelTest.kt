@@ -1,5 +1,10 @@
 package io.github.loopholetv.ui.player
 
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.player.cantPlayMessage
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.splash.StartGate
 
 import android.view.KeyEvent
@@ -126,7 +131,8 @@ class PlayerViewModelTest {
             stop()
             play(channel)
         }
-        fun fail(id: Long, message: String) { _state.value = PlaybackState.Error(id, message) }
+        fun fail(id: Long, message: String) = fail(id, UiText.Raw(message))
+        fun fail(id: Long, message: UiText) { _state.value = PlaybackState.Error(id, message) }
         fun playing(id: Long) { _state.value = PlaybackState.Playing(id, StreamTags.NONE) }
 
         val log = mutableListOf<String>()
@@ -157,7 +163,7 @@ class PlayerViewModelTest {
         var aroundCalls = 0
         /** Custom labels (a renamed group); others fall back to [PlayerChannels.label]'s default. */
         var labels: Map<ChannelScope, String> = emptyMap()
-        override suspend fun label(scope: ChannelScope) = labels[scope] ?: scope.label()
+        override suspend fun label(scope: ChannelScope): UiText = labels[scope]?.let { UiText.Raw(it) } ?: scope.label()
         /** Visible channels only, like the DAO. */
         private fun inScope(scope: ChannelScope) = when (scope) {
             ChannelScope.All -> all.sortedBy { it.number }
@@ -540,7 +546,7 @@ class PlayerViewModelTest {
         key(vm, KeyEvent.KEYCODE_9)
         advanceTimeBy(NUMBER_ENTRY_IDLE_MS + 1)
         runCurrent()
-        assertEquals("No channel 99", vm.state().message)
+        assertEquals("No channel 99", vm.state().message?.resolve(EnglishTexts))
         assertEquals(1L, vm.channelId())
         advanceTimeBy(MESSAGE_MS + 1)
         runCurrent()
@@ -553,23 +559,23 @@ class PlayerViewModelTest {
         val news = ChannelScope.Group(1, "News")
         val vm = vm(playback, mixed, start = 1, scope = news, labels = mapOf(news to "Headlines"))
         runCurrent()
-        assertEquals("Headlines", vm.state().groupLabel)
+        assertEquals("Headlines", vm.state().groupLabel.resolve(EnglishTexts))
         key(vm, KeyEvent.KEYCODE_4) // channel 4 is in Sport: switches to All channels
         advanceTimeBy(NUMBER_ENTRY_IDLE_MS + 1)
         runCurrent()
-        assertEquals("All channels", vm.state().groupLabel)
+        assertEquals("All channels", vm.state().groupLabel.resolve(EnglishTexts))
     }
 
     @Test fun numberJumpOutsideGroupSwitchesToAllChannels() = runTest {
         val playback = FakePlayback()
         val vm = vm(playback, mixed, start = 1, scope = ChannelScope.Group(1, "News"))
         runCurrent()
-        assertEquals("News", vm.state().groupLabel)
+        assertEquals("News", vm.state().groupLabel.resolve(EnglishTexts))
         key(vm, KeyEvent.KEYCODE_4) // channel 4 is in Sport
         advanceTimeBy(NUMBER_ENTRY_IDLE_MS + 1)
         runCurrent()
         assertEquals(4L, vm.channelId())
-        assertEquals("All channels", vm.state().groupLabel)
+        assertEquals("All channels", vm.state().groupLabel.resolve(EnglishTexts))
         key(vm, chUp)
         settle()
         assertEquals("zapping now runs through all channels", 5L, vm.channelId())
@@ -700,7 +706,7 @@ class PlayerViewModelTest {
         key(vm, chUp); settle()
         key(vm, last)
         assertEquals(1L, vm.channelId())
-        assertEquals("News", vm.state().groupLabel)
+        assertEquals("News", vm.state().groupLabel.resolve(EnglishTexts))
     }
 
     @Test fun numberJumpOutsideFavouritesSwitchesToAllChannels() = runTest {
@@ -711,12 +717,12 @@ class PlayerViewModelTest {
         advanceTimeBy(NUMBER_ENTRY_IDLE_MS + 1)
         runCurrent()
         assertEquals(1L, vm.channelId())
-        assertEquals("Favourites", vm.state().groupLabel)
+        assertEquals("Favourites", vm.state().groupLabel.resolve(EnglishTexts))
         key(vm, KeyEvent.KEYCODE_2) // not a favourite
         advanceTimeBy(NUMBER_ENTRY_IDLE_MS + 1)
         runCurrent()
         assertEquals(2L, vm.channelId())
-        assertEquals("All channels", vm.state().groupLabel)
+        assertEquals("All channels", vm.state().groupLabel.resolve(EnglishTexts))
         key(vm, chUp)
         settle()
         assertEquals(3L, vm.channelId())
@@ -726,7 +732,7 @@ class PlayerViewModelTest {
         val playback = FakePlayback()
         val vm = vm(playback, mixed, start = 3, scope = ChannelScope.Favourites, favourites = listOf(mixed[0], mixed[2], mixed[4]))
         runCurrent()
-        assertEquals("Favourites", vm.state().groupLabel)
+        assertEquals("Favourites", vm.state().groupLabel.resolve(EnglishTexts))
         key(vm, chUp)
         settle()
         assertEquals(5L, vm.channelId())
@@ -828,7 +834,7 @@ class PlayerViewModelTest {
         runCurrent()
         playback.fail(1, "Ch 1: can't play this stream")
         runCurrent()
-        assertEquals("Ch 1: can't play this stream", vm.state().error)
+        assertEquals("Ch 1: can't play this stream", vm.state().error?.resolve(EnglishTexts))
         assertTrue("with the banner up, OK opens the full overlay", key(vm, ok))
         assertTrue(vm.state().overlayVisible)
         assertTrue(vm.onBack()) // bare video with the error card
@@ -848,12 +854,13 @@ class PlayerViewModelTest {
     }
 
     @Test fun sameChannelFromPreviewDoesNotReplay() = runTest {
-        val playback = FakePlayback(PlaybackState.Playing(1, StreamTags("FHD", "50 FPS", "STEREO")))
+        val tags = StreamTags(UiText.Res(R.string.player_tag_fhd), UiText.Res(R.string.player_tag_fps, listOf(50)), UiText.Res(R.string.player_tag_stereo))
+        val playback = FakePlayback(PlaybackState.Playing(1, tags))
         val vm = vm(playback)
         runCurrent()
         assertTrue("no reload of the previewing channel", playback.loads.isEmpty())
         assertEquals(0, playback.stops)
-        assertEquals(StreamTags("FHD", "50 FPS", "STEREO"), vm.state().tags)
+        assertEquals(tags, vm.state().tags)
     }
 
     @Test fun channelUpKeyAlwaysZaps() = runTest {
@@ -962,11 +969,11 @@ class PlayerViewModelTest {
         assertFalse(vm.state().favourite)
         vm.toggleFavourite()
         runCurrent()
-        assertEquals("Added to favourites", vm.state().message)
+        assertEquals("Added to favourites", vm.state().message?.resolve(EnglishTexts))
         assertTrue(vm.state().favourite)
         vm.toggleFavourite()
         runCurrent()
-        assertEquals("Removed from favourites", vm.state().message)
+        assertEquals("Removed from favourites", vm.state().message?.resolve(EnglishTexts))
         assertFalse(vm.state().favourite)
         advanceTimeBy(MESSAGE_MS + 1)
         runCurrent()
@@ -1036,7 +1043,7 @@ class PlayerViewModelTest {
         vm.playFromHistory(channel(3, "News"))
         runCurrent()
         assertEquals(3L, vm.channelId())
-        assertEquals("in scope: unchanged", "News", vm.state().groupLabel)
+        assertEquals("in scope: unchanged", "News", vm.state().groupLabel.resolve(EnglishTexts))
         vm.playFromHistory(channel(2, "Sport"))
         runCurrent()
         assertEquals(2L, vm.channelId())
@@ -1111,7 +1118,7 @@ class PlayerViewModelTest {
         vm.toggleFavourite(vm.optionsFor.value!!)
         vm.dismissOptions()
         runCurrent()
-        assertEquals("Added to favourites", vm.state().message)
+        assertEquals("Added to favourites", vm.state().message?.resolve(EnglishTexts))
         assertFalse("the current channel is unchanged", vm.state().favourite)
     }
 
@@ -1194,15 +1201,15 @@ class PlayerViewModelTest {
         val vm = vm(playback, start = 3)
         runCurrent()
         val oldName = vm.state().channel.displayName
-        playback.fail(3, "$oldName: can't play this stream")
+        playback.fail(3, cantPlayMessage(oldName))
         runCurrent()
-        assertEquals("$oldName: can't play this stream", vm.state().error)
+        assertEquals("$oldName: can't play this stream", vm.state().error?.resolve(EnglishTexts))
         openOptions(vm)
         vm.pickEdit(vm.optionsFor.value!!, ChannelEdit.Rename)
         source.edit(3) { it.copy(customName = "My Three") }
         vm.onEditDone()
         runCurrent()
-        assertEquals("My Three: can't play this stream", vm.state().error)
+        assertEquals("My Three: can't play this stream", vm.state().error?.resolve(EnglishTexts))
     }
 
     @Test fun renameOfATileUpdatesTheRow() = runTest {
@@ -1223,11 +1230,11 @@ class PlayerViewModelTest {
         val sport = ChannelScope.Group(1, "Sport")
         val vm = vm(FakePlayback(), mixed, start = 2, scope = sport, labels = mapOf(sport to "Football"))
         runCurrent()
-        assertEquals("Football", vm.state().groupLabel)
+        assertEquals("Football", vm.state().groupLabel.resolve(EnglishTexts))
         key(vm, chUp) // zapping within the group keeps the custom name
         settle()
         assertEquals(4L, vm.channelId())
-        assertEquals("Football", vm.state().groupLabel)
+        assertEquals("Football", vm.state().groupLabel.resolve(EnglishTexts))
     }
 
     @Test fun numberEntryUsesGuideNumber() = runTest {
@@ -1250,7 +1257,7 @@ class PlayerViewModelTest {
         key(vm, KeyEvent.KEYCODE_7) // hidden: unreachable by number
         advanceTimeBy(NUMBER_ENTRY_IDLE_MS + 1)
         runCurrent()
-        assertEquals("No channel 7", vm.state().message)
+        assertEquals("No channel 7", vm.state().message?.resolve(EnglishTexts))
         assertEquals(12L, vm.channelId())
         assertEquals(listOf(1L, 12L), playback.played)
     }
@@ -1414,6 +1421,7 @@ class PlayerViewModelTest {
     // --- Quick menu ---------------------------------------------------------------------
 
     private fun PlayerViewModel.menu() = quickMenu.value!!
+    private fun UiText?.en(): String? = this?.resolve(EnglishTexts)
     private fun PlayerViewModel.entry(item: QuickItem) = menu().entries.first { it.item == item }
     private fun PlayerViewModel.choices() = (menu().panel as QuickPanel.Choices).options
 
@@ -1508,9 +1516,9 @@ class PlayerViewModelTest {
         val vm = vm(playback)
         runCurrent()
         vm.onLongOk()
-        assertEquals("English", vm.entry(QuickItem.AUDIO).value)
+        assertEquals("English", vm.entry(QuickItem.AUDIO).value.en())
         vm.pickQuickItem(QuickItem.AUDIO)
-        assertEquals(listOf("English", "German"), vm.choices().map { it.label })
+        assertEquals(listOf("English", "German"), vm.choices().map { it.label.en() })
         assertEquals(listOf(true, false), vm.choices().map { it.selected })
         vm.pickChoice(QuickItem.AUDIO, vm.choices()[1].key)
         assertEquals(listOf(TrackType.AUDIO to TrackChoice.Pick(TrackId("a2", 0))), playback.selected)
@@ -1525,9 +1533,9 @@ class PlayerViewModelTest {
         val vm = vm(playback)
         runCurrent()
         vm.onLongOk()
-        assertEquals("English", vm.entry(QuickItem.SUBTITLES).value)
+        assertEquals("English", vm.entry(QuickItem.SUBTITLES).value.en())
         vm.pickQuickItem(QuickItem.SUBTITLES)
-        assertEquals(listOf("Off", "English"), vm.choices().map { it.label })
+        assertEquals(listOf("Off", "English"), vm.choices().map { it.label.en() })
         vm.pickChoice(QuickItem.SUBTITLES, vm.choices()[0].key)
         assertEquals(listOf(TrackType.TEXT to TrackChoice.Off), playback.selected)
     }
@@ -1538,12 +1546,12 @@ class PlayerViewModelTest {
         runCurrent()
         vm.onLongOk()
         vm.pickQuickItem(QuickItem.VIDEO)
-        assertEquals(listOf("Auto"), vm.choices().map { it.label })
+        assertEquals(listOf("Auto"), vm.choices().map { it.label.en() })
         playback._tracks.value = PlayerTracks.NONE.copy(
             video = listOf(TrackOption(TrackId("v", 0), "1080p", false), TrackOption(TrackId("v", 1), "720p", false)),
         )
         runCurrent()
-        assertEquals(listOf("Auto", "1080p", "720p"), vm.choices().map { it.label })
+        assertEquals(listOf("Auto", "1080p", "720p"), vm.choices().map { it.label.en() })
         vm.pickChoice(QuickItem.VIDEO, vm.choices()[2].key)
         assertEquals(listOf(TrackType.VIDEO to TrackChoice.Pick(TrackId("v", 1))), playback.selected)
         vm.pickQuickItem(QuickItem.VIDEO)
@@ -1571,13 +1579,13 @@ class PlayerViewModelTest {
         runCurrent()
         assertEquals("written once", 1, settingsWrites)
         assertEquals(1000, settings.value.audioDelayMs)
-        assertEquals("+1000 ms", vm.entry(QuickItem.AUDIO_DELAY).value)
+        assertEquals("+1000 ms", vm.entry(QuickItem.AUDIO_DELAY).value.en())
         repeat(45) { vm.stepAudioDelay(-1) }
         advanceTimeBy(AUDIO_DELAY_WRITE_MS + 1)
         runCurrent()
         assertEquals(2, settingsWrites)
         assertEquals(-1000, settings.value.audioDelayMs)
-        assertEquals("−1000 ms", vm.entry(QuickItem.AUDIO_DELAY).value)
+        assertEquals("−1000 ms", vm.entry(QuickItem.AUDIO_DELAY).value.en())
         vm.closePanel()
         assertEquals(QuickItem.AUDIO_DELAY, vm.menu().focus)
     }
@@ -1617,7 +1625,7 @@ class PlayerViewModelTest {
         aspectFailure = java.io.IOException("disk full")
         vm.onLongOk()
         vm.pickQuickItem(QuickItem.ASPECT)
-        vm.pickChoice(QuickItem.ASPECT, vm.choices().first { it.label == "Zoom" }.key)
+        vm.pickChoice(QuickItem.ASPECT, vm.choices().first { it.label.en() == "Zoom" }.key)
         runCurrent()
         assertEquals(AspectMode.STRETCH, vm.aspect.value)
         assertEquals(ASPECT_SAVE_FAILED, vm.state().message)
@@ -1629,7 +1637,7 @@ class PlayerViewModelTest {
         aspectFailure = kotlinx.coroutines.CancellationException("left")
         vm.onLongOk()
         vm.pickQuickItem(QuickItem.ASPECT)
-        vm.pickChoice(QuickItem.ASPECT, vm.choices().first { it.label == "Zoom" }.key)
+        vm.pickChoice(QuickItem.ASPECT, vm.choices().first { it.label.en() == "Zoom" }.key)
         runCurrent()
         assertNull("a cancelled save shows no error", vm.state().message)
     }
@@ -1639,7 +1647,7 @@ class PlayerViewModelTest {
         val vm = vm(FakePlayback())
         runCurrent()
         vm.onLongOk()
-        assertEquals("−150 ms", vm.entry(QuickItem.AUDIO_DELAY).value)
+        assertEquals("−150 ms", vm.entry(QuickItem.AUDIO_DELAY).value.en())
     }
 
     @Test fun aspectPickSavedForChannel() = runTest {
@@ -1648,13 +1656,13 @@ class PlayerViewModelTest {
         assertEquals(AspectMode.FIT, vm.aspect.value)
         vm.onLongOk()
         vm.pickQuickItem(QuickItem.ASPECT)
-        vm.pickChoice(QuickItem.ASPECT, vm.choices().first { it.label == "Zoom" }.key)
+        vm.pickChoice(QuickItem.ASPECT, vm.choices().first { it.label.en() == "Zoom" }.key)
         runCurrent()
         assertEquals(listOf(3L to AspectMode.ZOOM), aspectWrites)
         assertEquals(AspectMode.ZOOM, vm.aspect.value)
-        assertEquals("Zoom", vm.entry(QuickItem.ASPECT).value)
+        assertEquals("Zoom", vm.entry(QuickItem.ASPECT).value.en())
         vm.pickQuickItem(QuickItem.ASPECT)
-        vm.pickChoice(QuickItem.ASPECT, vm.choices().first { it.label == "Fit" }.key)
+        vm.pickChoice(QuickItem.ASPECT, vm.choices().first { it.label.en() == "Fit" }.key)
         runCurrent()
         assertEquals(3L to null, aspectWrites.last())
         assertEquals(AspectMode.FIT, vm.aspect.value)
@@ -1679,15 +1687,15 @@ class PlayerViewModelTest {
         val vm = vm(FakePlayback(), start = 3)
         runCurrent()
         vm.onLongOk()
-        assertEquals("Add to favourites", vm.entry(QuickItem.FAVOURITE).label)
+        assertEquals("Add to favourites", vm.entry(QuickItem.FAVOURITE).label.en())
         vm.pickQuickItem(QuickItem.FAVOURITE)
         runCurrent()
-        assertEquals("Remove from favourites", vm.entry(QuickItem.FAVOURITE).label)
+        assertEquals("Remove from favourites", vm.entry(QuickItem.FAVOURITE).label.en())
         assertEquals("the menu stays open on the tile", QuickItem.FAVOURITE, vm.menu().focus)
         assertTrue(vm.state().favourite)
         vm.pickQuickItem(QuickItem.FAVOURITE)
         runCurrent()
-        assertEquals("Add to favourites", vm.entry(QuickItem.FAVOURITE).label)
+        assertEquals("Add to favourites", vm.entry(QuickItem.FAVOURITE).label.en())
     }
 
     // --- Record, stop and extend from the quick menu -----------------------------------
@@ -1709,11 +1717,11 @@ class PlayerViewModelTest {
         val vm = vm(FakePlayback(), start = 3, schedule = schedule)
         runCurrent()
         vm.onLongOk()
-        assertEquals("Record now", vm.entry(QuickItem.RECORD).label)
+        assertEquals("Record now", vm.entry(QuickItem.RECORD).label.en())
         vm.pickQuickItem(QuickItem.RECORD)
         runCurrent()
         assertEquals(listOf("record:3"), schedule.calls)
-        assertEquals("Recording Ch 3", vm.state().message)
+        assertEquals("Recording Ch 3", vm.state().message?.resolve(EnglishTexts))
         assertNull("the menu closes", vm.quickMenu.value)
     }
 
@@ -1724,7 +1732,7 @@ class PlayerViewModelTest {
         vm.onLongOk()
         vm.pickQuickItem(QuickItem.RECORD)
         runCurrent()
-        assertEquals(listOf("Stop recording", "Extend 30 min"), vm.choices().map { it.label })
+        assertEquals(listOf("Stop recording", "Extend 30 min"), vm.choices().map { it.label.en() })
         assertTrue("nothing booked by opening the list", schedule.calls.isEmpty())
         vm.pickChoice(QuickItem.RECORD, vm.choices()[0].key)
         runCurrent()
@@ -1765,7 +1773,7 @@ class PlayerViewModelTest {
         onBooked.onLongOk()
         onBooked.pickQuickItem(QuickItem.RECORD)
         runCurrent()
-        assertEquals(listOf("Stop recording", "Extend 30 min"), onBooked.choices().map { it.label })
+        assertEquals(listOf("Stop recording", "Extend 30 min"), onBooked.choices().map { it.label.en() })
         val onSource = vm(FakePlayback(), start = 9, recordingChannels = flowOf(active.bookedChannelIds()))
         runCurrent()
         assertFalse(onSource.recording.value)
@@ -1787,7 +1795,7 @@ class PlayerViewModelTest {
         val vm = vm(FakePlayback(), start = 3, recordingChannels = flowOf(setOf(4L)))
         runCurrent()
         vm.onLongOk()
-        assertEquals("Record now", vm.entry(QuickItem.RECORD).label)
+        assertEquals("Record now", vm.entry(QuickItem.RECORD).label.en())
     }
 
     @Test fun sleepTimerChoicesStartAndCancel() = runTest {
@@ -1795,21 +1803,21 @@ class PlayerViewModelTest {
         val vm = vm(FakePlayback(), sleepTimer = timer)
         runCurrent()
         vm.onLongOk()
-        assertEquals("Off", vm.entry(QuickItem.SLEEP).value)
+        assertEquals("Off", vm.entry(QuickItem.SLEEP).value.en())
         vm.pickQuickItem(QuickItem.SLEEP)
-        vm.pickChoice(QuickItem.SLEEP, vm.choices().first { it.label == "30 min" }.key)
+        vm.pickChoice(QuickItem.SLEEP, vm.choices().first { it.label.en() == "30 min" }.key)
         assertEquals(SleepState.Running(30, 1_800_000), timer.state.value)
         runCurrent()
-        assertEquals("30 min left", vm.entry(QuickItem.SLEEP).value)
+        assertEquals("30 min left", vm.entry(QuickItem.SLEEP).value.en())
         advanceTimeBy(5 * 60_000L + 1)
         runCurrent()
-        assertEquals("the tile counts down", "25 min left", vm.entry(QuickItem.SLEEP).value)
+        assertEquals("the tile counts down", "25 min left", vm.entry(QuickItem.SLEEP).value.en())
         vm.pickQuickItem(QuickItem.SLEEP)
-        assertEquals("30 min", vm.choices().single { it.selected }.label)
-        vm.pickChoice(QuickItem.SLEEP, vm.choices().first { it.label == "Off" }.key)
+        assertEquals("30 min", vm.choices().single { it.selected }.label.en())
+        vm.pickChoice(QuickItem.SLEEP, vm.choices().first { it.label.en() == "Off" }.key)
         assertEquals(SleepState.Off, timer.state.value)
         runCurrent()
-        assertEquals("Off", vm.entry(QuickItem.SLEEP).value)
+        assertEquals("Off", vm.entry(QuickItem.SLEEP).value.en())
     }
 
     @Test fun sleepWarningFlagChangesOnlyAtTheWarning() = runTest {
@@ -1936,12 +1944,12 @@ class PlayerViewModelTest {
         runCurrent()
         assertNull("no count while not casting", vm.castingFollowers.value)
         vm.onLongOk()
-        assertEquals("Cast to all TVs", vm.entry(QuickItem.CAST).label)
+        assertEquals("Cast to all TVs", vm.entry(QuickItem.CAST).label.en())
         vm.pickQuickItem(QuickItem.CAST)
         runCurrent()
         assertEquals(1, cast.starts)
         assertEquals("the menu stays open on the tile", QuickItem.CAST, vm.menu().focus)
-        assertEquals("Stop casting", vm.entry(QuickItem.CAST).label)
+        assertEquals("Stop casting", vm.entry(QuickItem.CAST).label.en())
         assertEquals(0, vm.castingFollowers.value)
         cast.current.value = CastState.Casting(1)
         runCurrent()
@@ -1954,7 +1962,7 @@ class PlayerViewModelTest {
         runCurrent()
         assertEquals(listOf(StopReason.STOPPED), cast.stops)
         assertEquals(1, cast.starts)
-        assertEquals("Cast to all TVs", vm.entry(QuickItem.CAST).label)
+        assertEquals("Cast to all TVs", vm.entry(QuickItem.CAST).label.en())
         assertNull(vm.castingFollowers.value)
     }
 
@@ -1963,14 +1971,14 @@ class PlayerViewModelTest {
         val vm = vm(FakePlayback(), start = 3, cast = cast)
         runCurrent()
         vm.onLongOk()
-        assertEquals("Cast to all TVs", vm.entry(QuickItem.CAST).label)
+        assertEquals("Cast to all TVs", vm.entry(QuickItem.CAST).label.en())
         // Started or stopped elsewhere (the TVs list, the guide): the open menu follows.
         cast.current.value = CastState.Casting(2)
         runCurrent()
-        assertEquals("Stop casting", vm.entry(QuickItem.CAST).label)
+        assertEquals("Stop casting", vm.entry(QuickItem.CAST).label.en())
         cast.current.value = CastState.Off
         runCurrent()
-        assertEquals("Cast to all TVs", vm.entry(QuickItem.CAST).label)
+        assertEquals("Cast to all TVs", vm.entry(QuickItem.CAST).label.en())
     }
 
     @Test fun externalChannelStopsCastBeforeHandOff() = runTest {
@@ -2007,7 +2015,7 @@ class PlayerViewModelTest {
         runCurrent()
         assertEquals(listOf(3L), playback.handOffs)
         assertTrue(events.isEmpty())
-        assertEquals("Couldn't open this channel in the other player.", vm.state().message)
+        assertEquals("Couldn't open this channel in the other player.", vm.state().message?.resolve(EnglishTexts))
         assertFalse(vm.exitToGuide.value)
         assertEquals(emptyList<Long>(), playback.played)
     }
@@ -2068,7 +2076,7 @@ class PlayerViewModelTest {
         val vm = vm(playback, start = 3)
         runCurrent()
         vm.onExternalFailed()
-        assertEquals("That player isn't installed any more. Playing here instead.", vm.state().message)
+        assertEquals("That player isn't installed any more. Playing here instead.", vm.state().message?.resolve(EnglishTexts))
         assertEquals(listOf(3L), playback.played)
         assertFalse(vm.exitToGuide.value)
     }
@@ -2109,7 +2117,7 @@ class PlayerViewModelTest {
         runCurrent()
         assertFalse(vm.streamInfoShown.value)
         vm.onLongOk()
-        assertNull(vm.entry(QuickItem.STREAM_INFO).value)
+        assertNull(vm.entry(QuickItem.STREAM_INFO).value.en())
         vm.pickQuickItem(QuickItem.STREAM_INFO)
         assertNull("the menu closes", vm.quickMenu.value)
         assertTrue(vm.streamInfoShown.value)
@@ -2384,7 +2392,7 @@ class PlayerViewModelTest {
         val playback = FakePlayback()
         val vm = catchupVm(playback, start = 2)
         assertTrue(key(vm, rw))
-        assertEquals("This channel has no catch-up.", vm.state().message)
+        assertEquals("This channel has no catch-up.", vm.state().message?.resolve(EnglishTexts))
         assertEquals(emptyList<ArchiveRequest>(), playback.archives)
     }
 

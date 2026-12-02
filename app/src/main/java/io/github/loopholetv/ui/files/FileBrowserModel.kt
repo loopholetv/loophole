@@ -1,12 +1,14 @@
 package io.github.loopholetv.ui.files
 
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 /** A place the browser starts from. [alwaysReadable]: the Loophole folder (app-specific, no permission). */
-data class FileRoot(val label: String, val dir: File, val alwaysReadable: Boolean)
+data class FileRoot(val label: UiText, val dir: File, val alwaysReadable: Boolean)
 
 data class FileEntry(val name: String, val file: File, val isDir: Boolean)
 
@@ -17,14 +19,14 @@ sealed interface FileBrowserUi {
     data class Roots(val roots: List<FileRoot>) : FileBrowserUi
 
     /** [hint]: shown when nothing is listed (unreadable or empty folder). */
-    data class Folder(val root: FileRoot, val dir: File, val entries: List<FileEntry>, val hint: String?) : FileBrowserUi
+    data class Folder(val root: FileRoot, val dir: File, val entries: List<FileEntry>, val hint: UiText?) : FileBrowserUi
 }
 
-internal const val NO_PLAYLIST_FILES = "No playlist files here"
+internal val NO_PLAYLIST_FILES = UiText.Res(R.string.files_no_playlists)
 
-internal fun copyHint(loopholePath: String?) =
-    if (loopholePath.isNullOrEmpty()) "Can't read this folder. Copy the file into the Loophole folder."
-    else "Can't read this folder. Copy the file into the Loophole folder: $loopholePath"
+internal fun copyHint(loopholePath: String?): UiText =
+    if (loopholePath.isNullOrEmpty()) UiText.Res(R.string.files_copy_hint)
+    else UiText.Res(R.string.files_copy_hint_path, listOf(loopholePath))
 
 internal val PLAYLIST_EXTENSIONS = setOf("m3u", "m3u8", "txt")
 
@@ -40,8 +42,8 @@ class FileBrowserModel(
     private val roots: () -> List<FileRoot>,
     private val list: (File) -> List<File>?,
     private val extensions: Set<String> = PLAYLIST_EXTENSIONS,
-    private val emptyHint: String = NO_PLAYLIST_FILES,
-    private val unreadableHint: String? = null,
+    private val emptyHint: UiText = NO_PLAYLIST_FILES,
+    private val unreadableHint: UiText? = null,
 ) {
     private val _state = MutableStateFlow<FileBrowserUi>(FileBrowserUi.Loading)
     private var knownRoots: List<FileRoot>? = null

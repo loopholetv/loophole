@@ -41,7 +41,15 @@ import java.util.concurrent.atomic.AtomicReference
 /** What the coordinator asks the viewer. */
 sealed interface RecordPrompt {
     /** A recording is about to take the stream from the player or the cast ([stops]). [channel] is empty when the channel is locked and hidden. */
-    data class Warning(val id: Long, val channel: String, val title: String, val stops: Use, val secondsLeft: Int) : RecordPrompt
+    data class Warning(
+        val id: Long,
+        val channel: String,
+        val title: String,
+        val stops: Use,
+        val secondsLeft: Int,
+        /** The channel is locked: [channel] and [title] are empty and the screen shows a stand-in name. */
+        val locked: Boolean = false,
+    ) : RecordPrompt
 
     /** A recording holds the stream that playing [pending] (null: a film or episode) would need. */
     data class HoldsStream(
@@ -68,12 +76,9 @@ enum class PromptChoice { KEEP_WATCHING, SWITCH_NOW, STOP_RECORDING, CANCEL }
 /** How long a run that reached its deadline gets to end on its own before the STOP alarm stops it. */
 private const val STOP_GRACE_MS = 30_000L
 
-/** What a take-stream warning and the recording notification call a programme whose channel is locked. */
-internal const val LOCKED_TITLE = "A recording"
-
-/** The title a notification may show for [r]: [LOCKED_TITLE] when its channel has a lock, whatever the PIN state. */
-internal suspend fun LockDao.notificationTitle(r: RecordingEntity): String =
-    if (failClosed { isChannelLocked(r.playlistId, r.channelKey) }) LOCKED_TITLE else r.title
+/** Whether a notification must name [r] by a stand-in: its channel has a lock, whatever the PIN state. */
+internal suspend fun LockDao.notificationLocked(r: RecordingEntity): Boolean =
+    failClosed { isChannelLocked(r.playlistId, r.channelKey) }
 private const val TICK_MS = 1_000L
 
 /** How long a START alarm keeps the TV awake for the run to reach the recorder (the service then holds it). */
@@ -396,7 +401,7 @@ class RecordingCoordinator(
     private suspend fun startAtAlarm(id: Long) {
         val r = dao.recording(id) ?: return
         if (r.state != RecordingState.SCHEDULED || runner.active.value.containsKey(id)) return
-        val noteTitle = locks.notificationTitle(r)
+        val noteLocked = locks.notificationLocked(r)
         var warning: CompletableDeferred<PromptChoice>? = null
         var clash = false
         var decide = false
@@ -408,7 +413,7 @@ class RecordingCoordinator(
             // Whoever handles the start ends this hold when the start settles (see unclaim).
             if (startHolds.add(id)) {
                 startLock.hold(id, START_LOCK_MS)
-                service.started(id, noteTitle)
+                service.started(id, if (noteLocked) "" else r.title, noteLocked)
             }
         }
         when {
@@ -593,9 +598,9 @@ class RecordingCoordinator(
         // The warning takes the prompt's place: a question it hides could never be answered, so it counts as Cancel.
         holding.get()?.answer?.complete(PromptChoice.CANCEL)
         val hidden = locks.isChannelLockedNow(isUnlocked(), r.playlistId, r.channelKey)
-        // A locked channel is named by nothing: no channel name and no programme title, only "A recording".
+        // A locked channel is named by nothing: no channel name and no programme title, only the stand-in.
         _prompt.value = if (hidden) {
-            RecordPrompt.Warning(r.id, "", LOCKED_TITLE, stops, secondsUntil(deadline))
+            RecordPrompt.Warning(r.id, "", "", stops, secondsUntil(deadline), locked = true)
         } else {
             RecordPrompt.Warning(r.id, r.channelName, r.title, stops, secondsUntil(deadline))
         }

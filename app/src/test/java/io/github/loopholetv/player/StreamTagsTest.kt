@@ -2,6 +2,9 @@ package io.github.loopholetv.player
 
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,14 +25,19 @@ class StreamTagsTest {
         .setChannelCount(channels)
         .build()
 
+    /** The badges as the English screen shows them. */
+    private fun StreamTags.english() = listOf(resolution, fps, audio).map { it?.resolve(EnglishTexts) }
+
+    private fun UiText?.english() = this?.resolve(EnglishTexts)
+
     @Test
     fun fullHdFiftyStereo() {
-        assertEquals(StreamTags("FHD", "50 FPS", "STEREO"), streamTags(video(1920, 1080, 50f), audio(2)))
+        assertEquals(listOf("FHD", "50 FPS", "STEREO"), streamTags(video(1920, 1080, 50f), audio(2)).english())
     }
 
     @Test
     fun hdRoundsFrameRate() {
-        assertEquals(StreamTags("HD", "30 FPS", null), streamTags(video(1280, 720, 29.97f), null))
+        assertEquals(listOf("HD", "30 FPS", null), streamTags(video(1280, 720, 29.97f), null).english())
     }
 
     @Test
@@ -41,7 +49,7 @@ class StreamTagsTest {
     fun resolutionThresholds() {
         val cases = mapOf(2160 to "4K", 4320 to "4K", 1080 to "FHD", 1440 to "FHD", 720 to "HD", 719 to "SD", 576 to "SD")
         cases.forEach { (height, expected) ->
-            assertEquals("height $height", expected, streamTags(video(height * 16 / 9, height), null).resolution)
+            assertEquals("height $height", expected, streamTags(video(height * 16 / 9, height), null).resolution.english())
         }
     }
 
@@ -55,7 +63,7 @@ class StreamTagsTest {
     fun audioChannelLayouts() {
         val cases = mapOf(1 to "MONO", 2 to "STEREO", 6 to "5.1", 8 to "7.1", 3 to null, Format.NO_VALUE to null)
         cases.forEach { (channels, expected) ->
-            assertEquals("channels $channels", expected, streamTags(null, audio(channels)).audio)
+            assertEquals("channels $channels", expected, streamTags(null, audio(channels)).audio.english())
         }
     }
 }

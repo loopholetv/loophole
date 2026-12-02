@@ -11,6 +11,8 @@ import io.github.loopholetv.data.vod.SAVE_INTERVAL_MS
 import io.github.loopholetv.data.vod.VodKind
 import io.github.loopholetv.data.vod.VodPlayable
 import io.github.loopholetv.data.vod.VodRef
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.player.VOD_CHANNEL_ID
@@ -41,8 +43,6 @@ sealed interface RecordingPlayerEvent {
     /** The recording ended while the viewer was at its end: carry on with the live channel. */
     data class OpenLive(val channelId: Long) : RecordingPlayerEvent
 }
-
-const val CANT_PLAY_RECORDING = "Can't play this recording right now."
 
 /** The viewer follows the live channel when the recording finishes this close to where they are. */
 internal const val LIVE_HANDOVER_WITHIN_MS = 30_000L
@@ -89,8 +89,8 @@ class RecordingPlayerViewModel(
     private val _recording = MutableStateFlow(false)
     val recording: StateFlow<Boolean> = _recording.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _error = MutableStateFlow<UiText?>(null)
+    val error: StateFlow<UiText?> = _error.asStateFlow()
 
     private val _events = MutableSharedFlow<RecordingPlayerEvent>(extraBufferCapacity = 2)
     val events: SharedFlow<RecordingPlayerEvent> = _events.asSharedFlow()
@@ -144,7 +144,7 @@ class RecordingPlayerViewModel(
     }
 
     private fun fail() {
-        _error.value = CANT_PLAY_RECORDING
+        _error.value = UiText.Res(R.string.record_cant_play)
     }
 
     private suspend fun load(now: Long): Boolean {
@@ -318,7 +318,7 @@ class RecordingPlayerViewModel(
     }
 
     private fun refreshBar(position: Long, now: Long) {
-        _bar.value = vodBarUi(title, position, lengthMs(now), batcher.pending, playback.paused.value)
+        _bar.value = vodBarUi(UiText.Raw(title), position, lengthMs(now), batcher.pending, playback.paused.value)
     }
 
     override fun onCleared() {

@@ -1,5 +1,8 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.EnglishTexts
 import androidx.media3.common.Player
 import io.github.loopholetv.data.db.VodProgressDao
 import io.github.loopholetv.data.db.VodProgressEntity
@@ -99,7 +102,7 @@ class VodPlayerViewModelTest {
             _state.value = PlaybackState.Playing(VOD_CHANNEL_ID, StreamTags.NONE)
         }
         fun ended() { _mode.value = (_mode.value as PlayMode.Vod).copy(ended = true) }
-        fun fail() { _state.value = PlaybackState.Error(VOD_CHANNEL_ID, "The Film: can't play this stream") }
+        fun fail() { _state.value = PlaybackState.Error(VOD_CHANNEL_ID, UiText.Raw("The Film: can't play this stream")) }
     }
 
     private class Rig(val playback: FakePlayback, val dao: FakeProgressDao, val vm: VodPlayerViewModel, val events: MutableList<VodPlayerEvent>)
@@ -140,7 +143,7 @@ class VodPlayerViewModelTest {
             VodPlayerViewModel(
                 start, startMs, playback, items, progress,
                 next = next,
-                label = { "Next: ${it.key}" },
+                label = { UiText.Raw("Next: ${it.key}") },
                 autoPlay = { autoPlay },
                 beforePlay = beforePlay,
                 prefetchNext = prefetchNext,
@@ -232,7 +235,7 @@ class VodPlayerViewModelTest {
         val gate = kotlinx.coroutines.CompletableDeferred<VodPlayable?>()
         val playback = FakePlayback()
         val progress = VodProgressRepository(FakeProgressDao()) { Instant.ofEpochSecond(1_000_000) }
-        val vm = main.keep(VodPlayerViewModel(ref, 0, playback, { gate.await() }, progress, { null }, { "" }, { true }) { testScheduler.currentTime })
+        val vm = main.keep(VodPlayerViewModel(ref, 0, playback, { gate.await() }, progress, { null }, { UiText.Raw("") }, { true }) { testScheduler.currentTime })
         runCurrent()
         vm.onBack()
         gate.complete(item)
@@ -350,7 +353,7 @@ class VodPlayerViewModelTest {
         runCurrent()
         r.playback.fail()
         runCurrent()
-        assertEquals("The Film: can't play this stream", r.vm.error.value)
+        assertEquals("The Film: can't play this stream", r.vm.error.value?.resolve(EnglishTexts))
         r.vm.retry()
         runCurrent()
         assertEquals(item to 42_000L, r.playback.opened.last())
@@ -360,13 +363,13 @@ class VodPlayerViewModelTest {
     @Test fun missingItemShowsAnError() = runTest(dispatcher) {
         val r = rig(playable = null)
         assertTrue(r.playback.opened.isEmpty())
-        assertTrue(r.vm.error.value != null)
+        assertEquals("This title: can't play this stream", r.vm.error.value?.resolve(EnglishTexts))
     }
 
     @Test fun aspectCyclesForTheSessionAndOptionsListIt() = runTest(dispatcher) {
         val r = rig()
         assertEquals(AspectMode.FIT, r.vm.aspect.value)
-        r.vm.options().single { it.label.startsWith("Aspect ratio") }.onClick()
+        r.vm.options(EnglishTexts).single { it.label == "Aspect ratio: Fit" }.onClick()
         assertEquals(AspectMode.STRETCH, r.vm.aspect.value)
         repeat(AspectMode.entries.size - 1) { r.vm.cycleAspect() }
         assertEquals(AspectMode.FIT, r.vm.aspect.value)
@@ -393,11 +396,11 @@ class VodPlayerViewModelTest {
     @Test fun endOfEpisodeShowsCountdownThenStartsNext() = runTest(dispatcher) {
         val r = rig(start = episode(1))
         endEpisode(r)
-        assertEquals(AutoNextUi.Countdown("Next: e2", COUNTDOWN_SECONDS), r.vm.autoNext.value)
+        assertEquals(AutoNextUi.Countdown(UiText.Raw("Next: e2"), COUNTDOWN_SECONDS), r.vm.autoNext.value)
         assertEquals(1, r.playback.stops)
         assertTrue(r.dao.last("e1").watched)
         passTime(r, 5_000)
-        assertEquals(AutoNextUi.Countdown("Next: e2", COUNTDOWN_SECONDS - 5), r.vm.autoNext.value)
+        assertEquals(AutoNextUi.Countdown(UiText.Raw("Next: e2"), COUNTDOWN_SECONDS - 5), r.vm.autoNext.value)
         assertEquals(listOf("e1"), r.openedKeys())
         passTime(r, 5_000)
         assertEquals(episodeItem(episode(2)) to 0L, r.playback.opened.last())
@@ -420,7 +423,7 @@ class VodPlayerViewModelTest {
         r.playback.playing(null, at = 5_000_000)
         passTime(r, SAVE_INTERVAL_MS)
         endEpisode(r, at = 5_000_000, durationMs = null)
-        assertEquals(AutoNextUi.Countdown("Next: e2", COUNTDOWN_SECONDS), r.vm.autoNext.value)
+        assertEquals(AutoNextUi.Countdown(UiText.Raw("Next: e2"), COUNTDOWN_SECONDS), r.vm.autoNext.value)
         assertEquals(0L, r.dao.last("e1").positionMs)
         passTime(r, COUNTDOWN_SECONDS * 1_000L)
         assertEquals(listOf("e1", "e2"), r.openedKeys())
@@ -721,7 +724,7 @@ class VodPlayerViewModelTest {
         )
         assertEquals(listOf(episode(6)), asked)
         endEpisode(r)
-        assertEquals(AutoNextUi.Countdown("Next: e7", COUNTDOWN_SECONDS), r.vm.autoNext.value)
+        assertEquals(AutoNextUi.Countdown(UiText.Raw("Next: e7"), COUNTDOWN_SECONDS), r.vm.autoNext.value)
         assertTrue(r.events.isEmpty())
     }
 

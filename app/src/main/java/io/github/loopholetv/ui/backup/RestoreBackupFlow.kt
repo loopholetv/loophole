@@ -1,11 +1,13 @@
 package io.github.loopholetv.ui.backup
 
+import io.github.loopholetv.R
 import io.github.loopholetv.backup.BackupRead
 import io.github.loopholetv.backup.BackupRestored
 import io.github.loopholetv.backup.BackupSource
 import io.github.loopholetv.backup.backupProblemText
 import io.github.loopholetv.backup.backupRestoredText
 import io.github.loopholetv.backup.restoreConfirmBody
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.setup.discardFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -17,10 +19,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.ZoneId
-import java.util.Locale
 
-private const val RESTORE_FAILED = "Couldn't restore the backup"
-private const val WRONG_PASSWORD = "Wrong password"
+private val RESTORE_FAILED = UiText.Res(R.string.backup_restore_failed)
+private val WRONG_PASSWORD = UiText.Res(R.string.backup_wrong_password)
 
 /** Where the restore-a-backup flow is. */
 sealed interface RestoreStep {
@@ -31,13 +32,13 @@ sealed interface RestoreStep {
     data object Checking : RestoreStep
 
     /** [error] is why the last password was refused, or null for a first try. */
-    data class Password(val error: String?) : RestoreStep
+    data class Password(val error: UiText?) : RestoreStep
 
-    data class Confirm(val body: String) : RestoreStep
+    data class Confirm(val body: UiText) : RestoreStep
 
     data object Restoring : RestoreStep
 
-    data class Done(val message: String, val restored: Boolean) : RestoreStep
+    data class Done(val message: UiText, val restored: Boolean) : RestoreStep
 }
 
 /**
@@ -53,7 +54,6 @@ class RestoreBackupFlow(
     private val askPin: suspend () -> Boolean,
     private val zone: () -> ZoneId,
     private val scope: CoroutineScope,
-    private val locale: Locale = Locale.getDefault(),
 ) {
     private val _step = MutableStateFlow<RestoreStep>(RestoreStep.Pick)
     val step: StateFlow<RestoreStep> = _step.asStateFlow()
@@ -88,7 +88,7 @@ class RestoreBackupFlow(
                             close()
                             return@guarded null
                         }
-                        RestoreStep.Confirm(restoreConfirmBody(r.info, zone(), locale))
+                        RestoreStep.Confirm(restoreConfirmBody(r.info, zone()))
                     }
                     BackupRead.NeedsPassword -> RestoreStep.Password(null)
                     BackupRead.WrongPassword -> RestoreStep.Password(WRONG_PASSWORD)

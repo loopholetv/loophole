@@ -1,5 +1,6 @@
 package io.github.loopholetv.record
 
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.cast.CastPeer
 import io.github.loopholetv.cast.CastStatus
 import io.github.loopholetv.cast.net.LocalHttpServer
@@ -38,7 +39,7 @@ class RecordingsRouteTest {
         val files = HashMap<String, ByteArray>()
         var sizeCalls = 0
         override val id = "mem"
-        override val label = "Memory"
+        override val label = UiText.Raw("Memory")
         override suspend fun test() = StorageResult.Ok
         override suspend fun freeBytes(): Long? = null
         override suspend fun openAppend(name: String): OutputStream = throw UnsupportedOperationException()

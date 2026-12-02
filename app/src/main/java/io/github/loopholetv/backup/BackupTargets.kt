@@ -10,8 +10,8 @@ import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
-import io.github.loopholetv.ui.files.LOOPHOLE_FOLDER
-import io.github.loopholetv.ui.files.USB_DRIVE
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.ui.files.isTreePickerAvailable
 import io.github.loopholetv.ui.files.removableVolumes
 import java.io.File
@@ -23,7 +23,6 @@ import java.io.OutputStream
 import java.time.LocalDate
 
 private const val NAME_PREFIX = "loophole-backup-"
-private const val DOWNLOAD_LABEL = "Download"
 private const val PART_SUFFIX = ".part"
 
 /**
@@ -41,18 +40,22 @@ fun backupFileName(date: LocalDate, taken: Set<String>): String {
 /** A place a backup can be saved. */
 sealed interface BackupTarget {
     /** What the person is told the backup was saved to. */
-    val label: String
+    val label: UiText
 
-    /** The root of a folder on a USB drive that was picked earlier. */
-    data class UsbTree(val uri: Uri, override val label: String) : BackupTarget
+    /** The root of a folder on a USB drive that was picked earlier; [name] is the drive's own name. */
+    data class UsbTree(val uri: Uri, val name: UiText) : BackupTarget {
+        override val label get() = name
+    }
 
     /** The shared Download folder. */
     data object Downloads : BackupTarget {
-        override val label get() = DOWNLOAD_LABEL
+        override val label get() = UiText.Res(R.string.backup_download_target)
     }
 
     /** Loophole's own folder on shared storage, which needs no permission. */
-    data class Folder(val dir: File, override val label: String) : BackupTarget
+    data class Folder(val dir: File) : BackupTarget {
+        override val label get() = UiText.Res(R.string.files_loophole_folder)
+    }
 }
 
 /**
@@ -84,7 +87,7 @@ class BackupTargets(
     fun saveTargets(usbTreeUri: String): List<BackupTarget> = buildList {
         usbTree(usbTreeUri)?.let { add(it) }
         add(BackupTarget.Downloads)
-        context.getExternalFilesDir(null)?.let { add(BackupTarget.Folder(it, LOOPHOLE_FOLDER)) }
+        context.getExternalFilesDir(null)?.let { add(BackupTarget.Folder(it)) }
     }
 
     private fun usbTree(stored: String): BackupTarget.UsbTree? {
@@ -94,7 +97,7 @@ class BackupTargets(
         if (!granted) return null
         val tree = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull() ?: return null
         if (!runCatching { tree.exists() && tree.canWrite() }.getOrDefault(false)) return null
-        return BackupTarget.UsbTree(uri, tree.name?.takeIf { it.isNotBlank() } ?: USB_DRIVE)
+        return BackupTarget.UsbTree(uri, tree.name?.takeIf { it.isNotBlank() }?.let { UiText.Raw(it) } ?: UiText.Res(R.string.files_usb_drive))
     }
 
     /** True when a USB drive can be picked here: one is mounted and a real folder picker exists. */
@@ -111,11 +114,11 @@ class BackupTargets(
     }
 
     private fun createInTree(uri: Uri, date: LocalDate): BackupDestination {
-        val tree = DocumentFile.fromTreeUri(context, uri)?.takeIf { it.exists() } ?: throw FileNotFoundException("The folder is gone")
+        val tree = DocumentFile.fromTreeUri(context, uri)?.takeIf { it.exists() } ?: throw FileNotFoundException("The folder is gone") // not UI text
         val name = backupFileName(date, tree.listFiles().mapNotNull { it.name }.toSet())
-        val doc = tree.createFile(BackupFile.MIME, name) ?: throw FileNotFoundException("Couldn't create the file")
+        val doc = tree.createFile(BackupFile.MIME, name) ?: throw FileNotFoundException("Couldn't create the file") // not UI text
         val stream = try {
-            context.contentResolver.openOutputStream(doc.uri, "w") ?: throw IOException("Couldn't open the file")
+            context.contentResolver.openOutputStream(doc.uri, "w") ?: throw IOException("Couldn't open the file") // not UI text
         } catch (e: Exception) {
             runCatching { doc.delete() }
             throw e
@@ -134,9 +137,9 @@ class BackupTargets(
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val row = resolver.insert(collection, values) ?: throw IOException("Couldn't create the file")
+        val row = resolver.insert(collection, values) ?: throw IOException("Couldn't create the file") // not UI text
         val stream = try {
-            resolver.openOutputStream(row, "w") ?: throw IOException("Couldn't open the file")
+            resolver.openOutputStream(row, "w") ?: throw IOException("Couldn't open the file") // not UI text
         } catch (e: Exception) {
             runCatching { resolver.delete(row, null, null) }
             throw e
@@ -145,7 +148,7 @@ class BackupTargets(
             name, stream,
             commit = {
                 val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                if (resolver.update(row, done, null, null) < 1) throw IOException("Couldn't finish the file")
+                if (resolver.update(row, done, null, null) < 1) throw IOException("Couldn't finish the file") // not UI text
             },
             discard = { runCatching { resolver.delete(row, null, null) } },
         )
@@ -170,14 +173,14 @@ class BackupTargets(
 
     /** Written beside its final name and renamed into place by [BackupDestination.commit]. */
     private fun createInDirectory(dir: File, date: LocalDate): BackupDestination {
-        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Couldn't open the folder")
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Couldn't open the folder") // not UI text
         val name = backupFileName(date, dir.list().orEmpty().toSet())
         val final = File(dir, name)
         val part = File(dir, name + PART_SUFFIX)
         val stream = SyncedOutput(part, sync)
         return BackupDestination(
             name, stream,
-            commit = { if (!part.renameTo(final)) throw IOException("Couldn't finish the file") },
+            commit = { if (!part.renameTo(final)) throw IOException("Couldn't finish the file") }, // not UI text
             discard = { part.delete() },
         )
     }
@@ -211,18 +214,18 @@ private fun fsync(fd: FileDescriptor) {
  * A short reason a save failed, from the exception's type and errno only (its message may hold
  * paths); null when none fits.
  */
-internal fun saveFailureReason(e: Throwable, target: BackupTarget): String? {
+internal fun saveFailureReason(e: Throwable, target: BackupTarget): UiText? {
     val chain = generateSequence(e) { it.cause }.take(8).toList()
     val errnos = chain.filterIsInstance<android.system.ErrnoException>().map { it.errno }
     fun has(code: Int) = code in errnos
     return when {
-        has(android.system.OsConstants.ENOSPC) -> "There's no space left."
+        has(android.system.OsConstants.ENOSPC) -> UiText.Res(R.string.backup_no_space)
         target is BackupTarget.UsbTree && (
             chain.any { it is java.io.FileNotFoundException } ||
                 has(android.system.OsConstants.ENODEV) || has(android.system.OsConstants.ENOENT) || has(android.system.OsConstants.EIO)
-            ) -> "The USB drive was removed."
+            ) -> UiText.Res(R.string.backup_usb_removed)
         chain.any { it is SecurityException } || has(android.system.OsConstants.EACCES) || has(android.system.OsConstants.EROFS) ->
-            "Loophole can't write here."
+            UiText.Res(R.string.backup_cannot_write)
         else -> null
     }
 }

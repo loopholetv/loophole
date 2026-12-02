@@ -24,22 +24,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
 import io.github.loopholetv.cast.CastAnnounce
 import io.github.loopholetv.cast.CastPeer
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.setup.SetupController
 import io.github.loopholetv.ui.settings.focusSoon
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.delay
-
-const val COPY_FROM_TITLE = "Copy from another TV"
-const val LOOKING_FOR_TVS = "Looking for TVs…"
-const val NO_SETUP_TVS = "No other Loophole TVs found on this network."
 
 /** How long an empty list says it is looking before it says nothing was found. */
 const val SEARCH_MS = 10_000L
@@ -72,11 +71,11 @@ fun CopyFromScreen(peers: List<CastPeer>, onPick: (String) -> Unit) {
         Modifier.fillMaxSize().background(Tokens.Background).padding(horizontal = 48.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(COPY_FROM_TITLE, style = MaterialTheme.typography.headlineMedium, color = Tokens.OnBackground, maxLines = 1)
+        Text(stringResource(R.string.setup_copy_from_title), style = MaterialTheme.typography.headlineMedium, color = Tokens.OnBackground, maxLines = 1)
         Spacer(Modifier.height(24.dp))
         if (empty) {
             Text(
-                if (waited) NO_SETUP_TVS else LOOKING_FOR_TVS,
+                stringResource(if (waited) R.string.setup_no_tvs else R.string.setup_looking_for_tvs),
                 style = MaterialTheme.typography.titleMedium,
                 color = Tokens.Muted,
             )
@@ -89,7 +88,7 @@ fun CopyFromScreen(peers: List<CastPeer>, onPick: (String) -> Unit) {
         ) {
             sorted.forEachIndexed { index, peer ->
                 key(peer.id) {
-                    val older = if (peer.setup < CastAnnounce.SETUP_VERSION) SetupController.olderVersion(peer.name) else null
+                    val older = if (peer.setup < CastAnnounce.SETUP_VERSION) SetupController.olderVersion(peer.name).resolve() else null
                     ListItem(
                         selected = false,
                         onClick = { if (older == null) onPick(peer.id) },

@@ -1,6 +1,7 @@
 package io.github.loopholetv.ui.player
 
 import io.github.loopholetv.data.catchup.catchup
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PlaybackState
@@ -31,7 +32,7 @@ internal interface CatchupHost {
     /** The bar went away (back to live): an overlay focused on it must not be left without focus. */
     fun onBarGone()
 
-    fun showMessage(text: String)
+    fun showMessage(text: UiText)
 
     /** Any catch-up input counts as input (hide timers, sleep warning). */
     fun onUserInput()

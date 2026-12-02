@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.player
 
+import io.github.loopholetv.i18n.resolve
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -65,7 +66,7 @@ fun CastingMarker(
     modifier: Modifier = Modifier,
     onExpandedChange: (Boolean) -> Unit = {},
 ) {
-    val state = rememberCastLabelState(castingLabel(followers), followers, null, CAST_LABEL_SHOW_MS)
+    val state = rememberCastLabelState(castingLabel(followers).resolve(), followers, null, CAST_LABEL_SHOW_MS)
     val expandedNow = state?.expanded ?: true
     LaunchedEffect(expandedNow) { onExpandedChange(expandedNow) }
     if (state == null) return

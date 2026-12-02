@@ -12,6 +12,7 @@ import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 import androidx.tv.material3.lightColorScheme
 import io.github.loopholetv.data.settings.AppearanceSettings
+import io.github.loopholetv.i18n.ProvideAppLocale
 
 val LocalLoopholeColors = staticCompositionLocalOf { Palettes.DarkTeal }
 
@@ -75,9 +76,12 @@ fun ProvideColors(colors: LoopholeColors, content: @Composable () -> Unit) {
 @Composable
 fun OverlayTheme(content: @Composable () -> Unit) = ProvideColors(OverlayColors, content)
 
+/** The app's look and language: [appearance]'s language is applied first, so everything inside reads it. */
 @Composable
 fun LoopholeTheme(appearance: AppearanceSettings = AppearanceSettings(), content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalAppearance provides appearance, LocalSizes provides sizesFor(appearance)) {
-        ProvideTextScale { ProvideColors(Palettes.of(appearance.theme), content) }
+    ProvideAppLocale(appearance.language) {
+        CompositionLocalProvider(LocalAppearance provides appearance, LocalSizes provides sizesFor(appearance)) {
+            ProvideTextScale { ProvideColors(Palettes.of(appearance.theme), content) }
+        }
     }
 }

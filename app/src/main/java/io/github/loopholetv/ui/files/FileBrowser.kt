@@ -38,12 +38,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -51,10 +56,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
-internal const val LOOPHOLE_FOLDER = "Loophole folder"
-internal const val DOWNLOAD_ROOT = "Download"
-internal const val USB_DRIVE = "USB drive"
-internal const val ROOTS_TITLE = "Choose a playlist file"
 private const val UP_LABEL = ".."
 
 /**
@@ -63,9 +64,9 @@ private const val UP_LABEL = ".."
  */
 @Suppress("DEPRECATION") // getExternalStoragePublicDirectory: still the Download path on every API level.
 internal fun fileBrowserRoots(context: Context): List<FileRoot> = buildList {
-    add(FileRoot(DOWNLOAD_ROOT, Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), alwaysReadable = false))
+    add(FileRoot(UiText.Res(R.string.files_download_root), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), alwaysReadable = false))
     addAll(removableVolumes(context))
-    context.getExternalFilesDir(null)?.let { add(FileRoot(LOOPHOLE_FOLDER, it, alwaysReadable = true)) }
+    context.getExternalFilesDir(null)?.let { add(FileRoot(UiText.Res(R.string.files_loophole_folder), it, alwaysReadable = true)) }
 }
 
 /** The mounted removable volumes (USB drives, SD cards), each with the name the system gives it. */
@@ -76,7 +77,8 @@ internal fun removableVolumes(context: Context): List<FileRoot> {
         .mapNotNull { v ->
             val dir = if (Build.VERSION.SDK_INT >= 30) v.directory else v.uuid?.let { File("/storage/$it") }
             dir?.let {
-                val label = runCatching { v.getDescription(context) }.getOrNull()?.takeIf { it.isNotBlank() } ?: USB_DRIVE
+                val label = runCatching { v.getDescription(context) }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?.let { UiText.Raw(it) } ?: UiText.Res(R.string.files_usb_drive)
                 FileRoot(label, it, alwaysReadable = false)
             }
         }
@@ -112,12 +114,13 @@ private sealed interface BrowserRow {
 fun FileBrowser(
     onPick: (path: String) -> Unit,
     onCancel: () -> Unit,
-    title: String = ROOTS_TITLE,
+    title: String = stringResource(R.string.files_choose_playlist),
     extensions: Set<String> = PLAYLIST_EXTENSIONS,
-    emptyHint: String = NO_PLAYLIST_FILES,
-    unreadableHint: String? = null,
+    emptyHint: UiText = NO_PLAYLIST_FILES,
+    unreadableHint: UiText? = null,
 ) {
     val context = LocalContext.current
+    val texts = rememberTexts()
     val pick by rememberUpdatedState(onPick)
     val cancel by rememberUpdatedState(onCancel)
     val scope = rememberCoroutineScope()
@@ -191,14 +194,14 @@ fun FileBrowser(
                 overflow = TextOverflow.Ellipsis,
             )
             if (s is FileBrowserUi.Folder && s.hint != null) {
-                Text(s.hint, style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
+                Text(s.hint.resolve(texts), style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted)
             }
             LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
                     val mod = if (index == focusIndex) Modifier.focusRequester(focus) else Modifier
                     when (row) {
                         is BrowserRow.Root -> BrowserRowItem(
-                            label = row.root.label,
+                            label = row.root.label.resolve(texts),
                             detail = row.root.dir.path.takeIf { row.root.alwaysReadable },
                             modifier = mod,
                         ) {

@@ -1,5 +1,7 @@
 package io.github.loopholetv.record
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
 import android.app.Application
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.ChannelPrefsEntity
@@ -9,7 +11,6 @@ import io.github.loopholetv.data.db.inMemoryDb
 import io.github.loopholetv.data.db.isChannelLockedNow
 import io.github.loopholetv.data.settings.AppSettings
 import io.github.loopholetv.data.vod.VodKind
-import io.github.loopholetv.ui.vod.MY_LIST_ROW_TITLE
 import io.github.loopholetv.ui.vod.VodBrowseViewModel
 import io.github.loopholetv.ui.vod.VodRowModel
 import io.github.loopholetv.data.repo.ChannelEdits
@@ -134,6 +135,6 @@ class ParentalRemindersTest {
         assertEquals(listOf("Show c2"), titles(1))
         locked.value = false
         assertEquals(listOf("Show c1", "Show c2"), titles(2))
-        assertEquals(MY_LIST_ROW_TITLE, (vm.rows.first().first() as VodRowModel.MyList).title)
+        assertEquals("My list", (vm.rows.first().first() as VodRowModel.MyList).title.resolve(EnglishTexts))
     }
 }

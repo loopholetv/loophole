@@ -24,10 +24,10 @@ internal val OK_KEYS = setOf(
     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A,
 )
 
-/** Time left on a code, as m:ss. */
+/** Time left on a code, as m:ss; always 0-9 digits, like the code pad it sits next to. */
 internal fun remainingText(ms: Long): String {
     val s = ms.coerceAtLeast(0) / 1000
-    return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
+    return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60) // fixed digits
 }
 
 /**

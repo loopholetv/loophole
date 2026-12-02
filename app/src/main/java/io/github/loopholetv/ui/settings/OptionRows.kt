@@ -1,11 +1,13 @@
 package io.github.loopholetv.ui.settings
 
+import androidx.compose.ui.platform.testTag
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +27,8 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.ui.theme.LocalSizes
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.delay
 
@@ -42,7 +46,8 @@ private fun OptionItem(
         selected = false,
         onClick = onClick,
         enabled = enabled,
-        headlineContent = { Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        // The label wraps as far as it needs: only the value is cut.
+        headlineContent = { Text(label, style = MaterialTheme.typography.titleMedium) },
         supportingContent = supporting?.let { s ->
             {
                 Text(
@@ -54,7 +59,18 @@ private fun OptionItem(
                 )
             }
         },
-        trailingContent = trailing?.let { t -> { Text(t, style = MaterialTheme.typography.bodyMedium) } },
+        trailingContent = trailing?.let { t ->
+            {
+                // A value never squeezes the label: past this width it is cut with an ellipsis.
+                Text(
+                    t,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = LocalSizes.current.text(TRAILING_MAX_WIDTH)),
+                )
+            }
+        },
         modifier = modifier.fillMaxWidth(),
         colors = ListItemDefaults.colors(
             containerColor = Tokens.SurfaceRaised,
@@ -71,7 +87,10 @@ private fun OptionItem(
 /** OK flips the value; the trailing text shows "On" / "Off". */
 @Composable
 fun ToggleRow(label: String, value: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, supporting: String? = null) =
-    OptionItem(label, onOff(value), modifier, supporting, onClick = onToggle)
+    OptionItem(label, onOff(rememberTexts(), value), modifier, supporting, onClick = onToggle)
+
+/** The widest a row's value gets at Normal text; it grows with the text size. */
+private val TRAILING_MAX_WIDTH = 140.dp
 
 /** Values longer than this go under the label, so they don't squeeze it in the narrow panel. */
 private const val TRAILING_MAX_CHARS = 14
@@ -165,7 +184,7 @@ fun rememberChoiceHost(): ChoiceHost = remember { ChoiceHost() }
 
 /**
  * A [ChoiceRow] backed by this host; picking an entry applies [onPick] and closes the list. [key]
- * identifies the row for focus return: give per-playlist rows a key with the playlist id.
+ * identifies the row for focus return and is never display text: use the row's label id, or a key with the playlist id.
  */
 @Composable
 fun <T> ChoiceHost.Row(
@@ -173,14 +192,14 @@ fun <T> ChoiceHost.Row(
     values: List<T>,
     current: T,
     text: (T) -> String,
-    key: String = label,
+    key: String,
     supporting: String? = null,
     onPick: (T) -> Unit,
 ) {
     ChoiceRow(
         label = label,
         valueText = text(current),
-        modifier = Modifier.focusRequester(requester(key)),
+        modifier = Modifier.focusRequester(requester(key)).testTag(key),
         supporting = supporting,
         onClick = {
             open(key, ChoiceSpec(label, values.map { text(it) to (it == current) }) { i -> onPick(values[i]); close() })

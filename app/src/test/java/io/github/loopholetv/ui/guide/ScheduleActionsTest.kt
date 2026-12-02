@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.guide
 
+import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.PlaylistEntity
@@ -134,7 +135,7 @@ class ScheduleActionsTest {
         assertEquals(before.plusSeconds(30 * 60L), db.recordDao().recording(id)!!.stop)
     }
 
-    private fun labels(b: CellBookings) = detailsButtons(b).map { it.label }
+    private fun labels(b: CellBookings) = detailsButtons(b).map { EnglishTexts.get(it.labelRes) }
 
     @Test fun buttonsTurnIntoTheirCancelCopy() {
         assertEquals(listOf("Remind me", "Remind series", "Record", "Record series"), labels(CellBookings.NONE))

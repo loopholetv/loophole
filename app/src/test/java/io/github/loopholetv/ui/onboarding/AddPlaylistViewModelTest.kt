@@ -6,6 +6,11 @@ import io.github.loopholetv.data.repo.ImportError
 import io.github.loopholetv.data.repo.ImportResult
 import io.github.loopholetv.data.repo.SourceEdit
 import io.github.loopholetv.data.repo.errorCopy
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.knownMessage
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.data.stalker.PortalConfig
 import io.github.loopholetv.data.xtream.XtreamCredentials
 import androidx.lifecycle.ViewModel
@@ -52,7 +57,7 @@ class AddPlaylistViewModelTest {
         val portalCalls = mutableListOf<Pair<String, PortalConfig>>()
         val updateCalls = mutableListOf<Pair<Long, SourceEdit>>()
         var epgCalls = 0
-        fun vm(editId: Long? = null, appScope: CoroutineScope? = null) = AddPlaylistViewModel(
+        fun vm(editId: Long? = null, appScope: CoroutineScope? = null, fallbackName: () -> String = { "Playlist" }) = AddPlaylistViewModel(
             addM3u = { n, u, p -> m3uCalls += n to u; m3u(n, u, p) },
             addXtream = { n, c, p -> xtreamCalls += n to c; xtream(n, c, p) },
             refreshEpg = { id, p -> epgCalls++; epg(id, p) },
@@ -63,6 +68,7 @@ class AddPlaylistViewModelTest {
             fileDisplayName = { it.substringAfterLast('/') },
             editId = editId,
             appScope = appScope,
+            fallbackName = fallbackName,
         )
 
         /** The VM inside a real store, so `store.clear()` clears it the way leaving the screen does. */
@@ -123,9 +129,21 @@ class AddPlaylistViewModelTest {
         val vm = f.vm()
         vm.setUrl("http://a.b/c"); vm.setName("n")
         vm.submit()
-        assertEquals(Phase.Failed("The server rejected the username or password."), vm.state.value.phase)
+        assertEquals(Phase.Failed(knownMessage("The server rejected the username or password.")), vm.state.value.phase)
         assertEquals("http://a.b/c", vm.state.value.url)
         assertEquals(0, f.epgCalls)
+    }
+
+    @Test fun anAddressWithNoHostIsNamedFromTheFallback() = runTest {
+        val f = Fakes()
+        val vm = f.vm(fallbackName = { "Lista" })
+        vm.setUrl("http:///x.m3u")
+        vm.submit()
+        assertEquals("Lista", f.m3uCalls.single().first)
+    }
+
+    @Test fun defaultNameResourceIsTheEnglishFallback() {
+        assertEquals(ENGLISH_DEFAULT_NAME, EnglishTexts.get(R.string.playlist_default_name))
     }
 
     @Test fun otherErrorCopy() {
@@ -140,7 +158,7 @@ class AddPlaylistViewModelTest {
         val vm = f.vm()
         vm.setUrl("http://a.b/c")
         vm.submit()
-        assertEquals(Phase.Failed("Something went wrong while loading the playlist."), vm.state.value.phase)
+        assertEquals(Phase.Failed(knownMessage("Something went wrong while loading the playlist.")), vm.state.value.phase)
     }
 
     @Test fun epgFailureStillReachesDone() = runTest {
@@ -191,8 +209,8 @@ class AddPlaylistViewModelTest {
     }
 
     @Test fun guideProgressTextShowsProgrammes() {
-        assertEquals("Loading TV guide…", guideProgressText(0))
-        assertEquals("Loading TV guide… 1500 programmes", guideProgressText(1500))
+        assertEquals("Loading TV guide…", guideProgressText(EnglishTexts, 0))
+        assertEquals("Loading TV guide… 1500 programmes", guideProgressText(EnglishTexts, 1500))
     }
 
     @Test fun schemeLessAddressesGetHttp() = runTest {
@@ -238,7 +256,7 @@ class AddPlaylistViewModelTest {
 
     @Test fun modesInOrderWithLabels() {
         assertEquals(listOf(Mode.M3U, Mode.FILE, Mode.XTREAM, Mode.PORTAL), Mode.entries.toList())
-        assertEquals(listOf("M3U link", "Local file", "Xtream Codes", "MAC portal"), Mode.entries.map { it.label })
+        assertEquals(listOf("M3U link", "Local file", "Xtream Codes", "MAC portal"), Mode.entries.map { EnglishTexts.get(it.labelRes) })
     }
 
     @Test fun fileModeRequiresChosenFile() = runTest {
@@ -272,9 +290,9 @@ class AddPlaylistViewModelTest {
         vg.setName("  Kitchen  ")
         vg.submit()
         assertEquals("Kitchen", g.fileCalls.single().first)
-        assertEquals("noext", fileBaseName("noext"))
-        assertEquals(".m3u", fileBaseName(".m3u"))
-        assertEquals("Playlist", fileBaseName(" "))
+        assertEquals("noext", fileBaseName("noext", "Playlist"))
+        assertEquals(".m3u", fileBaseName(".m3u", "Playlist"))
+        assertEquals("Playlist", fileBaseName(" ", "Playlist"))
     }
 
     @Test fun fileModeCantOpenShowsFileCopy() = runTest {
@@ -283,7 +301,7 @@ class AddPlaylistViewModelTest {
         vm.setMode(Mode.FILE)
         vm.setFile("/x/a.m3u")
         vm.submit()
-        assertEquals(Phase.Failed("Couldn't open the file."), vm.state.value.phase)
+        assertEquals(Phase.Failed(knownMessage("Couldn't open the file.")), vm.state.value.phase)
     }
 
     @Test fun portalModeNormalisesMac() = runTest {
@@ -319,15 +337,16 @@ class AddPlaylistViewModelTest {
         vm.setMode(Mode.PORTAL)
         vm.setPortalUrl("http://portal.example.test")
         vm.submit() // the pre-filled "00:1A:79:" alone is not a MAC
-        assertEquals(INVALID_MAC, vm.state.value.macError)
+        assertEquals(UiText.Res(R.string.error_invalid_mac), vm.state.value.macError)
         assertEquals(Phase.Editing, vm.state.value.phase)
         assertTrue(f.portalCalls.isEmpty())
         vm.setMac("00:1A:79:12:34")
         assertNull("typing clears the message", vm.state.value.macError)
         vm.submit()
-        assertEquals(INVALID_MAC, vm.state.value.macError)
+        assertEquals(UiText.Res(R.string.error_invalid_mac), vm.state.value.macError)
         assertTrue(f.portalCalls.isEmpty())
-        assertEquals("Enter the MAC address as 12 letters or digits, e.g. 00:1A:79:12:34:56.", INVALID_MAC)
+        assertEquals("Enter the MAC address as 12 letters or digits, e.g. 00:1A:79:12:34:56.", EnglishTexts.get(R.string.error_invalid_mac))
+        assertEquals(INVALID_MAC, EnglishTexts.get(R.string.error_invalid_mac))
     }
 
     @Test fun nonInfomirMacWarnsButSubmits() = runTest {
@@ -335,7 +354,7 @@ class AddPlaylistViewModelTest {
         val vm = portalVm(f)
         assertNull(vm.state.value.macWarning)
         vm.setMac("AA:BB:CC:00:00:01")
-        assertEquals("This MAC doesn't start with 00:1A:79. Some portals only accept those.", vm.state.value.macWarning)
+        assertEquals("This MAC doesn't start with 00:1A:79. Some portals only accept those.", vm.state.value.macWarning?.resolve(EnglishTexts))
         vm.submit()
         assertEquals("AA:BB:CC:00:00:01", f.portalCalls.single().second.mac)
         assertNull(vm.state.value.macError)
@@ -452,11 +471,11 @@ class AddPlaylistViewModelTest {
         )
         val vm = f.vm(8)
         vm.submit()
-        assertEquals(Phase.Failed(errorCopy(ImportError.AuthFailed)), vm.state.value.phase)
+        assertEquals(Phase.Failed(knownMessage(errorCopy(ImportError.AuthFailed))), vm.state.value.phase)
         assertEquals("http://example.test/a.m3u", vm.state.value.url)
         // A playlist that no longer exists can't be edited.
         val gone = Fakes().vm(99)
-        assertEquals(Phase.Failed(errorCopy(ImportError.Unexpected)), gone.state.value.phase)
+        assertEquals(Phase.Failed(knownMessage(errorCopy(ImportError.Unexpected))), gone.state.value.phase)
     }
 
     @Test fun portalErrorsUseFixedCopy() = runTest {
@@ -469,14 +488,14 @@ class AddPlaylistViewModelTest {
         for ((error, copy) in fixed) {
             val vm = portalVm(Fakes(portal = { _, _, _ -> ImportResult.Failure(error, copy) }))
             vm.submit()
-            assertEquals(Phase.Failed(copy), vm.state.value.phase)
+            assertEquals(Phase.Failed(knownMessage(copy)), vm.state.value.phase)
         }
         // The form shares Settings' list (data/repo), so the two can't drift apart.
         assertEquals(fixed.map { it.second }.toSet(), io.github.loopholetv.data.repo.PORTAL_ERROR_COPY)
         // Anything else never shows the raw message: the general copy for its error.
         val vg = portalVm(Fakes(portal = { _, _, _ -> ImportResult.Failure(ImportError.Unexpected, "boom 00:1A:79:00:00:01") }))
         vg.submit()
-        assertEquals(Phase.Failed(errorCopy(ImportError.Unexpected)), vg.state.value.phase)
+        assertEquals(Phase.Failed(knownMessage(errorCopy(ImportError.Unexpected))), vg.state.value.phase)
     }
 
     // --- Edit and add survive the ViewModel being cleared ---

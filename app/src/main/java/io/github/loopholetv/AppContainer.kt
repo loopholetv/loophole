@@ -26,6 +26,9 @@ import io.github.loopholetv.data.settings.SettingsStore
 import io.github.loopholetv.data.vod.VodLibraryRepository
 import io.github.loopholetv.data.vod.VodProgressRepository
 import io.github.loopholetv.data.vod.VodRepository
+import io.github.loopholetv.i18n.AppLocale
+import io.github.loopholetv.i18n.LanguageMirror
+import io.github.loopholetv.i18n.PlatformAppLocales
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -97,7 +100,7 @@ class AppContainer(context: Context) {
         io.github.loopholetv.record.ScheduleRepository(
             db, settings = { settingsStore.current() }, clock = java.time.Instant::now,
             onChanged = { recordAlarms.rearm() },
-            deleteFile = { if (!recordingRunner.deleteFileOf(it)) throw java.io.IOException("Storage not available") },
+            deleteFile = { if (!recordingRunner.deleteFileOf(it)) throw java.io.IOException("Storage not available") }, // not UI text
             freeBytes = { storageFactory.current(settingsStore.current())?.freeBytes() },
         )
     }
@@ -200,6 +203,7 @@ class AppContainer(context: Context) {
             appContext,
             onAnswer = { id, watch -> reminders.answer(id, watch) },
             textScale = { settingsSnapshot.current.appearance.textSize.factor },
+            localized = { appLocale.context(it) },
         )
     }
 
@@ -210,7 +214,9 @@ class AppContainer(context: Context) {
             foreground = { uiForeground },
             canOverlay = { io.github.loopholetv.record.canDrawOverlays(appContext) },
             overlay = reminderOverlay,
-            notify = io.github.loopholetv.record.ReminderNotification(appContext),
+            notify = io.github.loopholetv.record.ReminderNotification(
+                appContext, texts = { appLocale.texts() }, localized = { appLocale.context() },
+            ),
             clock = java.time.Instant::now,
             // The surfaces draw on the main thread.
             scope = kotlinx.coroutines.CoroutineScope(
@@ -247,19 +253,26 @@ class AppContainer(context: Context) {
 
     val settingsStore: SettingsStore by lazy { SettingsStore(settingsDataStore) }
 
+    /** The app's language outside the screen: process default, system per-app language, localized contexts. */
+    val appLocale: AppLocale by lazy { AppLocale(appContext, LanguageMirror(appContext), PlatformAppLocales(appContext)) }
+
     val storageFactory: io.github.loopholetv.record.storage.StorageFactory by lazy {
         io.github.loopholetv.record.storage.StorageFactory(
             appContext,
             smb = { s ->
                 if (s.smbHost.isBlank() || s.smbShare.isBlank()) {
-                    io.github.loopholetv.record.storage.UnavailableStorage("smb:", "Network folder (SMB)", "Network folder not set up")
+                    io.github.loopholetv.record.storage.UnavailableStorage(
+                        "smb:", io.github.loopholetv.i18n.UiText.Res(R.string.record_smb_value), io.github.loopholetv.record.storage.STORAGE_NOT_SET_UP_MESSAGE,
+                    )
                 } else {
                     io.github.loopholetv.record.storage.SmbStorage(s.smbHost, s.smbShare, s.smbFolder, s.smbUser, s.smbPassword, s.smbDomain)
                 }
             },
             nfs = { s ->
                 if (s.nfsHost.isBlank() || s.nfsExport.isBlank()) {
-                    io.github.loopholetv.record.storage.UnavailableStorage("nfs:", "Network folder (NFS)", "Network folder not set up")
+                    io.github.loopholetv.record.storage.UnavailableStorage(
+                        "nfs:", io.github.loopholetv.i18n.UiText.Res(R.string.record_nfs_value), io.github.loopholetv.record.storage.STORAGE_NOT_SET_UP_MESSAGE,
+                    )
                 } else {
                     io.github.loopholetv.record.storage.NfsStorage(s.nfsHost, s.nfsExport, s.nfsFolder)
                 }
@@ -338,6 +351,7 @@ class AppContainer(context: Context) {
                 http.connectionPool.evictAll()
                 castUpstreamHttp.connectionPool.evictAll()
             },
+            resources = { appLocale.context().resources },
         )
     }
 
@@ -404,7 +418,7 @@ class AppContainer(context: Context) {
             matcher = io.github.loopholetv.data.tmdb.TmdbMatcher(tmdbClient),
             keyPresent = { hasTmdbKey() },
             recordingActive = { recordingCoordinator.isRecording },
-            language = { io.github.loopholetv.data.tmdb.tmdbLanguage(java.util.Locale.getDefault()) },
+            language = { io.github.loopholetv.data.tmdb.tmdbLanguage(appLocale.locale()) },
             clock = java.time.Instant::now,
             onBadKey = { tmdbKeyRejected() },
         )

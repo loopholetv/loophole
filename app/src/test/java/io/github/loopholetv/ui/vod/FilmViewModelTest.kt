@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.FilmEntity
@@ -84,7 +86,7 @@ class FilmViewModelTest {
         assertEquals("http://logo.test/h.png", ui.logo)
         assertNull(ui.resumeMs)
         assertNull(ui.fraction)
-        assertEquals(listOf("Play"), filmButtons(ui).map { it.label })
+        assertEquals(listOf("Play"), filmButtons(ui).map { it.label.resolve(EnglishTexts) })
     }
 
     @Test fun startedShowsResumeAndStartOver() = runTest {
@@ -94,14 +96,14 @@ class FilmViewModelTest {
         assertEquals(2_530_000L, ui.resumeMs)
         assertEquals(0.5f, ui.fraction!!, 0.001f)
         val buttons = filmButtons(ui)
-        assertEquals(listOf("Resume from 42:10", "Start over"), buttons.map { it.label })
+        assertEquals(listOf("Resume from 42:10", "Start over"), buttons.map { it.label.resolve(EnglishTexts) })
         assertEquals(listOf(2_530_000L, 0L), buttons.map { it.startMs })
     }
 
     @Test fun resumeLabelFormat() {
-        assertEquals("Resume from 42:10", resumeLabel(2_530_000))
-        assertEquals("Resume from 1:02:03", resumeLabel(3_723_000))
-        assertEquals("Resume from 0:45", resumeLabel(45_000))
+        assertEquals("Resume from 42:10", resumeLabel(2_530_000).resolve(EnglishTexts))
+        assertEquals("Resume from 1:02:03", resumeLabel(3_723_000).resolve(EnglishTexts))
+        assertEquals("Resume from 0:45", resumeLabel(45_000).resolve(EnglishTexts))
     }
 
     @Test fun positionBelowTheThresholdStillPlaysFromTheStart() = runTest {
@@ -109,7 +111,7 @@ class FilmViewModelTest {
         val ui = vm.ui.first { it != null }!!
 
         assertNull(ui.resumeMs)
-        assertEquals(listOf("Play"), filmButtons(ui).map { it.label })
+        assertEquals(listOf("Play"), filmButtons(ui).map { it.label.resolve(EnglishTexts) })
     }
 
     @Test fun filmUiReflectsMyList() = runTest {
@@ -133,8 +135,8 @@ class FilmViewModelTest {
     }
 
     @Test fun myListLabelShowsTheState() {
-        assertEquals("+ My list", myListLabel(false))
-        assertEquals("✓ In My list", myListLabel(true))
+        assertEquals("+ My list", myListLabel(false).resolve(EnglishTexts))
+        assertEquals("✓ In My list", myListLabel(true).resolve(EnglishTexts))
     }
 
     private suspend fun matchHeat(badge: String? = "4K") {
@@ -168,7 +170,7 @@ class FilmViewModelTest {
         assertEquals(listOf("Al Pacino", "Robert De Niro", "Val Kilmer"), d.cast)
         assertEquals("https://image.tmdb.org/t/p/w1280/heat-bd.jpg", d.backdropUrl)
         assertEquals("4K", d.badge)
-        assertEquals("1995 · 2 h 50 min · ★ 8.3 · Action, Crime", formatMeta(d))
+        assertEquals("1995 · 2 h 50 min · ★ 8.3 · Action, Crime", formatMeta(EnglishTexts, d))
     }
 
     @Test fun filmUiNullDetailsWhenUnmatched() = runTest {
@@ -240,7 +242,7 @@ class FilmViewModelTest {
         val ui = model.ui.first { it?.details?.overview != null }!!
         val d = ui.details!!
 
-        assertEquals("1999 · 2 h 16 min · ★ 7.9 · Action", formatMeta(d))
+        assertEquals("1999 · 2 h 16 min · ★ 7.9 · Action", formatMeta(EnglishTexts, d))
         assertEquals("Neo wakes up.", d.overview)
         assertEquals(listOf("Keanu Reeves", "Carrie-Anne Moss"), d.cast)
         assertEquals("https://img.test/bd.jpg", d.backdropUrl)
@@ -261,14 +263,14 @@ class FilmViewModelTest {
         val model = xvm(p)
 
         val before = model.ui.first { it?.details != null }!!.details!!
-        assertEquals("1998 · ★ 5.0", formatMeta(before))
+        assertEquals("1998 · ★ 5.0", formatMeta(EnglishTexts, before))
         assertNull(before.overview)
         assertFalse(before.fromTmdb)
 
         gate.countDown()
         model.providerFetch!!.join()
         val after = model.ui.first { it?.details?.overview != null }!!.details!!
-        assertEquals("1999 · 2 h 16 min · ★ 7.9 · Action", formatMeta(after))
+        assertEquals("1999 · 2 h 16 min · ★ 7.9 · Action", formatMeta(EnglishTexts, after))
     }
 
     @Test fun tmdbWinsOverProvider() = runTest {
@@ -286,7 +288,7 @@ class FilmViewModelTest {
 
         val d = model.ui.first { it?.details?.fromTmdb == true }!!.details!!
 
-        assertEquals("1999 · 2 h 16 min · ★ 8.2", formatMeta(d))
+        assertEquals("1999 · 2 h 16 min · ★ 8.2", formatMeta(EnglishTexts, d))
         assertEquals("A hacker learns.", d.overview)
         assertEquals("https://image.tmdb.org/t/p/w1280/m-bd.jpg", d.backdropUrl)
         // Fetched just now, so the page doesn't ask again.
@@ -328,7 +330,7 @@ class FilmViewModelTest {
         model.providerFetch!!.join()
 
         // A failure leaves the page on the list's year and rating, and doesn't retry on its own.
-        assertEquals("1998 · ★ 5.0", formatMeta(model.ui.first { it?.details != null }!!.details!!))
+        assertEquals("1998 · ★ 5.0", formatMeta(EnglishTexts, model.ui.first { it?.details != null }!!.details!!))
         assertEquals(1, requests.size)
     }
 

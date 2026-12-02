@@ -1,5 +1,6 @@
 package io.github.loopholetv.data.settings
 
+import io.github.loopholetv.i18n.EnglishTexts
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,7 +73,7 @@ class KeyBindingsTest {
     @Test fun lastChannelKeyDefaultsToPreviousChannelAndSurvivesRoundTrip() {
         assertEquals(PlayerAction.PREVIOUS_CHANNEL, KeyBindings.DEFAULT.player(KeyEvent.KEYCODE_LAST_CHANNEL))
         assertTrue(isRemappable(KeyEvent.KEYCODE_LAST_CHANNEL))
-        assertEquals("Previous channel", PlayerAction.PREVIOUS_CHANNEL.label)
+        assertEquals("Previous channel", EnglishTexts.get(PlayerAction.PREVIOUS_CHANNEL.labelRes))
         val b = KeyBindings(
             player = mapOf(KeyEvent.KEYCODE_PROG_BLUE to PlayerAction.PREVIOUS_CHANNEL),
             guide = emptyMap(),
@@ -81,9 +82,9 @@ class KeyBindingsTest {
     }
 
     @Test fun keyNames() {
-        assertEquals("Last channel", keyName(KeyEvent.KEYCODE_LAST_CHANNEL))
-        assertEquals("Rewind", keyName(89))
-        assertEquals("Red button", keyName(183))
-        assertEquals("Button 999", keyName(999))
+        assertEquals("Last channel", keyName(EnglishTexts, KeyEvent.KEYCODE_LAST_CHANNEL))
+        assertEquals("Rewind", keyName(EnglishTexts, 89))
+        assertEquals("Red button", keyName(EnglishTexts, 183))
+        assertEquals("Button 999", keyName(EnglishTexts, 999))
     }
 }

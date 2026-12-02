@@ -1,5 +1,6 @@
 package io.github.loopholetv.data.repo
 
+import io.github.loopholetv.i18n.UNCATEGORISED
 import io.github.loopholetv.data.db.ChannelDao
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ChannelKeyId
@@ -11,7 +12,6 @@ import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.coroutineScope
 
 internal const val BATCH_SIZE = 500
-internal const val UNCATEGORISED = "Uncategorised"
 
 /** One channel as delivered by a source. Optional fields are already blank-to-null normalised. */
 internal data class ImportedChannel(

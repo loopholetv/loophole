@@ -1,6 +1,8 @@
 package io.github.loopholetv.player
 
 import android.os.SystemClock
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,20 +21,22 @@ val SLEEP_PRESETS_MIN = listOf(15, 30, 45, 60, 90, 120)
 const val SLEEP_WARNING_SECONDS = 60
 
 /** "15 min", "1 hour", "1 hour 30 min", "2 hours". */
-fun sleepPresetText(min: Int): String {
+fun sleepPresetText(min: Int): UiText {
     val h = min / 60
     val m = min % 60
+    val hours = UiText.Plural(R.plurals.player_sleep_hours_value, h)
+    val minutes = UiText.Res(R.string.player_sleep_minutes_value, listOf(m))
     return when {
-        h == 0 -> "$m min"
-        m == 0 -> if (h == 1) "1 hour" else "$h hours"
-        else -> "${if (h == 1) "1 hour" else "$h hours"} $m min"
+        h == 0 -> minutes
+        m == 0 -> hours
+        else -> UiText.Res(R.string.player_sleep_hours_minutes_value, listOf(hours, minutes))
     }
 }
 
 /** "<minutes, rounded up> min left", never below "1 min left". */
-fun sleepRemainingText(remainingMs: Long): String {
-    val min = ((remainingMs + 59_999) / 60_000).coerceAtLeast(1)
-    return "$min min left"
+fun sleepRemainingText(remainingMs: Long): UiText {
+    val min = ((remainingMs + 59_999) / 60_000).coerceAtLeast(1).toInt()
+    return UiText.Plural(R.plurals.common_minutes_left, min)
 }
 
 sealed interface SleepState {

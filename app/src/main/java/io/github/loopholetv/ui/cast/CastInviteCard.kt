@@ -1,5 +1,8 @@
 package io.github.loopholetv.ui.cast
 
+import io.github.loopholetv.i18n.byLayout
+import androidx.compose.ui.unit.LayoutDirection
+import io.github.loopholetv.i18n.keyCodeForLayout
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,13 +18,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
 import io.github.loopholetv.ui.theme.Tokens
-
-internal fun inviteText(name: String): String = "$name is casting"
 
 /** What a key press does while the invitation shows. */
 internal sealed interface InviteKey {
@@ -42,10 +45,11 @@ internal sealed interface InviteKey {
  * between Watch and Ignore, OK presses the highlighted one, Back ignores the invitation, and
  * every other key except volume is ignored.
  */
-internal fun inviteKeyFor(keyCode: Int, selected: Int): InviteKey = when (keyCode) {
+internal fun inviteKeyFor(keyCode: Int, selected: Int, direction: LayoutDirection = LayoutDirection.Ltr): InviteKey = when (keyCode) {
     in BACK_KEYS -> InviteKey.Ignore
-    KeyEvent.KEYCODE_DPAD_LEFT -> InviteKey.Select(0)
-    KeyEvent.KEYCODE_DPAD_RIGHT -> InviteKey.Select(1)
+    // The buttons are laid out in the language's direction, so Left reaches the one on the left.
+    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT ->
+        InviteKey.Select(if (keyCode.keyCodeForLayout(direction) == KeyEvent.KEYCODE_DPAD_LEFT) 0 else 1)
     in OK_KEYS -> if (selected == 0) InviteKey.Watch else InviteKey.Ignore
     in VOLUME_KEYS -> InviteKey.Pass
     else -> InviteKey.Consume
@@ -79,14 +83,14 @@ internal class InviteKeys(private val onWatch: () -> Unit, private val onIgnore:
      * True when the key is taken. [repeatCount] is the key-down's auto-repeat count (0 for the
      * first press); [showing] is whether the card is on screen.
      */
-    fun onKey(keyCode: Int, down: Boolean, repeatCount: Int, showing: Boolean): Boolean {
+    fun onKey(keyCode: Int, down: Boolean, repeatCount: Int, showing: Boolean, direction: LayoutDirection = LayoutDirection.Ltr): Boolean {
         if (!down) return taken.remove(keyCode)
         // Repeats follow their first press and do nothing more on the card.
         if (repeatCount > 0) return keyCode in taken
         // A new press: whatever happened to an earlier one (a release never seen) is over.
         taken.remove(keyCode)
         if (!showing) return false
-        val action = inviteKeyFor(keyCode, selected)
+        val action = inviteKeyFor(keyCode, selected, direction)
         if (action == InviteKey.Pass) return false
         taken += keyCode
         when (action) {
@@ -113,15 +117,15 @@ fun CastInviteCard(name: String, selected: Int, modifier: Modifier = Modifier) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Text(
-            inviteText(name),
-            style = MaterialTheme.typography.titleSmall,
+            stringResource(R.string.cast_invite, name),
+            style = MaterialTheme.typography.titleSmall.byLayout(),
             color = Tokens.OnBackground,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            InviteButton("Watch", highlighted = selected == 0)
-            InviteButton("Ignore", highlighted = selected == 1)
+            InviteButton(stringResource(R.string.common_watch_action), highlighted = selected == 0)
+            InviteButton(stringResource(R.string.cast_ignore_action), highlighted = selected == 1)
         }
     }
 }

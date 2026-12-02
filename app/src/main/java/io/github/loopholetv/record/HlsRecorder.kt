@@ -155,7 +155,7 @@ internal class HlsRecorder(
             try {
                 val cipher = key?.let { cipherFor(it, seq) ?: return false }
                 http.fetch(newRequest(url)) { resp ->
-                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}") // not UI text
                     val source = resp.body.source()
                     val buf = ByteArray(COPY_BUFFER)
                     while (true) {
@@ -202,9 +202,9 @@ internal class HlsRecorder(
     /** The whole body, or null when it can't be fetched or is longer than [limit] (never a truncated body). */
     private suspend fun fetchBytes(url: HttpUrl, limit: Long): ByteArray? = try {
         http.fetch(newRequest(url)) { resp ->
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}") // not UI text
             val source = resp.body.source()
-            if (source.request(limit + 1)) throw IOException("Too large")
+            if (source.request(limit + 1)) throw IOException("Too large") // not UI text
             source.buffer.readByteArray()
         }
     } catch (e: IOException) {

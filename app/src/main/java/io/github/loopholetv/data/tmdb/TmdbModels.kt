@@ -28,13 +28,15 @@ fun tmdbKeyType(key: String): TmdbKeyType? {
     }
 }
 
-/** `lang-COUNTRY`; a missing country falls back to `en-US` for English, else the language's own region. */
+/** `lang-COUNTRY`; a missing country falls back to `en-US` for English, `pt-BR` for Portuguese (the app's own variant), `ar-SA` for Arabic, else the language's own region. */
 fun tmdbLanguage(locale: Locale): String {
     val lang = locale.language
     val country = locale.country
     return when {
         country.isNotBlank() -> "$lang-$country"
         lang == "en" -> "en-US"
+        lang == "pt" -> "pt-BR"
+        lang == "ar" -> "ar-SA"
         else -> "$lang-${lang.uppercase()}"
     }
 }

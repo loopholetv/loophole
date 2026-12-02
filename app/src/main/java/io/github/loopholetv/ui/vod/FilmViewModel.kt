@@ -1,11 +1,13 @@
 package io.github.loopholetv.ui.vod
 
+import java.util.Locale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.db.FilmEntity
 import io.github.loopholetv.data.db.ProviderDetailsEntity
@@ -17,6 +19,7 @@ import io.github.loopholetv.data.vod.VodProgressRepository
 import io.github.loopholetv.data.vod.VodRef
 import io.github.loopholetv.data.vod.VodRepository
 import io.github.loopholetv.data.vod.resumeFrom
+import io.github.loopholetv.i18n.UiText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,27 +43,31 @@ data class FilmUi(
 )
 
 /** A button on the film page and where it starts playback, in ms. */
-data class FilmButton(val label: String, val startMs: Long)
+data class FilmButton(val label: UiText, val startMs: Long)
 
 /** [Play] for a film that has not been started; otherwise [Resume from ...] and [Start over]. */
 fun filmButtons(ui: FilmUi): List<FilmButton> =
-    if (ui.resumeMs == null) listOf(FilmButton("Play", 0L))
-    else listOf(FilmButton(resumeLabel(ui.resumeMs), ui.resumeMs), FilmButton("Start over", 0L))
+    if (ui.resumeMs == null) listOf(FilmButton(UiText.Res(R.string.vod_play_action), 0L))
+    else listOf(FilmButton(resumeLabel(ui.resumeMs), ui.resumeMs), FilmButton(UiText.Res(R.string.vod_start_over_action), 0L))
 
 /** "Resume from 42:10", or "Resume from 1:02:03" from an hour on. */
-fun resumeLabel(positionMs: Long): String {
+fun resumeLabel(positionMs: Long): UiText {
     val total = positionMs / 1000
     val h = total / 3600
     val m = (total % 3600) / 60
     val s = total % 60
-    return "Resume from " + if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    // Clock-style positions always use 0-9, as the bars they match do.
+    val at = if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s) // fixed digits
+    return UiText.Res(R.string.vod_resume_from_action, listOf(at))
 }
 
 /** The lock pill's label. */
-fun filmLockLabel(locked: Boolean): String = if (locked) "Unlock film" else "Lock film"
+fun filmLockLabel(locked: Boolean): UiText =
+    UiText.Res(if (locked) R.string.vod_unlock_film_action else R.string.vod_lock_film_action)
 
 /** The My list pill's label. */
-fun myListLabel(inList: Boolean): String = if (inList) "✓ In My list" else "+ My list"
+fun myListLabel(inList: Boolean): UiText =
+    UiText.Res(if (inList) R.string.vod_in_my_list_action else R.string.vod_to_my_list_action)
 
 /**
  * One film, with where its playback would resume. [ui] is null while loading and when the film is

@@ -125,7 +125,7 @@ class XtreamEpisodes(
                 key = key,
                 showKey = show.key,
                 groupTitle = show.groupTitle,
-                name = e.title ?: "Episode ${e.episode ?: (i + 1)}",
+                name = e.title ?: "Episode ${e.episode ?: (i + 1)}", // not UI text
                 season = e.season,
                 episode = e.episode,
                 logo = e.cover,

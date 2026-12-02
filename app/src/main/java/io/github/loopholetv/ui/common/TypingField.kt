@@ -54,6 +54,8 @@ fun TypingField(
     keyboardType: KeyboardType = KeyboardType.Text,
     masked: Boolean = false,
     onDone: () -> Unit = {},
+    /** An address, username, password, MAC or code: typed and laid out left to right whatever the language. */
+    ltr: Boolean = false,
 ) {
     // This window's keyboard and insets (a Dialog has its own window and text input service).
     val keyboard = LocalSoftwareKeyboardController.current
@@ -84,5 +86,6 @@ fun TypingField(
         // As the onboarding form: a D-pad move out ends typing, so the next field (or this
         // one, re-entered) stays read-only until OK instead of reopening the keyboard.
         onMove = state::stop,
+        ltr = ltr,
     )
 }

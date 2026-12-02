@@ -2,6 +2,7 @@ package io.github.loopholetv.ui.manage
 
 import io.github.loopholetv.data.db.GroupSort
 import io.github.loopholetv.data.repo.SHIFT_CHOICES
+import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.ui.common.channelOptionsTitle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -19,7 +20,7 @@ class EditOptionsTest {
         channel: io.github.loopholetv.data.db.ChannelEntity,
         hidden: Boolean = false,
         canMove: Boolean = true,
-    ) = channelEditOptions(channel, hidden = hidden, canMove = canMove) {}.map { it.label }
+    ) = channelEditOptions(EnglishTexts, channel, hidden = hidden, canMove = canMove) {}.map { it.label }
 
     @Test fun channelOptionLabelsExact() {
         val ch = testChannel(name = "BBC One", customName = "Beeb", customLogo = "http://example.test/l.png", shift = 90)
@@ -72,7 +73,7 @@ class EditOptionsTest {
     @Test fun optionsReportTheirEdit() {
         val picked = mutableListOf<ChannelEdit>()
         val ch = testChannel(customName = "Beeb", customLogo = "http://example.test/l.png")
-        channelEditOptions(ch, hidden = false, canMove = true) { picked += it }.forEach { it.onClick() }
+        channelEditOptions(EnglishTexts, ch, hidden = false, canMove = true) { picked += it }.forEach { it.onClick() }
         assertEquals(
             listOf(
                 ChannelEdit.Hide, ChannelEdit.Rename, ChannelEdit.RestoreName, ChannelEdit.Logo,
@@ -82,41 +83,41 @@ class EditOptionsTest {
             picked,
         )
         picked.clear()
-        channelEditOptions(ch, hidden = true, canMove = false) { picked += it }.first().onClick()
+        channelEditOptions(EnglishTexts, ch, hidden = true, canMove = false) { picked += it }.first().onClick()
         assertEquals(listOf<ChannelEdit>(ChannelEdit.Show), picked)
     }
 
     @Test fun shiftTextFormats() {
-        assertEquals("Off", shiftText(0))
-        assertEquals("+0:30", shiftText(30))
-        assertEquals("+1:30", shiftText(90))
-        assertEquals("−1:00", shiftText(-60))
-        assertEquals("−0:30", shiftText(-30))
-        assertEquals("+12:00", shiftText(720))
-        assertEquals("−12:00", shiftText(-720))
-        assertEquals(SHIFT_CHOICES.size, SHIFT_CHOICES.map(::shiftText).distinct().size)
+        assertEquals("Off", shiftText(EnglishTexts, 0))
+        assertEquals("+0:30", shiftText(EnglishTexts, 30))
+        assertEquals("+1:30", shiftText(EnglishTexts, 90))
+        assertEquals("−1:00", shiftText(EnglishTexts, -60))
+        assertEquals("−0:30", shiftText(EnglishTexts, -30))
+        assertEquals("+12:00", shiftText(EnglishTexts, 720))
+        assertEquals("−12:00", shiftText(EnglishTexts, -720))
+        assertEquals(SHIFT_CHOICES.size, SHIFT_CHOICES.map { shiftText(EnglishTexts, it) }.distinct().size)
     }
 
     @Test fun groupOptionLabelsExact() {
         assertEquals(
             listOf("Hide group", "Rename group", "Move group", "Sort channels (My order)"),
-            groupEditOptions(hidden = false, sort = GroupSort.CUSTOM) {}.map { it.label },
+            groupEditOptions(EnglishTexts, hidden = false, sort = GroupSort.CUSTOM) {}.map { it.label },
         )
         assertEquals(
             listOf("Show group", "Rename group", "Move group", "Sort channels (Playlist order)"),
-            groupEditOptions(hidden = true, sort = GroupSort.PLAYLIST) {}.map { it.label },
+            groupEditOptions(EnglishTexts, hidden = true, sort = GroupSort.PLAYLIST) {}.map { it.label },
         )
         assertEquals(
             "Sort channels (Name A–Z)",
-            groupEditOptions(hidden = false, sort = GroupSort.NAME) {}.last().label,
+            groupEditOptions(EnglishTexts, hidden = false, sort = GroupSort.NAME) {}.last().label,
         )
         val picked = mutableListOf<GroupEdit>()
-        groupEditOptions(hidden = true, sort = GroupSort.NAME) { picked += it }.forEach { it.onClick() }
+        groupEditOptions(EnglishTexts, hidden = true, sort = GroupSort.NAME) { picked += it }.forEach { it.onClick() }
         assertEquals(listOf(GroupEdit.Show, GroupEdit.Rename, GroupEdit.Move, GroupEdit.Sort), picked)
     }
 
     @Test fun sortChoicesInOrder() {
-        assertEquals(listOf("Playlist order", "Name A–Z", "My order"), SORT_CHOICES.map(::sortText))
+        assertEquals(listOf("Playlist order", "Name A–Z", "My order"), SORT_CHOICES.map { sortText(EnglishTexts, it) })
         assertEquals(GroupSort.entries.toList(), SORT_CHOICES)
     }
 

@@ -75,7 +75,7 @@ class SetupHostTest {
         val showing = b.await { it is SetupState.ShowingCode } as SetupState.ShowingCode
         assertEquals("the name comes from the peer list", "Living room", showing.fromName)
         assertEquals(200, bundle(b, id, sealed(showing.code, id)).code)
-        assertEquals(SetupState.Done("Setup copied from Living room.", copied = true, received = true), b.awaitDone())
+        assertDone("Setup copied from Living room.", b.awaitDone(), copied = true, received = true)
         assertEquals(emptyList<String>(), b.playlistNames())
     }
 
@@ -158,7 +158,7 @@ class SetupHostTest {
         val b = tv()
         val id = offer(b).fields!!.string("id")!!
         assertEquals(200, post(b, SetupHost.CANCEL + "?id=$id", SetupWire.write("reason" to "cancelled")).code)
-        assertEquals(SetupState.Done("Copy cancelled.", copied = false), b.awaitDone())
+        assertDone("Copy cancelled.", b.awaitDone(), copied = false)
         assertEquals(429, offer(b).code)
         now += SetupHost.MIN_REQUEST_GAP_MS
         assertEquals(200, offer(b).code)
@@ -200,7 +200,7 @@ class SetupHostTest {
             assertEquals(410, reply.code)
             assertEquals("expired", reply.fields!!.string("error"))
         }
-        assertEquals(SetupState.Done("The request timed out.", copied = false), b.awaitDone())
+        assertDone("The request timed out.", b.awaitDone(), copied = false)
         assertEquals(0, b.importCalls.get())
 
         now += SetupHost.MIN_REQUEST_GAP_MS
@@ -232,7 +232,7 @@ class SetupHostTest {
         val code = b.code()
         val reply = bundle(b, id, SetupCrypto.seal("not a setup".toByteArray(), code, SetupCrypto.aadFor(id)))
         assertEquals(400, reply.code)
-        assertEquals(SetupState.Done("Couldn't copy the setup.", copied = false), b.awaitDone())
+        assertDone("Couldn't copy the setup.", b.awaitDone(), copied = false)
         assertEquals(0, b.importCalls.get())
         assertEquals(listOf("Old"), b.playlistNames())
     }
@@ -242,7 +242,7 @@ class SetupHostTest {
         val id = offer(b).fields!!.string("id")!!
         b.code()
         assertEquals(200, post(b, SetupHost.CANCEL + "?id=$id", SetupWire.write("reason" to "expired")).code)
-        assertEquals(SetupState.Done("The request timed out.", copied = false), b.awaitDone())
+        assertDone("The request timed out.", b.awaitDone(), copied = false)
     }
 
     @Test fun noToStringPrintsCodesIdsOrBundles() {

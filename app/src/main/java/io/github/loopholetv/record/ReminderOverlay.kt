@@ -20,11 +20,13 @@ import androidx.core.app.NotificationCompat
 import io.github.loopholetv.MainActivity
 import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelRef
+import io.github.loopholetv.i18n.ResourcesTexts
+import io.github.loopholetv.i18n.Texts
 import io.github.loopholetv.ui.theme.OverlayColors
 import java.time.ZoneId
 
-internal const val REMINDER_WATCH = "Watch"
-internal const val REMINDER_DISMISS = "Dismiss"
+private const val TAG_WATCH = "watch"
+private const val TAG_DISMISS = "dismiss"
 
 /** Whether Loophole may draw over other apps. */
 fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
@@ -42,12 +44,15 @@ private const val BUTTON_TEXT_SP = 14f
  * host), focusable so the remote reaches its two buttons. [onAnswer] reports Watch (true) or Dismiss and Back
  * (false). Adding the window can fail (permission withdrawn, no display): [show] then throws, and the caller
  * falls back to the notification. [textScale] is the app's text size factor, read as each reminder shows.
+ * [localized] gives the context the views are built with, in the app's chosen language, read as each
+ * reminder shows.
  */
 class ReminderOverlay(
     context: Context,
     private val onAnswer: (id: Long, watch: Boolean) -> Unit,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
     private val textScale: () -> Float = { 1f },
+    private val localized: (Context) -> Context = { it },
 ) : ReminderSurface {
     private val context = context.applicationContext
     private val windows = this.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -59,7 +64,7 @@ class ReminderOverlay(
         val view = build(p)
         windows.addView(view, params())
         current = p.id to view
-        view.findViewWithTag<View>(REMINDER_WATCH)?.requestFocus()
+        view.findViewWithTag<View>(TAG_WATCH)?.requestFocus()
     }
 
     override fun dismiss(id: Long) {
@@ -93,9 +98,17 @@ class ReminderOverlay(
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
 
     internal fun build(p: ReminderPrompt): View {
-        val (headline, detail) = reminderText(p, zone())
-        val card = LinearLayout(context).apply {
+        val ctx = localized(context)
+        val t = ResourcesTexts(ctx.resources)
+        val (headline, detail) = reminderText(t, p, zone())
+        val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            // The language the card is built in, not whatever the process default is.
+            layoutDirection = if (ctx.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                View.LAYOUT_DIRECTION_RTL
+            } else {
+                View.LAYOUT_DIRECTION_LTR
+            }
             setPadding(dp(24), dp(20), dp(24), dp(20))
             background = GradientDrawable().apply {
                 setColor(OverlayColors.surfaceRaised.toArgb())
@@ -104,9 +117,9 @@ class ReminderOverlay(
             minimumWidth = dp(420)
         }
         val scale = textScale()
-        card.addView(text(headline, 20f * scale, OverlayColors.onBackground.toArgb()))
-        card.addView(text(detail, 16f * scale, OverlayColors.muted.toArgb()))
-        val buttons = LinearLayout(context).apply {
+        card.addView(text(ctx, headline, 20f * scale, OverlayColors.onBackground.toArgb()))
+        card.addView(text(ctx, detail, 16f * scale, OverlayColors.muted.toArgb()))
+        val buttons = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(16), 0, 0)
         }
@@ -116,23 +129,23 @@ class ReminderOverlay(
             if (isBack && event.action == KeyEvent.ACTION_UP) onAnswer(p.id, false)
             isBack
         }
-        buttons.addView(button(REMINDER_WATCH, scale, back) { onAnswer(p.id, true) })
-        buttons.addView(button(REMINDER_DISMISS, scale, back) { onAnswer(p.id, false) })
+        buttons.addView(button(ctx, t.get(R.string.common_watch_action), TAG_WATCH, scale, back) { onAnswer(p.id, true) })
+        buttons.addView(button(ctx, t.get(R.string.reminder_dismiss_action), TAG_DISMISS, scale, back) { onAnswer(p.id, false) })
         card.addView(buttons)
         return card
     }
 
-    private fun text(s: String, sp: Float, color: Int) = TextView(context).apply {
+    private fun text(ctx: Context, s: String, sp: Float, color: Int) = TextView(ctx).apply {
         text = s
         textSize = sp
         setTextColor(color)
         maxLines = 2
     }
 
-    private fun button(label: String, scale: Float, keys: View.OnKeyListener, onClick: () -> Unit) = Button(context).apply {
+    private fun button(ctx: Context, label: String, viewTag: String, scale: Float, keys: View.OnKeyListener, onClick: () -> Unit) = Button(ctx).apply {
         text = label
         textSize = BUTTON_TEXT_SP * scale
-        tag = label
+        tag = viewTag
         isAllCaps = false
         setOnClickListener { onClick() }
         setOnKeyListener(keys)
@@ -146,13 +159,17 @@ class ReminderOverlay(
 class ReminderNotification(
     context: Context,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    /** The texts of the app's chosen language, read as each reminder shows. */
+    private val texts: () -> Texts = { ResourcesTexts(context.applicationContext.resources) },
+    /** The context the channels are named with, in the same language. */
+    private val localized: () -> Context = { context.applicationContext },
 ) : ReminderSurface {
     private val context = context.applicationContext
     private val manager = this.context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     override fun show(p: ReminderPrompt) {
-        Notifications.ensureChannels(context)
-        val (headline, detail) = reminderText(p, zone())
+        Notifications.ensureChannels(localized())
+        val (headline, detail) = reminderText(texts(), p, zone())
         val builder = NotificationCompat.Builder(context, Notifications.REMINDERS)
             .setSmallIcon(R.drawable.loophole_mark)
             .setContentTitle(headline)

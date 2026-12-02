@@ -30,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import io.github.loopholetv.i18n.UiText
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsLockTest {
@@ -83,7 +84,7 @@ class SettingsLockTest {
         override val state = MutableStateFlow<CastState>(CastState.Off)
         override val peers = MutableStateFlow<List<CastPeer>>(emptyList())
         override val invite = MutableStateFlow<CastInvite?>(null)
-        override val messages = MutableSharedFlow<String>()
+        override val messages = MutableSharedFlow<UiText>()
         override fun startCasting() {}
         override fun stopCasting(reason: StopReason) {}
         override fun join(peerId: String) {}

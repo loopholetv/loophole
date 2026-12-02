@@ -13,6 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
 
 class RestoreBackupFlowTest {
     private val source = BackupSource { java.io.ByteArrayInputStream(ByteArray(0)) }
@@ -30,30 +32,33 @@ class RestoreBackupFlowTest {
         askPin = { log += "pin"; pinOk },
         zone = { ZoneId.of("Europe/London") },
         scope = CoroutineScope(Dispatchers.Unconfined),
-        locale = java.util.Locale.ENGLISH,
     )
 
     private fun done(f: RestoreBackupFlow) = f.step.value as RestoreStep.Done
+
+    /** The finished step as its English words and whether it restored. */
+    private fun RestoreBackupFlow.say(): Pair<String, Boolean> =
+        done(this).let { it.message.resolve(EnglishTexts) to it.restored }
 
     @Test fun notABackupMessage() {
         inspectResult = { BackupRead.NotBackup }
         val f = flow()
         f.picked(source)
-        assertEquals(RestoreStep.Done("This isn't a Loophole backup", false), f.step.value)
+        assertEquals("This isn't a Loophole backup" to false, f.say())
     }
 
     @Test fun newerVersionMessage() {
         inspectResult = { BackupRead.Newer }
         val f = flow()
         f.picked(source)
-        assertEquals("This backup is from a newer version of Loophole. Update this TV first.", done(f).message)
+        assertEquals("This backup is from a newer version of Loophole. Update this TV first.", done(f).message.resolve(EnglishTexts))
     }
 
     @Test fun unreadableSourceSaysCouldntRestore() {
         inspectResult = { BackupRead.Failed }
         val f = flow()
         f.picked(source)
-        assertEquals(RestoreStep.Done("Couldn't restore the backup", false), f.step.value)
+        assertEquals("Couldn't restore the backup" to false, f.say())
     }
 
     @Test fun encryptedAsksPassword() {
@@ -68,7 +73,7 @@ class RestoreBackupFlowTest {
         val f = flow()
         f.picked(source)
         repeat(10) { f.password("wrong$it") }
-        assertEquals(RestoreStep.Password("Wrong password"), f.step.value)
+        assertEquals("Wrong password", (f.step.value as RestoreStep.Password).error?.resolve(EnglishTexts))
         assertFalse(f.closed.value)
     }
 
@@ -95,8 +100,8 @@ class RestoreBackupFlowTest {
         val f = flow()
         f.picked(source)
         assertEquals(
-            RestoreStep.Confirm("It replaces this TV's playlists, channel edits, favourites and settings. Backup from 27 Nov 2026 on Living room."),
-            f.step.value,
+            "It replaces this TV's playlists, channel edits, favourites and settings. Backup from 27 Nov 2026 on Living room.",
+            (f.step.value as RestoreStep.Confirm).body.resolve(EnglishTexts),
         )
     }
 
@@ -105,7 +110,7 @@ class RestoreBackupFlowTest {
         f.picked(source)
         f.confirm()
         assertEquals(listOf("inspect", "pin", "read", "restore"), log)
-        assertEquals(RestoreStep.Done("Backup restored", true), f.step.value)
+        assertEquals("Backup restored" to true, f.say())
     }
 
     @Test fun cancelAtConfirmRestoresNothing() {
@@ -122,13 +127,13 @@ class RestoreBackupFlowTest {
         val f = flow()
         f.picked(source)
         f.confirm()
-        assertEquals(RestoreStep.Done("Backup restored. 2 playlist files weren't in the backup.", true), f.step.value)
+        assertEquals("Backup restored. 2 playlist files weren't in the backup." to true, f.say())
 
         restoreResult = BackupRestored.Restored(1)
         val g = flow()
         g.picked(source)
         g.confirm()
-        assertEquals("Backup restored. 1 playlist file wasn't in the backup.", done(g).message)
+        assertEquals("Backup restored. 1 playlist file wasn't in the backup.", done(g).message.resolve(EnglishTexts))
     }
 
     @Test fun restoreFailureSaysSo() {
@@ -136,7 +141,7 @@ class RestoreBackupFlowTest {
         val f = flow()
         f.picked(source)
         f.confirm()
-        assertEquals(RestoreStep.Done("Couldn't restore the backup", false), f.step.value)
+        assertEquals("Couldn't restore the backup" to false, f.say())
     }
 
     @Test fun readProblemSaysSo() {
@@ -144,7 +149,7 @@ class RestoreBackupFlowTest {
         val f = flow()
         f.picked(source)
         f.confirm()
-        assertEquals(RestoreStep.Done("Couldn't restore the backup", false), f.step.value)
+        assertEquals("Couldn't restore the backup" to false, f.say())
         assertFalse("restore" in log)
     }
 
@@ -159,7 +164,7 @@ class RestoreBackupFlowTest {
         )
         f.picked(source)
         f.confirm()
-        assertEquals(RestoreStep.Done("Couldn't restore the backup", false), f.step.value)
+        assertEquals("Couldn't restore the backup" to false, f.say())
     }
 
     private fun stagedBundle(file: java.io.File): io.github.loopholetv.setup.SetupBundle {

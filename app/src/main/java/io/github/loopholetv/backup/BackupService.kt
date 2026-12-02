@@ -1,6 +1,7 @@
 package io.github.loopholetv.backup
 
 import io.github.loopholetv.data.parental.PinCleared
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.setup.SetupBundle
 import io.github.loopholetv.setup.SetupExportResult
 import io.github.loopholetv.setup.SetupImportResult
@@ -30,10 +31,10 @@ fun interface BackupSource {
 
 sealed interface BackupSaved {
     /** [skippedFiles] local playlist files were left out of the backup. */
-    data class Saved(val folder: String, val skippedFiles: Int) : BackupSaved
+    data class Saved(val folder: UiText, val skippedFiles: Int) : BackupSaved
 
     /** [reason] is a short sentence for the person, or null when none is known. */
-    data class Failed(val reason: String?) : BackupSaved
+    data class Failed(val reason: UiText?) : BackupSaved
 }
 
 sealed interface BackupRestored {
@@ -62,10 +63,10 @@ class BackupService(
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val random: SecureRandom = SecureRandom(),
 ) {
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
 
     /** Announcements for the TV's screen, such as a restore finished from the phone. */
-    val messages: SharedFlow<String> = _messages.asSharedFlow()
+    val messages: SharedFlow<UiText> = _messages.asSharedFlow()
 
     private fun today() = clock().atZone(zone()).toLocalDate()
 
@@ -121,7 +122,7 @@ class BackupService(
             runCatching { out.close() }
             if (e is CancellationException) throw e
             // The caller handles one kind of failure; the cause stays out of the message.
-            throw IOException("Couldn't write the backup", e)
+            throw IOException("Couldn't write the backup", e) // not UI text
         } finally {
             bundle?.discardFiles()
         }

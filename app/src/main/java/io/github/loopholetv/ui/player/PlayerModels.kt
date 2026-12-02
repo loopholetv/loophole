@@ -1,6 +1,7 @@
 package io.github.loopholetv.ui.player
 
 import android.view.KeyEvent
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelDao
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ChannelRef
@@ -13,6 +14,7 @@ import io.github.loopholetv.player.catchup.ProgrammeLookup
 import io.github.loopholetv.player.catchup.ProgrammeSpan
 import io.github.loopholetv.data.settings.PlayerAction
 import io.github.loopholetv.data.settings.RemoteSettings
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.player.StreamTags
 import io.github.loopholetv.ui.common.isOkKey
@@ -25,28 +27,22 @@ const val MAX_NUMBER_DIGITS = 4
 const val MESSAGE_MS = 2_000L
 
 /** The link for a channel set to an external player could not be resolved. */
-const val EXTERNAL_RESOLVE_FAILED = "Couldn't open this channel in the other player."
+internal val EXTERNAL_RESOLVE_FAILED = UiText.Res(R.string.player_external_resolve_failed)
 
 /** A channel's aspect ratio could not be saved; the saved one stays. */
-const val ASPECT_SAVE_FAILED = "Couldn't save the aspect ratio."
-/** The small badge over the video while the channel records. */
-const val REC_BADGE = "● REC"
-const val ALREADY_BOOKED = "Already booked"
+internal val ASPECT_SAVE_FAILED = UiText.Res(R.string.player_aspect_save_failed)
+internal val ALREADY_BOOKED = UiText.Res(R.string.player_already_booked)
 
 /** The message for an idle Record now that found the programme already covered. */
-fun alreadyRecording(title: String) = "Already recording $title"
+internal fun alreadyRecording(title: String) = UiText.Res(R.string.player_already_recording, listOf(title))
 
-const val RECORDING_CHANGE_FAILED = "Couldn't change the recording."
+internal val RECORDING_CHANGE_FAILED = UiText.Res(R.string.player_recording_change_failed)
 
 /** The channel's external player is no longer installed. */
-const val EXTERNAL_LAUNCH_FAILED = "That player isn't installed any more. Playing here instead."
+internal val EXTERNAL_LAUNCH_FAILED = UiText.Res(R.string.player_external_launch_failed)
 
 /** A catch-up key on a channel without catch-up. */
-const val NO_CATCHUP = "This channel has no catch-up."
-
-/** The error card while a programme from the archive fails to play. */
-const val ARCHIVE_FAILED = "Couldn't play this programme back."
-const val ARCHIVE_FAILED_DETAIL = "The provider may not keep it any more."
+internal val NO_CATCHUP = UiText.Res(R.string.player_no_catchup)
 
 /** How often the catch-up bar follows the position, only while it shows. */
 const val CATCHUP_TICK_MS = 1_000L
@@ -73,7 +69,7 @@ interface PlayerChannels {
     suspend fun contains(channel: ChannelEntity, scope: ChannelScope): Boolean
 
     /** What the banner calls [scope] (a renamed group's custom name). */
-    suspend fun label(scope: ChannelScope): String = scope.label()
+    suspend fun label(scope: ChannelScope): UiText = scope.label()
 }
 
 internal class DaoPlayerChannels(private val dao: ChannelDao, private val scoped: ScopedChannels) : PlayerChannels {
@@ -97,12 +93,12 @@ data class PlayerUi(
     /** Digits typed so far (shown large, top-right); null when not entering a number. */
     val numberEntry: String?,
     /** A short notice such as "No channel 99"; null when none. */
-    val message: String?,
+    val message: UiText?,
     /** [PlaybackState.Error.message] for [channel]; null when it isn't failing. */
-    val error: String?,
+    val error: UiText?,
     /** Date and time for the top-right corner. */
     val clock: String,
-    val groupLabel: String = ChannelScope.All.label(),
+    val groupLabel: UiText = ChannelScope.All.label(),
     /** Loading [channel] (or still showing the previous one while a zap settles). */
     val buffering: Boolean = false,
     /** When [clock] was taken; progress and minutes left are computed against it. */
@@ -287,8 +283,12 @@ internal fun digitOf(keyCode: Int): Int? = when (keyCode) {
  * The error card after a rename: playback errors read "<name>: <reason>" with the name shown when
  * the stream failed, so [oldName] becomes [newName]; any other text stays as it is.
  */
-internal fun relabelError(error: String?, oldName: String, newName: String): String? =
-    if (error != null && oldName != newName && error.startsWith("$oldName: ")) newName + error.substring(oldName.length) else error
+internal fun relabelError(error: UiText?, oldName: String, newName: String): UiText? =
+    if (oldName != newName && error is UiText.Res && error.id == R.string.player_error_with_channel && error.args.firstOrNull() == UiText.Raw(oldName)) {
+        error.copy(args = listOf<Any>(UiText.Raw(newName)) + error.args.drop(1))
+    } else {
+        error
+    }
 
 /** [PlayerUi] with [s]'s tags, error and loading state for its channel. */
 internal fun PlayerUi.withPlayback(s: PlaybackState): PlayerUi {

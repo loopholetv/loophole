@@ -1,10 +1,12 @@
 package io.github.loopholetv.ui.cast
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.cast.CastAnnounce
 import io.github.loopholetv.cast.CastPeer
 import io.github.loopholetv.cast.CastState
@@ -12,6 +14,7 @@ import io.github.loopholetv.cast.CastStatus
 import io.github.loopholetv.cast.CastView
 import io.github.loopholetv.cast.NoCast
 import io.github.loopholetv.data.settings.ParentalSettings
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.setup.NoSetup
 import io.github.loopholetv.setup.SetupController
@@ -25,10 +28,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-
-const val NO_TVS_TEXT = "No other TVs found. Open Loophole on another TV on the same network."
-const val STOP_CASTING_LABEL = "Stop casting"
-const val THIS_TV_LABEL = "This TV"
 
 /** One row of the TVs panel. */
 sealed interface TvRow {
@@ -47,22 +46,23 @@ sealed interface TvRow {
 }
 
 /** The panel: this TV, then the others by name; [emptyText] when no other TV is around. */
-data class TvsUi(val rows: List<TvRow>, val emptyText: String?)
+data class TvsUi(val rows: List<TvRow>, val emptyText: UiText?)
 
 /** What OK on another TV offers. */
 enum class TvAction { JOIN, COPY_FROM, SEND_TO }
 
-fun actionLabel(action: TvAction): String = when (action) {
-    TvAction.JOIN -> "Join cast"
-    TvAction.COPY_FROM -> "Copy this TV's setup"
-    TvAction.SEND_TO -> "Send my setup to this TV"
+@StringRes
+fun actionLabel(action: TvAction): Int = when (action) {
+    TvAction.JOIN -> R.string.cast_join_action
+    TvAction.COPY_FROM -> R.string.cast_copy_setup_action
+    TvAction.SEND_TO -> R.string.cast_send_setup_action
 }
 
 /**
  * The menu for one TV: [actions] in order, the first focused ([TvAction.JOIN] only while that TV
  * casts). [olderVersion] is set when that TV can't copy setups; the copy actions then do nothing.
  */
-data class TvMenu(val peerId: String, val name: String, val actions: List<TvAction>, val olderVersion: String?)
+data class TvMenu(val peerId: String, val name: String, val actions: List<TvAction>, val olderVersion: UiText?)
 
 internal fun tvMenu(peer: CastPeer): TvMenu = TvMenu(
     peerId = peer.id,
@@ -71,10 +71,11 @@ internal fun tvMenu(peer: CastPeer): TvMenu = TvMenu(
     olderVersion = if (peer.setup < CastAnnounce.SETUP_VERSION) SetupController.olderVersion(peer.name) else null,
 )
 
-fun statusLabel(status: CastStatus): String = when (status) {
-    CastStatus.CASTING -> "Casting"
-    CastStatus.WATCHING -> "Watching"
-    CastStatus.IDLE -> "Idle"
+@StringRes
+fun statusLabel(status: CastStatus): Int = when (status) {
+    CastStatus.CASTING -> R.string.cast_status_casting_value
+    CastStatus.WATCHING -> R.string.cast_status_watching_value
+    CastStatus.IDLE -> R.string.cast_status_idle_value
 }
 
 /** What this TV does: casting, watching (a cast or anything else) or idle. */
@@ -89,7 +90,7 @@ private val byName = compareBy<CastPeer, String>(String.CASE_INSENSITIVE_ORDER) 
 internal fun tvsUi(state: CastState, playing: Boolean, peers: List<CastPeer>): TvsUi {
     val self = TvRow.ThisTv(thisTvStatus(state, playing), canStop = state is CastState.Casting)
     val others = peers.sortedWith(byName).map { TvRow.Peer(it.id, it.name, it.status, it.setup) }
-    return TvsUi(listOf(self) + others, emptyText = if (others.isEmpty()) NO_TVS_TEXT else null)
+    return TvsUi(listOf(self) + others, emptyText = if (others.isEmpty()) UiText.Res(R.string.cast_no_tvs) else null)
 }
 
 /**

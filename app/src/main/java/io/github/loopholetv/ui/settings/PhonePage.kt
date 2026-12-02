@@ -15,10 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-private const val PHONE_FORGET_PROMPT = "Forget all paired phones? They'll need the code again."
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 
 /**
  * Settings → Phone page: "Show QR code" opens "Set up from your phone"; "Forget paired phones"
@@ -27,6 +29,7 @@ private const val PHONE_FORGET_PROMPT = "Forget all paired phones? They'll need 
 @Composable
 fun PhonePage(ui: SettingsUi, vm: SettingsViewModel, onShowQr: () -> Unit) {
     val asking by vm.forgetPhonesPrompt.collectAsStateWithLifecycle()
+    val t = rememberTexts()
     val showQr = remember { FocusRequester() }
     val forget = remember { FocusRequester() }
     var wasAsking by remember { mutableStateOf(false) }
@@ -45,16 +48,16 @@ fun PhonePage(ui: SettingsUi, vm: SettingsViewModel, onShowQr: () -> Unit) {
     DisposableEffect(Unit) { onDispose { vm.cancelForgetPhones() } }
 
     if (asking) {
-        Confirm(PHONE_FORGET_PROMPT, "Forget", onAction = { forgot = true; vm.confirmForgetPhones() }, onCancel = vm::cancelForgetPhones)
+        Confirm(stringResource(R.string.phone_forget_prompt), stringResource(R.string.phone_forget_action), onAction = { forgot = true; vm.confirmForgetPhones() }, onCancel = vm::cancelForgetPhones)
         return
     }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ActionRow("Show QR code", onShowQr, Modifier.focusRequester(showQr))
+        ActionRow(stringResource(R.string.phone_show_qr_action), onShowQr, Modifier.focusRequester(showQr))
         ActionRow(
-            "Forget paired phones",
+            stringResource(R.string.phone_forget_phones_action),
             vm::requestForgetPhones,
             Modifier.focusRequester(forget),
-            supporting = ui.forgetPhonesError ?: pairedPhonesText(ui.pairedPhones),
+            supporting = ui.forgetPhonesError?.resolve(t) ?: pairedPhonesText(t, ui.pairedPhones),
             supportingIsError = ui.forgetPhonesError != null,
             enabled = ui.pairedPhones > 0,
         )

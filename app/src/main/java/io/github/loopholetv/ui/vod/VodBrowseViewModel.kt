@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.groupText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,6 +9,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.map
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.KeyRef
 import io.github.loopholetv.data.db.failClosed
 import io.github.loopholetv.data.db.isChannelLocked
@@ -29,6 +31,7 @@ import io.github.loopholetv.data.tmdb.Genre
 import io.github.loopholetv.data.vod.RuntimeBand
 import io.github.loopholetv.data.vod.VodFilter
 import io.github.loopholetv.data.vod.VodSort
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.ui.recordings.whenText
 import java.time.Instant
 import java.time.ZoneId
@@ -52,15 +55,11 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-const val RECENT_ROW_TITLE = "Recently added"
-const val ALL_SHOWS_ROW_TITLE = "All shows"
-const val CONTINUE_ROW_TITLE = "Continue watching"
-const val MY_LIST_ROW_TITLE = "My list"
-const val SORT_FILTER_LABEL = "Sort & filter"
-const val CLEAR_FILTER_LABEL = "Clear"
+/** Names the Sort & filter grid's row: it draws no title, the filter bar above it says what it holds. */
+const val FILTERED_GRID_ID = "filtered"
 
-/** The title of the Sort & filter grid's row: it is not drawn, the filter bar above it says what it holds. */
-const val FILTERED_GRID_TITLE = "filtered"
+/** Names the grid of every show without a category. */
+const val ALL_SHOWS_GRID_ID = "all-shows"
 
 /** How long the grid waits for the panel's choices to settle before it is read again. */
 private const val FILTER_DEBOUNCE_MS = 250L
@@ -92,11 +91,12 @@ data class ProgrammeTarget(
     val playlistId: Long,
     val channelKey: String,
     val startMs: Long,
-    val timeText: String,
+    val timeText: UiText,
 )
 
 sealed interface VodRowModel {
-    val title: String
+    /** What the row is called: a fixed name, or a playlist category as it is written. */
+    val title: UiText
 
     /** A row that is a short fixed list of cards. */
     sealed interface Fixed : VodRowModel {
@@ -104,28 +104,31 @@ sealed interface VodRowModel {
     }
 
     /** A short fixed list (the recently added films or shows). */
-    data class Recent(override val title: String, override val cards: List<PosterModel>) : Fixed
+    data class Recent(override val title: UiText, override val cards: List<PosterModel>) : Fixed
 
     /** Titles to pick up again: unfinished films, and the next episode of shows being watched. */
-    data class Continue(override val title: String, override val cards: List<PosterModel>) : Fixed
+    data class Continue(override val title: UiText, override val cards: List<PosterModel>) : Fixed
 
     /** The titles the viewer saved. */
-    data class MyList(override val title: String, override val cards: List<PosterModel>) : Fixed
+    data class MyList(override val title: UiText, override val cards: List<PosterModel>) : Fixed
 
     /** A horizontally scrolling row of one category; a null [category] is every show without one. */
-    data class Paged(override val title: String, val category: String?, val items: Flow<PagingData<PosterModel>>) : VodRowModel
+    data class Paged(override val title: UiText, val category: String?, val items: Flow<PagingData<PosterModel>>) : VodRowModel
 
     /** A long list laid out as rows of cards instead of one scrolling row. */
-    data class Grid(override val title: String, val items: Flow<PagingData<PosterModel>>) : VodRowModel
+    data class Grid(val id: String, override val title: UiText, val items: Flow<PagingData<PosterModel>>) : VodRowModel
 
     /** The Sort & filter button above the rows, while nothing is chosen. */
     data object FilterButton : VodRowModel {
-        override val title: String get() = SORT_FILTER_LABEL
+        override val title: UiText get() = UiText.Res(R.string.vod_sort_filter_action)
     }
 
-    /** What the grid below holds ([summary]) and how many titles ([count]), with the panel's button and Clear. */
-    data class FilterBar(val summary: String, val count: Int) : VodRowModel {
-        override val title: String get() = summary
+    /**
+     * What the grid below holds ([filter], its genres named by [genreNames]) and how many titles
+     * ([count]), with the panel's button and Clear.
+     */
+    data class FilterBar(val filter: VodFilter, val genreNames: Map<Int, String>, val count: Int) : VodRowModel {
+        override val title: UiText get() = UiText.Res(R.string.vod_sort_filter_action)
     }
 }
 
@@ -232,8 +235,8 @@ class VodBrowseViewModel(
         } else {
             combine(repo.filteredCount(titleKind, f), genres) { count, g ->
                 listOf(
-                    VodRowModel.FilterBar(filterSummary(f, g.associate { it.id to it.name }), count),
-                    VodRowModel.Grid(FILTERED_GRID_TITLE, filteredPages),
+                    VodRowModel.FilterBar(f, g.associate { it.id to it.name }, count),
+                    VodRowModel.Grid(FILTERED_GRID_ID, UiText.Res(R.string.vod_sort_filter_action), filteredPages),
                 )
             }
         }
@@ -340,21 +343,22 @@ class VodBrowseViewModel(
         }
 
     private fun continueRow(cards: List<ContinueCard>): List<VodRowModel> =
-        if (cards.isEmpty()) emptyList() else listOf(VodRowModel.Continue(CONTINUE_ROW_TITLE, cards.map { it.poster() }))
+        if (cards.isEmpty()) emptyList() else listOf(VodRowModel.Continue(UiText.Res(R.string.vod_continue_watching), cards.map { it.poster() }))
 
     private fun myListRow(cards: List<PosterModel>): List<VodRowModel> =
-        if (cards.isEmpty()) emptyList() else listOf(VodRowModel.MyList(MY_LIST_ROW_TITLE, cards))
+        if (cards.isEmpty()) emptyList() else listOf(VodRowModel.MyList(UiText.Res(R.string.vod_my_list), cards))
 
     private fun recentRow(cards: List<PosterModel>): List<VodRowModel> =
-        if (cards.isEmpty()) emptyList() else listOf(VodRowModel.Recent(RECENT_ROW_TITLE, cards))
+        if (cards.isEmpty()) emptyList() else listOf(VodRowModel.Recent(UiText.Res(R.string.vod_recently_added), cards))
 
     private fun allShowsRow(count: Int): List<VodRowModel> = when {
         count == 0 -> emptyList()
-        count > ALL_SHOWS_GRID_THRESHOLD -> listOf(VodRowModel.Grid(ALL_SHOWS_ROW_TITLE, pager(null)))
-        else -> listOf(VodRowModel.Paged(ALL_SHOWS_ROW_TITLE, null, pager(null)))
+        count > ALL_SHOWS_GRID_THRESHOLD ->
+            listOf(VodRowModel.Grid(ALL_SHOWS_GRID_ID, UiText.Res(R.string.vod_all_shows), pager(null)))
+        else -> listOf(VodRowModel.Paged(UiText.Res(R.string.vod_all_shows), null, pager(null)))
     }
 
-    private fun pagedRow(c: CategoryRow) = VodRowModel.Paged(c.title, c.title, pager(c.title))
+    private fun pagedRow(c: CategoryRow) = VodRowModel.Paged(groupText(c.title), c.title, pager(c.title))
 
     private fun pager(category: String?): Flow<PagingData<PosterModel>> = pagers.getOrPut(category) {
         when (kind) {

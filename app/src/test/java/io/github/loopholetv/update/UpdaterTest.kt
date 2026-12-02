@@ -1,5 +1,6 @@
 package io.github.loopholetv.update
 
+import io.github.loopholetv.i18n.EnglishTexts
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
@@ -284,7 +285,7 @@ class UpdaterTest {
         u.onColdStart().join()
         u.perform(UpdateAction.UPDATE)!!.join()
         assertEquals(UpdateStatus.Failed(latest!!, noSpace = true), u.status.value)
-        assertEquals("Not enough free space for the update", cardFor(u.status.value)!!.message)
+        assertEquals("Not enough free space for the update", cardFor(EnglishTexts, u.status.value)!!.message)
         assertEquals(0, server.requestCount)
     }
 

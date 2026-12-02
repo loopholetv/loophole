@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -41,7 +43,7 @@ class VodBrowseContentTest {
 
     private fun cards(prefix: String, n: Int) = List(n) { PosterModel(1, "$prefix$it", "$prefix $it", null, null) }
     private fun paged(title: String, prefix: String, n: Int = 3) =
-        VodRowModel.Paged(title, title, flowOf(PagingData.from(cards(prefix, n))))
+        VodRowModel.Paged(UiText.Raw(title), title, flowOf(PagingData.from(cards(prefix, n))))
 
     /** Waits for the paged rows to deliver their cards (they arrive asynchronously), then for focus to settle. */
     private fun settle(firstCard: String) {
@@ -80,7 +82,7 @@ class VodBrowseContentTest {
     }
 
     @Test fun gridFirstScreenFocusesItsFirstCard() {
-        show(listOf(VodRowModel.Grid("All shows", flowOf(PagingData.from(cards("Show", 12))))))
+        show(listOf(VodRowModel.Grid(ALL_SHOWS_GRID_ID, UiText.Res(R.string.vod_all_shows), flowOf(PagingData.from(cards("Show", 12))))))
         settle("Show 0")
 
         compose.onNodeWithText("Show 0").assertIsFocused()
@@ -97,7 +99,7 @@ class VodBrowseContentTest {
     @Test fun savedCardInARowBelowAGridTakesFocus() {
         val saved = cardId(rowId(paged("Crime", "Cri")), PosterModel(1, "Cri1", "Cri 1", null, null))
         show(
-            listOf(VodRowModel.Grid("All shows", flowOf(PagingData.from(cards("Show", 40)))), paged("Crime", "Cri")),
+            listOf(VodRowModel.Grid(ALL_SHOWS_GRID_ID, UiText.Res(R.string.vod_all_shows), flowOf(PagingData.from(cards("Show", 40)))), paged("Crime", "Cri")),
             seed = saved,
         )
         settle("Cri 1")
@@ -110,7 +112,7 @@ class VodBrowseContentTest {
         compose.setContent {
             VodBrowseContent(
                 heading = "Movies", rows = rows, hidden = emptyList(),
-                onHideCategory = { title -> rows = rows.filterNot { it.title == title } },
+                onHideCategory = { title -> rows = rows.filterNot { it.title == UiText.Raw(title) } },
                 onShowCategory = {}, onOpen = { _, _ -> }, onBack = {},
             )
         }
@@ -130,7 +132,7 @@ class VodBrowseContentTest {
         compose.setContent {
             VodBrowseContent(
                 heading = "Movies", rows = rows, hidden = emptyList(),
-                onHideCategory = { title -> rows = rows.filterNot { it.title == title } },
+                onHideCategory = { title -> rows = rows.filterNot { it.title == UiText.Raw(title) } },
                 onShowCategory = {}, onOpen = { _, _ -> }, onBack = {},
             )
         }
@@ -169,7 +171,7 @@ class VodBrowseContentTest {
             VodBrowseContent(
                 heading = "Movies", rows = rows, hidden = hidden, allHidden = rows.isEmpty() && hidden.isNotEmpty(),
                 onHideCategory = { title ->
-                    rows = rows.filterNot { it.title == title }
+                    rows = rows.filterNot { it.title == UiText.Raw(title) }
                     hidden = hidden + HiddenCategory(title, listOf(1L))
                 },
                 onShowCategory = { c ->
@@ -205,7 +207,7 @@ class VodBrowseContentTest {
         var opened: String? = null
         compose.setContent {
             VodBrowseContent(
-                heading = "Series", rows = listOf(VodRowModel.Continue(CONTINUE_ROW_TITLE, cards), paged("Drama", "Dra")),
+                heading = "Series", rows = listOf(VodRowModel.Continue(UiText.Res(R.string.vod_continue_watching), cards), paged("Drama", "Dra")),
                 hidden = emptyList(), onHideCategory = {}, onShowCategory = {},
                 onOpen = { _, key -> opened = key }, onBack = {}, onPlay = { played = it },
             )
@@ -225,7 +227,7 @@ class VodBrowseContentTest {
         val changes = mutableListOf<Pair<String, Boolean>>()
         compose.setContent {
             VodBrowseContent(
-                heading = "Movies", rows = listOf(VodRowModel.Recent(RECENT_ROW_TITLE, recent)),
+                heading = "Movies", rows = listOf(VodRowModel.Recent(UiText.Res(R.string.vod_recently_added), recent)),
                 hidden = emptyList(), onHideCategory = {}, onShowCategory = {}, onOpen = { _, _ -> }, onBack = {},
                 myListKeys = setOf(KeyRef(1, "Rec0")), onSetInMyList = { card, inList -> changes += card.key to inList },
             )
@@ -249,7 +251,7 @@ class VodBrowseContentTest {
     }
 
     @Test fun removeFromContinueCallsDismiss() {
-        var rows by mutableStateOf<List<VodRowModel>>(listOf(VodRowModel.Continue(CONTINUE_ROW_TITLE, continueCards(3))))
+        var rows by mutableStateOf<List<VodRowModel>>(listOf(VodRowModel.Continue(UiText.Res(R.string.vod_continue_watching), continueCards(3))))
         val dismissed = mutableListOf<String>()
         compose.setContent {
             VodBrowseContent(
@@ -257,7 +259,7 @@ class VodBrowseContentTest {
                 onOpen = { _, _ -> }, onBack = {},
                 onDismissContinue = { card ->
                     dismissed += card.key
-                    rows = listOf(VodRowModel.Continue(CONTINUE_ROW_TITLE, (rows[0] as VodRowModel.Continue).cards - card))
+                    rows = listOf(VodRowModel.Continue(UiText.Res(R.string.vod_continue_watching), (rows[0] as VodRowModel.Continue).cards - card))
                 },
             )
         }
@@ -278,7 +280,7 @@ class VodBrowseContentTest {
         var played: VodPlay? = null
         compose.setContent {
             VodBrowseContent(
-                heading = "Series", rows = listOf(VodRowModel.Continue(CONTINUE_ROW_TITLE, continueCards(2))),
+                heading = "Series", rows = listOf(VodRowModel.Continue(UiText.Res(R.string.vod_continue_watching), continueCards(2))),
                 hidden = emptyList(), onHideCategory = {}, onShowCategory = {},
                 onOpen = { p, key -> opened = p to key }, onBack = {}, onPlay = { played = it },
             )
@@ -295,7 +297,7 @@ class VodBrowseContentTest {
 
     @Test fun restoreFallsBackToSameSlotInContinueRow() {
         val all = continueCards(4)
-        val row = VodRowModel.Continue(CONTINUE_ROW_TITLE, all - all[1])
+        val row = VodRowModel.Continue(UiText.Res(R.string.vod_continue_watching), all - all[1])
         show(listOf(row, paged("Drama", "Dra")), seed = cardId(rowId(row), all[1]), slot = 1)
         settle("Con 0")
 
@@ -304,7 +306,7 @@ class VodBrowseContentTest {
 
     @Test fun restoreFallsBackToTheLastCardWhenTheSlotIsPastTheEnd() {
         val all = continueCards(3)
-        val row = VodRowModel.Continue(CONTINUE_ROW_TITLE, all - all[2])
+        val row = VodRowModel.Continue(UiText.Res(R.string.vod_continue_watching), all - all[2])
         show(listOf(row, paged("Drama", "Dra")), seed = cardId(rowId(row), all[2]), slot = 2)
         settle("Con 0")
 
@@ -312,8 +314,8 @@ class VodBrowseContentTest {
     }
 
     @Test fun categoryNamedLikeAFixedRowKeepsItsOwnIdentity() {
-        val mine = VodRowModel.MyList(MY_LIST_ROW_TITLE, cards("Mine", 2))
-        val category = paged(MY_LIST_ROW_TITLE, "Cat")
+        val mine = VodRowModel.MyList(UiText.Res(R.string.vod_my_list), cards("Mine", 2))
+        val category = paged("My list", "Cat")
         val saved = cardId(rowId(category), PosterModel(1, "Cat1", "Cat 1", null, null))
         show(listOf(mine, category), seed = saved)
         settle("Cat 1")
@@ -333,12 +335,12 @@ class VodBrowseContentTest {
     }
 
     @Test fun removingTheLastContinueCardFocusesTheOneBefore() {
-        var rows by mutableStateOf<List<VodRowModel>>(listOf(VodRowModel.Continue(CONTINUE_ROW_TITLE, continueCards(3))))
+        var rows by mutableStateOf<List<VodRowModel>>(listOf(VodRowModel.Continue(UiText.Res(R.string.vod_continue_watching), continueCards(3))))
         compose.setContent {
             VodBrowseContent(
                 heading = "Series", rows = rows, hidden = emptyList(), onHideCategory = {}, onShowCategory = {},
                 onOpen = { _, _ -> }, onBack = {},
-                onDismissContinue = { card -> rows = listOf(VodRowModel.Continue(CONTINUE_ROW_TITLE, (rows[0] as VodRowModel.Continue).cards - card)) },
+                onDismissContinue = { card -> rows = listOf(VodRowModel.Continue(UiText.Res(R.string.vod_continue_watching), (rows[0] as VodRowModel.Continue).cards - card)) },
             )
         }
         settle("Con 0")
@@ -354,7 +356,7 @@ class VodBrowseContentTest {
     }
 
     @Test fun removingTheOnlyMyListCardFocusesTheRowInItsPlace() {
-        var rows by mutableStateOf<List<VodRowModel>>(listOf(VodRowModel.MyList(MY_LIST_ROW_TITLE, cards("Mine", 1)), paged("Drama", "Dra")))
+        var rows by mutableStateOf<List<VodRowModel>>(listOf(VodRowModel.MyList(UiText.Res(R.string.vod_my_list), cards("Mine", 1)), paged("Drama", "Dra")))
         compose.setContent {
             VodBrowseContent(
                 heading = "Movies", rows = rows, hidden = emptyList(), onHideCategory = {}, onShowCategory = {},
@@ -372,11 +374,11 @@ class VodBrowseContentTest {
     }
 
     private fun reminderRow() = VodRowModel.MyList(
-        MY_LIST_ROW_TITLE,
+        UiText.Res(R.string.vod_my_list),
         listOf(
             PosterModel(
                 1, "reminder:5", "Evening News", null, null,
-                programme = ProgrammeTarget(5, 1, "c1", 1_000L, "Today, 20:00"),
+                programme = ProgrammeTarget(5, 1, "c1", 1_000L, UiText.Raw("Today, 20:00")),
             ),
         ),
     )
@@ -394,7 +396,7 @@ class VodBrowseContentTest {
 
         press(Key.DirectionCenter)
 
-        assertEquals(ProgrammeTarget(5, 1, "c1", 1_000L, "Today, 20:00"), opened)
+        assertEquals(ProgrammeTarget(5, 1, "c1", 1_000L, UiText.Raw("Today, 20:00")), opened)
     }
 
     @Test fun menuOnAReminderCardOffersOnlyToCancelIt() {
@@ -410,9 +412,9 @@ class VodBrowseContentTest {
 
         press(Key.Menu)
 
-        compose.onNodeWithText(OPTION_ADD_MY_LIST).assertDoesNotExist()
-        compose.onNodeWithText(OPTION_REMOVE_MY_LIST).assertDoesNotExist()
-        choose(OPTION_CANCEL_REMINDER)
+        compose.onNodeWithText("Add to My list").assertDoesNotExist()
+        compose.onNodeWithText("Remove from My list").assertDoesNotExist()
+        choose("Cancel reminder")
         assertEquals("reminder:5", cancelled?.key)
     }
 
@@ -421,8 +423,8 @@ class VodBrowseContentTest {
     private val sortFilter = isFocused() and hasText("Sort & filter")
 
     private fun filteredRows(n: Int = 12) = listOf(
-        VodRowModel.FilterBar("by title", n),
-        VodRowModel.Grid(FILTERED_GRID_TITLE, flowOf(PagingData.from(cards("Hit", n)))),
+        VodRowModel.FilterBar(VodFilter(sort = VodSort.TITLE), emptyMap(), n),
+        VodRowModel.Grid(FILTERED_GRID_ID, UiText.Raw("filtered"), flowOf(PagingData.from(cards("Hit", n)))),
     )
 
     @Test fun sortAndFilterButtonIsFocusedFirst() {
@@ -440,7 +442,7 @@ class VodBrowseContentTest {
         compose.onNodeWithText("by title (12)").assertExists()
         compose.onNodeWithText("Clear").assertExists()
         compose.onNode(sortFilter).assertExists()
-        compose.onAllNodesWithText(FILTERED_GRID_TITLE).assertCountEquals(0)
+        compose.onAllNodesWithText("filtered").assertCountEquals(0)
         compose.onAllNodesWithText("Hit 11").assertCountEquals(1)
     }
 

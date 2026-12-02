@@ -51,7 +51,7 @@ interface StreamResolver {
 
     /** The stream for a film or episode: its stored URL with its own user agent and referrer. */
     suspend fun resolveVod(item: VodPlayable): ResolvedStream =
-        ResolvedStream(item.streamUrl, item.userAgent ?: "", item.referrer?.let { mapOf("Referer" to it) } ?: emptyMap())
+        ResolvedStream(item.streamUrl, item.userAgent ?: "", item.referrer?.let { mapOf("Referer" to it) } ?: emptyMap()) // not UI text
 }
 
 /** The stored URL with the channel's own user agent and referrer. */
@@ -272,7 +272,7 @@ private val NOW_PLACEHOLDER = Regex("""\{(?:offset|lutc|now|timestamp)(?::[^{}]*
 private fun refererHeader(channel: ChannelEntity): Map<String, String> = refererHeader(channel.referrer)
 
 private fun refererHeader(referrer: String?): Map<String, String> =
-    referrer?.takeIf { it.isNotBlank() }?.let { mapOf("Referer" to it) } ?: emptyMap()
+    referrer?.takeIf { it.isNotBlank() }?.let { mapOf("Referer" to it) } ?: emptyMap() // not UI text
 
 private fun zoneOf(id: String): ZoneId? = try {
     ZoneId.of(id.trim())

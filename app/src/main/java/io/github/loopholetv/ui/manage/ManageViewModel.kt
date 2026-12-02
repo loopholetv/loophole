@@ -9,10 +9,12 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.EditorChannelRow
 import io.github.loopholetv.data.db.EditorGroupRow
 import io.github.loopholetv.data.db.GroupSort
+import io.github.loopholetv.i18n.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -29,17 +31,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-const val TAG_HIDDEN = "Hidden"
-const val TAG_RENAMED = "Renamed"
-
 /** The editor's trailing tags: "Hidden" and/or "Renamed". */
-fun editorTags(hidden: Boolean, renamed: Boolean): List<String> = buildList {
-    if (hidden) add(TAG_HIDDEN)
-    if (renamed) add(TAG_RENAMED)
+fun editorTags(t: Texts, hidden: Boolean, renamed: Boolean): List<String> = buildList {
+    if (hidden) add(t.get(R.string.manage_tag_hidden_value))
+    if (renamed) add(t.get(R.string.manage_tag_renamed_value))
 }
 
 /** "Hidden" is the channel's own edit, not `visible` (which a hidden group also clears). */
-val EditorChannelRow.tags: List<String> get() = editorTags(hidden, channel.customName != null)
+fun EditorChannelRow.tags(t: Texts): List<String> = editorTags(t, hidden, channel.customName != null)
+
+/** The tags as one trailing line; null when there are none. */
+fun EditorChannelRow.tagText(t: Texts): String? = joinedTags(t, tags(t))
+
+private fun joinedTags(t: Texts, tags: List<String>): String? =
+    tags.takeIf { it.isNotEmpty() }?.joinToString(t.get(R.string.common_list_separator))
 
 /**
  * Where to scroll so the moved row at [index] stays fully visible, given the first and last fully
@@ -65,8 +70,8 @@ data class EditorGroupItem(
     /** The group's own lock; only listed while unlocked, so it is a state to offer "Unlock group" for. */
     val locked: Boolean = false,
 ) {
-    val tags: List<String> get() = editorTags(hidden, renamed)
-    val tagText: String? get() = tags.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    fun tags(t: Texts): List<String> = editorTags(t, hidden, renamed)
+    fun tagText(t: Texts): String? = joinedTags(t, tags(t))
 }
 
 /**

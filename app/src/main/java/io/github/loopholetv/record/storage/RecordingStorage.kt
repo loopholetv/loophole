@@ -1,5 +1,6 @@
 package io.github.loopholetv.record.storage
 
+import io.github.loopholetv.i18n.UiText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -13,8 +14,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** Folder, inside the chosen location, that holds every recording. */
-const val RECORDINGS_FOLDER = "Loophole Recordings"
+/** Folder, inside the chosen location, that holds every recording; a name on the drive, never translated. */
+const val RECORDINGS_FOLDER = "Loophole Recordings" // not UI text
 
 /** Name of the file written, read back and removed by [RecordingStorage.test]. */
 const val PROBE_NAME = ".loophole-test"
@@ -32,7 +33,9 @@ sealed interface StorageResult {
 interface RecordingStorage {
     /** Stable and secret-free, e.g. "smb://host/share/folder", "usb:<hash>", "internal". */
     val id: String
-    val label: String
+
+    /** What the storage is called on screen. */
+    val label: UiText
 
     /** Writes, reads back and deletes [PROBE_NAME]. */
     suspend fun test(): StorageResult
@@ -62,11 +65,11 @@ suspend fun freeBytesWithin(timeoutMs: Long = FREE_SPACE_TIMEOUT_MS, read: suspe
     return withTimeoutOrNull(timeoutMs) { result.await() }.also { if (job.isActive) job.cancel() }
 }
 
-/** A storage that is not available yet; every operation fails and [test] says why. */
+/** A storage that is not available yet; every operation fails and [test] says why (in English, to be shown through knownMessage). */
 class UnavailableStorage(
     override val id: String,
-    override val label: String,
-    private val reason: String = "Not available",
+    override val label: UiText,
+    private val reason: String = STORAGE_UNAVAILABLE_MESSAGE,
 ) : RecordingStorage {
     override suspend fun test(): StorageResult = StorageResult.Failed(reason)
     override suspend fun freeBytes(): Long? = null

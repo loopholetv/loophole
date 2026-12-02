@@ -1,7 +1,7 @@
 package io.github.loopholetv.ui.vod
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,7 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.loopholetv.R
 import io.github.loopholetv.cast.CastState
 import io.github.loopholetv.cast.CastView
 import io.github.loopholetv.cast.StopReason
@@ -32,9 +34,6 @@ fun vodStartGate(state: CastState): VodStartGate = when (state) {
     is CastState.Casting -> VodStartGate.ASK_STOP_CAST
     is CastState.Following -> VodStartGate.ASK_LEAVE_CAST
 }
-
-internal const val STOP_CAST_PROMPT = "Playing this will stop casting to the other TVs. Continue?"
-internal const val LEAVE_CAST_PROMPT = "Playing this will leave the cast. Continue?"
 
 private class PendingStart(val ref: VodRef, val startMs: Long, val gate: VodStartGate)
 
@@ -75,15 +74,15 @@ class VodStarter internal constructor(
     @Composable
     internal fun Prompt() {
         val ask = pending ?: return
-        val text = if (ask.gate == VodStartGate.ASK_STOP_CAST) STOP_CAST_PROMPT else LEAVE_CAST_PROMPT
+        val text = stringResource(if (ask.gate == VodStartGate.ASK_STOP_CAST) R.string.vod_stop_cast_prompt else R.string.vod_leave_cast_prompt)
         val cancelButton = remember { FocusRequester() }
         RequestFocusOnOpen(cancelButton)
         DialogCard(onDismiss = ::cancel) {
             Text(text, style = MaterialTheme.typography.bodyLarge, color = Tokens.OnBackground)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
-                PillButton("Continue", selected = false, containerColor = Tokens.Surface, onClick = ::confirm)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
+                PillButton(stringResource(R.string.common_continue_action), selected = false, containerColor = Tokens.Surface, onClick = ::confirm)
                 PillButton(
-                    "Cancel", selected = false, containerColor = Tokens.Surface,
+                    stringResource(R.string.common_cancel_action), selected = false, containerColor = Tokens.Surface,
                     modifier = Modifier.focusRequester(cancelButton), onClick = ::cancel,
                 )
             }

@@ -1,5 +1,6 @@
 package io.github.loopholetv.cast
 
+import io.github.loopholetv.i18n.UiText
 import androidx.media3.common.Player
 import io.github.loopholetv.cast.net.LocalHttpServer
 import io.github.loopholetv.data.settings.AppSettings
@@ -39,6 +40,9 @@ import org.junit.Test
 import io.github.loopholetv.ui.nav.holdAutoJoin
 import io.github.loopholetv.setup.SetupState
 import io.github.loopholetv.ui.nav.Routes
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.setup.SetupController
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CastControllerTest {
@@ -187,7 +191,7 @@ class CastControllerTest {
                 AutoCloseable { if (networkChanged === onChange) networkChanged = null }
             },
         )
-        backgroundScope.launch { c.messages.collect { messages += it } }
+        backgroundScope.launch { c.messages.collect { messages += it.resolve(EnglishTexts) } }
         if (foreground) foreground(c)
         return c
     }
@@ -453,7 +457,7 @@ class CastControllerTest {
         val port = server.port!!
         c.startCasting()
         runCurrent()
-        assertEquals(listOf(CastController.NO_NETWORK_MESSAGE), messages)
+        assertEquals(listOf(CastController.NO_NETWORK_MESSAGE.resolve(EnglishTexts)), messages)
 
         homeNetwork = true
         addresses = listOf(loopback6, loopback)
@@ -518,12 +522,12 @@ class CastControllerTest {
             backgroundScope, { "self" }, playback, host, discovery, table, client, server, { listOf(loopback) },
             settings, { "This TV" }, clock = { 5_000L },
         )
-        backgroundScope.launch { c.messages.collect { messages += it } }
+        backgroundScope.launch { c.messages.collect { messages += it.resolve(EnglishTexts) } }
         foreground(c)
         c.startCasting()
         runCurrent()
         assertEquals(CastState.Off, c.state.value)
-        assertEquals(listOf(CastController.NO_NETWORK_MESSAGE), messages)
+        assertEquals(listOf(CastController.NO_NETWORK_MESSAGE.resolve(EnglishTexts)), messages)
     }
 
     @Test fun nothingStartsUntilTheIdIsLoaded() = runTest {
@@ -933,8 +937,8 @@ class CastControllerTest {
         client.send(CastEvent.Idle("cast1", CastEvent.Idle.REASON_UNSUPPORTED))
         client.send(CastEvent.Heartbeat("cast1", 1, 1))
         runCurrent()
-        assertEquals(listOf(CastController.UNSUPPORTED_MESSAGE), messages)
-        assertEquals("This programme can't be shown on other TVs.", CastController.UNSUPPORTED_MESSAGE)
+        assertEquals(listOf(CastController.UNSUPPORTED_MESSAGE.resolve(EnglishTexts)), messages)
+        assertEquals("This programme can't be shown on other TVs.", CastController.UNSUPPORTED_MESSAGE.resolve(EnglishTexts))
         assertTrue(c.state.value is CastState.Following)
 
         client.send(playing(2))
@@ -953,7 +957,7 @@ class CastControllerTest {
         runCurrent()
         client.send(CastEvent.Idle("cast1"))
         runCurrent()
-        playback.stateFlow.value = PlaybackState.Error(CAST_CHANNEL_ID, "Can't play this stream.")
+        playback.stateFlow.value = PlaybackState.Error(CAST_CHANNEL_ID, UiText.Raw("Can't play this stream."))
         client.send(CastEvent.Heartbeat("cast1", 1, 1))
         runCurrent()
 
@@ -1025,7 +1029,7 @@ class CastControllerTest {
         runCurrent()
         client.send(CastEvent.Idle("cast1"))
         runCurrent()
-        playback.stateFlow.value = PlaybackState.Error(CAST_CHANNEL_ID, "Can't play this stream.")
+        playback.stateFlow.value = PlaybackState.Error(CAST_CHANNEL_ID, UiText.Raw("Can't play this stream."))
         runCurrent()
         advanceTimeBy(60_000)
         assertEquals("no retries while paused", 1, playback.casts.size)
@@ -1084,7 +1088,7 @@ class CastControllerTest {
         val url = "http://192.168.1.20:41000/c/tokcast1/1.ts?id=self" to false
 
         fun fail() {
-            playback.stateFlow.value = PlaybackState.Error(CAST_CHANNEL_ID, "Can't play this stream.")
+            playback.stateFlow.value = PlaybackState.Error(CAST_CHANNEL_ID, UiText.Raw("Can't play this stream."))
             runCurrent()
         }
 
@@ -1117,7 +1121,7 @@ class CastControllerTest {
         runCurrent()
         client.send(playing(1))
         runCurrent()
-        playback.stateFlow.value = PlaybackState.Error(CAST_CHANNEL_ID, "Can't play this stream.")
+        playback.stateFlow.value = PlaybackState.Error(CAST_CHANNEL_ID, UiText.Raw("Can't play this stream."))
         runCurrent()
         client.send(CastEvent.Idle("cast1"))
         runCurrent()
@@ -1290,9 +1294,9 @@ class CastControllerTest {
         announce()
         runCurrent()
         assertEquals(CastState.Off, c.state.value)
-        setup.value = SetupState.Working("Copying the setup…")
+        setup.value = SetupState.Working(SetupController.COPYING)
         runCurrent()
-        setup.value = SetupState.Done("Setup copied from Living room.", copied = true, received = true)
+        setup.value = SetupState.Done(SetupController.copiedFrom("Living room", 0), copied = true, received = true)
         runCurrent()
         assertEquals(CastState.Off, c.state.value)
         assertTrue(client.joins.isEmpty())

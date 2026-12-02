@@ -1,9 +1,14 @@
 package io.github.loopholetv
 
+import io.github.loopholetv.i18n.LanguageFollower
 import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
 import android.util.Log
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.repo.StartupRefresher
+import io.github.loopholetv.data.settings.AppLanguage
+import io.github.loopholetv.i18n.wrapForLanguage
 import io.github.loopholetv.player.CAST_CHANNEL_ID
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.work.RefreshRunnerProvider
@@ -37,7 +42,7 @@ import kotlinx.coroutines.withContext
  */
 internal fun backgroundErrorHandler(log: (String) -> Unit = { Log.w("Loophole", it) }) =
     CoroutineExceptionHandler { _, e ->
-        if (e !is CancellationException && BuildConfig.DEBUG) log("Background task failed: ${e.javaClass.name}")
+        if (e !is CancellationException && BuildConfig.DEBUG) log("Background task failed: ${e.javaClass.name}") // not UI text
     }
 
 /** Open only for the test subclass that initialises a test WorkManager under Robolectric. */
@@ -63,9 +68,14 @@ open class LoopholeApp : Application(), RefreshRunnerProvider, TmdbSyncProvider 
         )
     }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(wrapForLanguage(base))
+    }
+
     override fun onCreate() {
         super.onCreate()
-        io.github.loopholetv.record.Notifications.ensureChannels(this)
+        io.github.loopholetv.record.Notifications.ensureChannels(container.appLocale.context())
+        followLanguage()
         io.github.loopholetv.system.registerWakeReceiver(this)
         // Locked channels hide again before anything reads them; MainActivity waits for this.
         container.parentalReady
@@ -102,6 +112,51 @@ open class LoopholeApp : Application(), RefreshRunnerProvider, TmdbSyncProvider 
             stop = { container.playback.stop() },
             scope = applicationScope,
         )
+    }
+
+    /**
+     * Applies the language setting now and whenever it changes ([LanguageFollower]). Open so a test
+     * application can leave the process language to the test (a collector on another thread would
+     * change it at any moment).
+     */
+    protected open fun followLanguage() {
+        val appLocale = container.appLocale
+        LanguageFollower(
+            scope = applicationScope,
+            appLocale = appLocale,
+            language = container.settingsStore.settings.map { it.appearance.language },
+            store = ::storeLanguage,
+            onApplied = { io.github.loopholetv.record.Notifications.ensureChannels(appLocale.context()) },
+        ).start()
+    }
+
+    /**
+     * Keeps the chosen language as the process default (the framework resets it here before
+     * Android 13), and adopts a language chosen on the TV's own app-language page, which reaches
+     * the application even when no activity is open.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        container.appLocale.restoreDefault()
+        // Under "Follow the TV" a TV language change renames the channels too.
+        io.github.loopholetv.record.Notifications.ensureChannels(container.appLocale.context())
+        adoptSystemLanguage()
+    }
+
+    /** Adopts a language chosen on the TV's own app-language page (Android 13 and later) into the setting. */
+    fun adoptSystemLanguage() {
+        val chosen = container.appLocale.systemChoice() ?: return
+        applicationScope.launch { storeLanguage(chosen) }
+    }
+
+    private suspend fun storeLanguage(language: AppLanguage) {
+        try {
+            container.settingsStore.update { it.copy(appearance = it.appearance.copy(language = language)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Log.w("Loophole", "Could not store the language chosen on the TV")
+        }
     }
 }
 

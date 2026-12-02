@@ -27,7 +27,7 @@ class XtreamClient(private val http: OkHttpClient) {
     /** [userAgent] is sent as `User-Agent`; null or blank keeps OkHttp's own. Same below. */
     suspend fun authenticate(c: XtreamCredentials, userAgent: String? = null): XtreamAccount =
         execute(c, action = null, userAgent) { reader, _ ->
-            if (reader.peek() != Token.BEGIN_OBJECT) throw XtreamProtocolException("Unexpected response shape")
+            if (reader.peek() != Token.BEGIN_OBJECT) throw XtreamProtocolException("Unexpected response shape") // not UI text
             var user: InfoObject? = null
             var server: InfoObject? = null
             reader.beginObject()
@@ -44,7 +44,7 @@ class XtreamClient(private val http: OkHttpClient) {
                 }
             }
             reader.endObject()
-            toAccount(user ?: throw XtreamProtocolException("Response has no user_info"), server)
+            toAccount(user ?: throw XtreamProtocolException("Response has no user_info"), server) // not UI text
         }
 
     suspend fun liveCategories(c: XtreamCredentials, userAgent: String? = null): List<XtreamCategory> =
@@ -278,15 +278,15 @@ class XtreamClient(private val http: OkHttpClient) {
                     try {
                         call.execute().use { response ->
                             when (response.code) {
-                                401, 403 -> throw XtreamAuthException("Server rejected the credentials (HTTP ${response.code})")
-                                !in 200..299 -> throw XtreamProtocolException("Unexpected HTTP ${response.code} from server")
+                                401, 403 -> throw XtreamAuthException("Server rejected the credentials (HTTP ${response.code})") // not UI text
+                                !in 200..299 -> throw XtreamProtocolException("Unexpected HTTP ${response.code} from server") // not UI text
                             }
                             try {
                                 parse(JsonReader.of(response.body.source()), job)
                             } catch (e: JsonEncodingException) {
-                                throw XtreamProtocolException("Server did not return valid JSON")
+                                throw XtreamProtocolException("Server did not return valid JSON") // not UI text
                             } catch (e: JsonDataException) {
-                                throw XtreamProtocolException("Server returned unexpected JSON")
+                                throw XtreamProtocolException("Server returned unexpected JSON") // not UI text
                             }
                         }
                     } catch (e: IOException) {
@@ -302,7 +302,7 @@ class XtreamClient(private val http: OkHttpClient) {
     }
 
     private fun baseUrl(c: XtreamCredentials): HttpUrl =
-        c.server.toHttpUrlOrNull() ?: throw XtreamProtocolException("Invalid server address")
+        c.server.toHttpUrlOrNull() ?: throw XtreamProtocolException("Invalid server address") // not UI text
 
     private fun buildUrl(c: XtreamCredentials, action: String?, params: List<Pair<String, String>>): HttpUrl {
         return baseUrl(c).newBuilder()
@@ -344,7 +344,7 @@ class XtreamClient(private val http: OkHttpClient) {
 
     private fun toAccount(user: InfoObject, server: InfoObject?): XtreamAccount {
         val f = user.fields
-        if (f["auth"].toIntLenient() == 0) throw XtreamAuthException("Server rejected the credentials")
+        if (f["auth"].toIntLenient() == 0) throw XtreamAuthException("Server rejected the credentials") // not UI text
         val s = server?.fields.orEmpty()
         val formats = user.formats.ifEmpty { server?.formats.orEmpty() }
         return XtreamAccount(
@@ -375,14 +375,14 @@ class XtreamClient(private val http: OkHttpClient) {
                 reader.beginObject()
                 while (reader.hasNext()) {
                     job.ensureActive()
-                    if (reader.nextName() == "user_info") throw XtreamProtocolException("The server refused the list")
+                    if (reader.nextName() == "user_info") throw XtreamProtocolException("The server refused the list") // not UI text
                     if (reader.peek() == Token.BEGIN_OBJECT) each(reader) else reader.skipValue()
                 }
                 reader.endObject()
                 return
             }
             Token.BEGIN_ARRAY -> Unit
-            else -> throw XtreamProtocolException("Expected a JSON array")
+            else -> throw XtreamProtocolException("Expected a JSON array") // not UI text
         }
         reader.beginArray()
         while (reader.hasNext()) {
@@ -484,6 +484,6 @@ class XtreamClient(private val http: OkHttpClient) {
     private fun String?.blankToNull(): String? = this?.takeIf { it.isNotBlank() }
 
     private companion object {
-        const val REFUSED_DETAILS = "The server refused the request"
+        const val REFUSED_DETAILS = "The server refused the request" // not UI text
     }
 }

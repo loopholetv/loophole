@@ -544,4 +544,24 @@ class SettingsStoreTest {
         assertEquals(TextSize.NORMAL, a.textSize)
         assertEquals(DEFAULT_PANEL_HIDE_SECONDS, a.panelHideSeconds)
     }
+
+    @Test
+    fun languageDefaultsToFollowTheTv() = runTest {
+        val store = SettingsStore(dataStore(backgroundScope))
+        assertEquals(AppLanguage.FOLLOW_TV, store.current().appearance.language)
+    }
+
+    @Test
+    fun languageRoundTrips() = runTest {
+        val store = SettingsStore(dataStore(backgroundScope))
+        store.update { it.copy(appearance = it.appearance.copy(language = AppLanguage.ARABIC)) }
+        assertEquals(AppLanguage.ARABIC, store.current().appearance.language)
+    }
+
+    @Test
+    fun unknownStoredLanguageFallsBack() = runTest {
+        val ds = dataStore(backgroundScope)
+        ds.edit { it[stringPreferencesKey("appearance_language")] = "KLINGON" }
+        assertEquals(AppLanguage.FOLLOW_TV, SettingsStore(ds).current().appearance.language)
+    }
 }

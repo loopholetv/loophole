@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.loopholetv.R
 import io.github.loopholetv.cast.CastControls
 import io.github.loopholetv.cast.CastState
 import io.github.loopholetv.cast.NoCast
@@ -23,6 +24,7 @@ import io.github.loopholetv.data.settings.AspectMode
 import io.github.loopholetv.data.settings.PlaybackSettings
 import io.github.loopholetv.data.settings.RemoteSettings
 import io.github.loopholetv.data.settings.SubtitleStyle
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.player.PipGate
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PlaybackState
@@ -243,7 +245,7 @@ class PlayerViewModel(
                 val title = _ui.value?.now?.title?.takeIf { t -> t.isNotBlank() } ?: it.displayName
                 showMessage(
                     when (schedule.recordNow(it)) {
-                        is BookResult.Booked -> "Recording $title"
+                        is BookResult.Booked -> UiText.Res(R.string.player_recording_booked, listOf(title))
                         BookResult.AlreadyBooked -> if (recording.value) alreadyRecording(title) else ALREADY_BOOKED
                     },
                 )
@@ -292,7 +294,7 @@ class PlayerViewModel(
                 update { it.copy(barFocused = true) }
             }
             override fun onBarGone() { if (_ui.value?.overlayVisible == true) hideOverlay() }
-            override fun showMessage(text: String) = this@PlayerViewModel.showMessage(text)
+            override fun showMessage(text: UiText) = this@PlayerViewModel.showMessage(text)
             override fun onUserInput() = this@PlayerViewModel.onUserInput()
             // Dropped if an archive starts while the channel's settings are read.
             override fun openLive(channel: ChannelEntity) { viewModelScope.launch { open(channel, liveOnly = true) } }
@@ -431,7 +433,7 @@ class PlayerViewModel(
                 if (exited) return@withLock
                 val target = channels.byNumber(number)
                 when {
-                    target == null -> showMessage("No channel $number")
+                    target == null -> showMessage(UiText.Res(R.string.player_no_channel, listOf(number)))
                     target.id == _ui.value?.channel?.id -> showBanner()
                     else -> {
                         widenScopeFor(target)
@@ -785,10 +787,10 @@ class PlayerViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                showMessage("Couldn't change favourites")
+                showMessage(UiText.Res(R.string.common_favourites_failed))
                 return@launch
             }
-            showMessage(if (added) "Added to favourites" else "Removed from favourites")
+            showMessage(UiText.Res(if (added) R.string.common_favourite_added else R.string.common_favourite_removed))
         }
     }
 
@@ -829,7 +831,7 @@ class PlayerViewModel(
         }
     }
 
-    private fun showMessage(text: String) {
+    private fun showMessage(text: UiText) {
         update { it.copy(message = text) }
         messageJob?.cancel()
         messageJob = viewModelScope.launch {

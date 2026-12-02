@@ -1,9 +1,11 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.groupText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,8 +43,12 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.vod.VodKind
 import io.github.loopholetv.data.vod.VodRef
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.LeftToRight
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.common.RequestFocusOnOpen
 import io.github.loopholetv.ui.common.StopPlaybackOnResume
 import io.github.loopholetv.ui.onboarding.PillButton
@@ -52,9 +59,6 @@ import io.github.loopholetv.ui.theme.Tokens
 
 private val DETAIL_POSTER_WIDTH = 200.dp
 private const val FILM_OVERVIEW_LINES = 4
-
-/** The button that drops a wrong TMDB match. */
-internal const val WRONG_DETAILS_LABEL = "Wrong details?"
 
 /** One film: its poster, title and the buttons that start it. Closes itself when the film goes away. */
 @Composable
@@ -104,6 +108,7 @@ internal fun FilmContent(
     onToggleLock: () -> Unit = {},
     onPlay: (startMs: Long) -> Unit,
 ) {
+    val texts = rememberTexts()
     val requesters = remember { List(2) { FocusRequester() } }
     // Focus goes to the button used last (when the page is entered again), else to Play (or
     // Resume). The primary button keeps its place in the row when progress turns Play into
@@ -117,7 +122,7 @@ internal fun FilmContent(
                 Text(ui.title, style = MaterialTheme.typography.headlineLarge, color = Tokens.OnBackground, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 // A matched film's meta line takes the place of the playlist category.
                 Text(
-                    ui.details?.let(::formatMeta) ?: ui.category,
+                    ui.details?.let { formatMeta(texts, it) } ?: groupText(ui.category).resolve(texts),
                     style = MaterialTheme.typography.titleMedium,
                     color = Tokens.Muted,
                     maxLines = 1,
@@ -126,10 +131,10 @@ internal fun FilmContent(
                 )
                 ui.details?.let { DetailsText(it) }
                 ui.fraction?.let { ProgressBar(it, Modifier.padding(top = 20.dp).width(320.dp)) }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 20.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 20.dp)) {
                     filmButtons(ui).forEachIndexed { i, button ->
                         PillButton(
-                            label = button.label,
+                            label = button.label.resolve(),
                             selected = i == 0,
                             modifier = Modifier.focusRequester(requesters[i]),
                             onClick = {
@@ -139,8 +144,8 @@ internal fun FilmContent(
                         )
                     }
                     // The label changes with the state but the pill stays put, so focus stays on it.
-                    PillButton(label = myListLabel(ui.inMyList), selected = false, onClick = onToggleMyList)
-                    if (offerLock) PillButton(label = filmLockLabel(locked), selected = false, onClick = onToggleLock)
+                    PillButton(label = myListLabel(ui.inMyList).resolve(), selected = false, onClick = onToggleMyList)
+                    if (offerLock) PillButton(label = filmLockLabel(locked).resolve(), selected = false, onClick = onToggleLock)
                     if (ui.details?.fromTmdb == true) {
                         // The button goes away with the details, so focus moves to Play first.
                         WrongDetailsButton {
@@ -213,7 +218,7 @@ internal fun DetailsText(d: TitleDetailsUi, overviewLines: Int = FILM_OVERVIEW_L
 /** "Wrong details?": drops the TMDB match without asking. Not shown for the provider's own details. */
 @Composable
 internal fun WrongDetailsButton(onClick: () -> Unit) {
-    PillButton(label = WRONG_DETAILS_LABEL, selected = false, onClick = onClick)
+    PillButton(label = stringResource(R.string.vod_wrong_details_action), selected = false, onClick = onClick)
 }
 
 internal fun FocusRequester.tryFocus(): Boolean = runCatching { requestFocus() }.getOrDefault(false)
@@ -254,8 +259,11 @@ internal fun DetailPoster(logo: String?, title: String, badge: String? = null) {
 /** A thin bar filled to [fraction] (0..1). */
 @Composable
 internal fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
-    Box(modifier.height(4.dp).clip(RoundedCornerShape(2.dp)).background(Tokens.Outline)) {
-        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Tokens.Accent))
+    // A time axis: it fills from the left in every language.
+    LeftToRight {
+        Box(modifier.height(4.dp).clip(RoundedCornerShape(2.dp)).background(Tokens.Outline)) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Tokens.Accent))
+        }
     }
 }
 

@@ -190,7 +190,8 @@ class RecordingCoordinatorTest {
     /** The wake lock and service calls the coordinator makes, in order. */
     private class FakePlatform(val log: MutableList<String>) : RecordingServiceControl, StartWakeLock {
         val titles = mutableListOf<String>()
-        override fun started(id: Long, title: String) { log += "started $id"; titles += title }
+        val lockedFlags = mutableListOf<Boolean>()
+        override fun started(id: Long, title: String, locked: Boolean) { log += "started $id"; titles += title; lockedFlags += locked }
         override fun ended(id: Long) { log += "ended $id" }
         override fun hold(id: Long, timeoutMs: Long) { log += "hold $id" }
         override fun release(id: Long) { log += "release $id" }
@@ -407,7 +408,7 @@ class RecordingCoordinatorTest {
         e.alarms(id)
         runCurrent()
         val w = e.coordinator.prompt.value as RecordPrompt.Warning
-        assertEquals(RecordPrompt.Warning(id, "", "A recording", Use.PLAYER, 30), w)
+        assertEquals(RecordPrompt.Warning(id, "", "", Use.PLAYER, 30, locked = true), w)
         assertFalse("Film4" in w.channel + w.title + w.toString().replace("Warning", ""))
         assertFalse("The Thing" in w.toString())
     }
@@ -652,7 +653,8 @@ class RecordingCoordinatorTest {
         e.unlocked = true // the lock outlives an unlock period: the title stays hidden
         e.coordinator.onAlarm(AlarmAction.START, id)
         runCurrent()
-        assertEquals(listOf("A recording"), e.platform.titles)
+        assertEquals(listOf(""), e.platform.titles)
+        assertEquals(listOf(true), e.platform.lockedFlags)
     }
 
     @Test fun holdsStreamQuestionNamesNothingForALockedChannel() = test { e ->

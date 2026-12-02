@@ -1,5 +1,7 @@
 package io.github.loopholetv.record.storage
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
 import com.hierynomus.mserref.NtStatus
 import com.hierynomus.mssmb2.SMB2MessageCommandCode
 import com.hierynomus.mssmb2.SMBApiException
@@ -90,7 +92,7 @@ class SmbStorageTest {
     fun idAndLabelAreSecretFree() {
         val s = storage(FakeConnector(), folder = "/tv/")
         assertEquals("smb://nas/media/tv", s.id)
-        assertFalse((s.id + s.label + s.toString()).contains("s3cret"))
+        assertFalse((s.id + s.label.resolve(EnglishTexts) + s.toString()).contains("s3cret"))
     }
 
     @Test

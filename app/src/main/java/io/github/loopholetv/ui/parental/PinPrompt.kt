@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.parental
 
+import io.github.loopholetv.i18n.LeftToRight
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,14 +36,19 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
 import io.github.loopholetv.data.parental.LockState
 import io.github.loopholetv.data.parental.ParentalLock
 import io.github.loopholetv.data.parental.PinCheck
+import io.github.loopholetv.i18n.waitPinText
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.cast.BACK_KEYS
 import io.github.loopholetv.ui.cast.VOLUME_KEYS
 import io.github.loopholetv.ui.settings.focusSoon
@@ -51,7 +57,7 @@ import io.github.loopholetv.ui.setup.CodePad
 import io.github.loopholetv.ui.setup.FocusBackOnClose
 import io.github.loopholetv.ui.setup.OK_KEYS
 import io.github.loopholetv.ui.setup.PAD_CANCEL
-import io.github.loopholetv.ui.setup.PAD_GRID_HEIGHT
+import io.github.loopholetv.ui.setup.padGridHeight
 import io.github.loopholetv.ui.setup.PadButton
 import io.github.loopholetv.ui.setup.PadKeys
 import io.github.loopholetv.ui.setup.Title
@@ -81,18 +87,6 @@ enum class PinPurpose {
     CHANGE,
 }
 
-internal const val TITLE_ENTER = "Enter PIN"
-internal const val TITLE_CHOOSE = "Choose a PIN"
-internal const val TITLE_AGAIN = "Type it again"
-internal const val TITLE_CURRENT = "Enter your current PIN"
-internal const val ERROR_MISMATCH = "PINs don't match"
-internal const val ERROR_WRONG = "Wrong PIN"
-internal fun waitText(seconds: Int) = "Too many tries. Try again in $seconds s"
-internal const val FORGOT_LABEL = "Forgot PIN?"
-internal const val CONFIRM_TITLE = "Remove all locks and the PIN?"
-internal const val CONFIRM_BODY = "Locked channels will show to everyone."
-internal const val REMOVE_LABEL = "Remove"
-internal const val CANCEL_LABEL = "Cancel"
 internal const val PIN_OVERLAY_TAG = "pin-overlay"
 internal fun pinBoxTag(index: Int) = "pin-box-$index"
 internal const val FORGOT_TAG = "pin-forgot"
@@ -160,7 +154,7 @@ internal class PinPromptModel(
         },
     )
     private var first: String? = null
-    private var errorText by mutableStateOf<String?>(null)
+    private var errorText by mutableStateOf<UiText?>(null)
     private var busy = false
 
     /** Seconds left of a "too many tries" wait; 0 when none. */
@@ -177,15 +171,17 @@ internal class PinPromptModel(
 
     val pad = CodePad(onCode = ::onCode, onCancel = { finish(false) })
 
-    val title: String
-        get() = when (step) {
-            Step.CURRENT -> TITLE_CURRENT
-            Step.ENTER -> TITLE_ENTER
-            Step.CHOOSE -> TITLE_CHOOSE
-            Step.AGAIN -> TITLE_AGAIN
-        }
+    val title: UiText
+        get() = UiText.Res(
+            when (step) {
+                Step.CURRENT -> R.string.parental_current_pin_title
+                Step.ENTER -> R.string.parental_enter_pin_title
+                Step.CHOOSE -> R.string.parental_choose_pin_title
+                Step.AGAIN -> R.string.common_type_again
+            },
+        )
 
-    val error: String? get() = if (waitLeft > 0) waitText(waitLeft) else errorText
+    val error: UiText? get() = if (waitLeft > 0) waitPinText(waitLeft) else errorText
 
     /** "Forgot PIN?" is for the steps that ask for the existing PIN, never while choosing one. */
     val forgotAvailable: Boolean get() = step == Step.ENTER || step == Step.CURRENT
@@ -212,7 +208,7 @@ internal class PinPromptModel(
             Step.AGAIN -> if (code == first) save(code) else {
                 first = null
                 step = Step.CHOOSE
-                errorText = ERROR_MISMATCH
+                errorText = UiText.Res(R.string.parental_pins_mismatch)
                 pad.clear()
             }
         }
@@ -228,7 +224,7 @@ internal class PinPromptModel(
                         pad.clear()
                     }
                     PinCheck.Wrong -> {
-                        errorText = ERROR_WRONG
+                        errorText = UiText.Res(R.string.setup_wrong_pin)
                         pad.clear()
                     }
                     is PinCheck.Wait -> startWait(r.seconds)
@@ -380,12 +376,12 @@ private fun Entry(model: PinPromptModel) {
     // Laid out like the setup code screen: the title and boxes level with the digit keys.
     Row(horizontalArrangement = Arrangement.spacedBy(64.dp), verticalAlignment = Alignment.Top) {
         Column(
-            Modifier.weight(1f, fill = false).widthIn(max = 520.dp).height(PAD_GRID_HEIGHT),
+            Modifier.weight(1f, fill = false).widthIn(max = 520.dp).height(padGridHeight()),
             verticalArrangement = Arrangement.Center,
         ) {
-            Title(model.title, TextAlign.Start)
+            Title(model.title.resolve(), TextAlign.Start)
             Spacer(Modifier.height(24.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            LeftToRight { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (i in 0 until CODE_LENGTH) {
                     val filled = i < model.pad.digits.length
                     Box(
@@ -404,10 +400,10 @@ private fun Entry(model: PinPromptModel) {
                         if (filled) Text(DOT, style = MaterialTheme.typography.displaySmall, color = Tokens.OnBackground)
                     }
                 }
-            }
+            } }
             Spacer(Modifier.height(12.dp))
             Text(
-                model.error.orEmpty(),
+                model.error?.resolve().orEmpty(),
                 style = MaterialTheme.typography.titleMedium,
                 color = Tokens.Error,
                 modifier = Modifier.heightIn(min = 28.dp),
@@ -415,7 +411,12 @@ private fun Entry(model: PinPromptModel) {
         }
         PadKeys(model.pad, cancelHighlighted = !model.forgotFocused) {
             if (model.forgotAvailable) {
-                PadButton(FORGOT_LABEL, highlighted = model.forgotFocused, width = PAD_GRID_WIDTH, tag = FORGOT_TAG)
+                PadButton(
+                    stringResource(R.string.parental_forgot_pin_action),
+                    highlighted = model.forgotFocused,
+                    width = PAD_GRID_WIDTH,
+                    tag = FORGOT_TAG,
+                )
             }
         }
     }
@@ -428,16 +429,16 @@ private fun Confirm(focus: Int) {
         verticalArrangement = Arrangement.spacedBy(24.dp),
         modifier = Modifier.widthIn(max = 760.dp),
     ) {
-        Title(CONFIRM_TITLE)
+        Title(stringResource(R.string.parental_remove_all_title))
         Text(
-            CONFIRM_BODY,
+            stringResource(R.string.parental_remove_all_body),
             style = MaterialTheme.typography.titleMedium,
             color = Tokens.OnBackground,
             textAlign = TextAlign.Center,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            PadButton(REMOVE_LABEL, highlighted = focus == 0)
-            PadButton(CANCEL_LABEL, highlighted = focus == 1)
+            PadButton(stringResource(R.string.common_remove_action), highlighted = focus == 0)
+            PadButton(stringResource(R.string.common_cancel_action), highlighted = focus == 1)
         }
     }
 }

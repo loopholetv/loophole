@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.ui.theme.LocalSizes
 import io.github.loopholetv.ui.theme.Tokens
 import java.time.Instant
@@ -32,13 +34,13 @@ val HEADER_HEIGHT = 28.dp
  * The marks over the timeline: one per half hour of [w]. When they cross midnight, the first mark
  * of the new day is led by that day ("Today  0:00"); the window's own day is in the header's date.
  */
-internal fun markLabels(w: TimeWindow, format: GuideFormat, today: LocalDate): Array<String> {
+internal fun markLabels(texts: Texts, w: TimeWindow, format: GuideFormat, today: LocalDate): Array<String> {
     val starts = Array(4) { w.start.plus(WINDOW_STEP.multipliedBy(it.toLong())) }
     val days = Array(4) { starts[it].atZone(format.zone).toLocalDate() }
     val firstOfNewDay = (1 until 4).firstOrNull { days[it] != days[it - 1] }
     return Array(4) {
         val time = format.time(starts[it])
-        if (it == firstOfNewDay) "${format.dayWord(days[it], today)}  $time" else time
+        if (it == firstOfNewDay) "${format.dayWord(texts, days[it], today)}  $time" else time
     }
 }
 
@@ -47,10 +49,10 @@ internal fun markLabels(w: TimeWindow, format: GuideFormat, today: LocalDate): A
  * day only the day ("Yesterday", "Tomorrow", else e.g. "Mon 9 Nov"), as a clock next to another
  * day would read like a time on that day.
  */
-internal fun headerText(window: TimeWindow, now: Instant, format: GuideFormat): String {
+internal fun headerText(texts: Texts, window: TimeWindow, now: Instant, format: GuideFormat): String {
     val today = now.atZone(format.zone).toLocalDate()
     val day = window.start.atZone(format.zone).toLocalDate()
-    val word = format.headerDay(day, today)
+    val word = format.headerDay(texts, day, today)
     return if (day == today) "$word  ${format.time(now)}" else word
 }
 
@@ -62,13 +64,14 @@ internal fun headerText(window: TimeWindow, now: Instant, format: GuideFormat): 
 @Composable
 fun GuideHeader(window: TimeWindow, now: Instant, format: GuideFormat) {
     val today = now.atZone(format.zone).toLocalDate()
+    val texts = rememberTexts()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().height(LocalSizes.current.text(HEADER_HEIGHT)),
     ) {
         Box(Modifier.width(CHANNEL_WIDTH + 3.dp)) {
             Text(
-                text = headerText(window, now, format),
+                text = headerText(texts, window, now, format),
                 style = MaterialTheme.typography.labelLarge,
                 color = Tokens.Accent,
                 maxLines = 1,
@@ -76,7 +79,7 @@ fun GuideHeader(window: TimeWindow, now: Instant, format: GuideFormat) {
             )
         }
         // Half-hour marks are drawn, not composed: they change on every window shift.
-        val labels = remember(window, format, today) { markLabels(window, format, today) }
+        val labels = remember(texts, window, format, today) { markLabels(texts, window, format, today) }
         val paint = rememberMarkPaint()
         Spacer(
             Modifier.weight(1f).fillMaxHeight().drawBehind {

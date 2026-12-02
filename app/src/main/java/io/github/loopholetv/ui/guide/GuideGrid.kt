@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.guide
 
+import io.github.loopholetv.i18n.byContent
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.background
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +52,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import io.github.loopholetv.R
 import io.github.loopholetv.data.catchup.catchup
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ChannelRef
@@ -59,6 +62,8 @@ import io.github.loopholetv.data.db.displayLogo
 import io.github.loopholetv.data.db.displayName
 import io.github.loopholetv.data.repo.GuideKey
 import io.github.loopholetv.data.repo.guideKey
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.parental.LocalLockMarks
 import io.github.loopholetv.ui.parental.Padlock
 import io.github.loopholetv.ui.theme.GUIDE_ROW_BASE
@@ -79,9 +84,6 @@ val ROW_HEIGHT = GUIDE_ROW_BASE
 val CHANNEL_WIDTH = 210.dp
 private val CellShape = RoundedCornerShape(4.dp)
 
-/** Shown in the grid area while the Favourites group is selected and empty. */
-const val FAVOURITES_EMPTY_HINT = "No favourites yet. Hold OK on a channel to add it."
-
 class GridActions(
     val onFocus: (ChannelEntity, ProgrammeEntity?) -> Unit,
     /** OK on a programme block, or an empty strip (programme null). */
@@ -96,9 +98,10 @@ class GridActions(
 @Composable
 internal fun rememberStripStyle(anchor: MutableState<Instant?>): StripStyle {
     val density = LocalDensity.current
+    val noInfo = stringResource(R.string.common_no_information)
     val fontSize = MaterialTheme.typography.bodyMedium.fontSize
     val colors = LocalLoopholeColors.current
-    return remember(density, fontSize, anchor, colors) {
+    return remember(density, fontSize, anchor, colors, noInfo) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             textSize = with(density) { fontSize.toPx() }
             typeface = Typeface.DEFAULT
@@ -114,6 +117,7 @@ internal fun rememberStripStyle(anchor: MutableState<Instant?>): StripStyle {
                 RewindGlyph(REWIND_GLYPH_WIDTH.toPx(), REWIND_GLYPH_HEIGHT.toPx(), REWIND_GLYPH_GAP.toPx())
             },
             markers = with(density) { MarkGlyphs(MARK_GLYPH_SIZE.toPx(), MARK_GLYPH_GAP.toPx()) },
+            noInfo = noInfo,
         )
     }
 }
@@ -166,7 +170,7 @@ fun GuideGrid(
     actions: GridActions,
     modifier: Modifier = Modifier,
     /** Centred in the grid area (below the header) while the list is empty; null draws nothing. */
-    emptyHint: String? = null,
+    emptyHint: UiText? = null,
     /** Focuses the "Copy from another TV" button shown with the no-playlist hint. */
     emptyButtonFocus: FocusRequester = remember { FocusRequester() },
     /** OK on the "Copy from another TV" button: the TV picker. */
@@ -257,26 +261,24 @@ fun GuideGrid(
 }
 
 /** The "Copy from another TV" button goes with the no-playlist hint only. */
-fun showsCopyFromAnotherTv(hint: String?): Boolean = hint == NO_PLAYLIST_HINT
-
-const val COPY_FROM_ANOTHER_TV = "Copy from another TV"
+fun showsCopyFromAnotherTv(hint: UiText?): Boolean = hint == UiText.Res(R.string.guide_no_playlist_hint)
 
 /**
  * The grid area's message for an empty list. With the no-playlist hint it also offers
- * [COPY_FROM_ANOTHER_TV] beneath it, which [buttonFocus] can focus.
+ * a "Copy from another TV" button beneath it, which [buttonFocus] can focus.
  */
 @Composable
 fun GuideEmptyState(
-    hint: String,
+    hint: UiText,
     onCopyFromAnotherTv: () -> Unit,
     buttonFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(text = hint, style = MaterialTheme.typography.bodyLarge, color = Tokens.Muted)
+        Text(text = hint.resolve(), style = MaterialTheme.typography.bodyLarge, color = Tokens.Muted)
         if (showsCopyFromAnotherTv(hint)) {
             io.github.loopholetv.ui.onboarding.PillButton(
-                COPY_FROM_ANOTHER_TV,
+                stringResource(R.string.guide_copy_from_tv_action),
                 selected = false,
                 modifier = Modifier.focusRequester(buttonFocus),
                 onClick = onCopyFromAnotherTv,
@@ -345,7 +347,7 @@ private fun GuideRow(
             onFocused = { actions.onFocus(channel, it) },
             onClick = { actions.onOk(channel, it) },
             onLongPress = { actions.onLongPress(channel) },
-            modifier = Modifier.weight(1f).fillMaxHeight().then(stripModifier),
+            modifier = Modifier.weight(1f).fillMaxHeight().testTag("guideStrip").then(stripModifier),
             loading = !known,
             playable = playable,
             pastWindow = pastWindow,
@@ -386,7 +388,7 @@ internal fun ChannelCell(
         }
         Text(
             text = channel.displayName,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.byContent(),
             color = colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

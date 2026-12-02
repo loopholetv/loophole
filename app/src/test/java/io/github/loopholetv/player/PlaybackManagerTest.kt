@@ -1,5 +1,7 @@
 package io.github.loopholetv.player
 
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.MimeTypes
@@ -208,6 +210,13 @@ private class FakeResolver(var urlFor: (ChannelEntity) -> String = { it.streamUr
     }
 }
 
+/** The failure [actual] reports, with its text in English. */
+private fun assertPlaybackError(channelId: Long, english: String, actual: PlaybackState) {
+    val error = actual as? PlaybackState.Error ?: throw AssertionError("not an error: $actual")
+    assertEquals(channelId, error.channelId)
+    assertEquals(english, error.message.resolve(EnglishTexts))
+}
+
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class PlaybackManagerTest {
@@ -318,10 +327,7 @@ class PlaybackManagerTest {
         try {
             manager.play(ch)
             RobolectricUtil.runMainLooperUntil { manager.state.value is PlaybackState.Error }
-            assertEquals(
-                PlaybackState.Error(7, "Channel 7: provider connection limit reached (another device may be watching)"),
-                manager.state.value,
-            )
+            assertPlaybackError(7, "Channel 7: provider connection limit reached (another device may be watching)", manager.state.value)
 
             manager.play(ch)
             assertEquals(2, prepareCount)
@@ -424,7 +430,7 @@ class PlaybackManagerTest {
             awaitMain { manager.state.value is PlaybackState.Error }
 
             // Each of the three opens (the first and two start retries) tries HLS once.
-            assertEquals(PlaybackState.Error(8, "Channel 8: can't play this stream"), manager.state.value)
+            assertPlaybackError(8, "Channel 8: can't play this stream", manager.state.value)
             assertEquals(6, prepareCount)
             assertEquals(6, junk.requestCount)
         } finally {
@@ -456,7 +462,7 @@ class PlaybackManagerTest {
         seam.fakeState = Player.STATE_ENDED
         seam.listeners.forEach { it.onPlaybackStateChanged(Player.STATE_ENDED) }
 
-        assertEquals(PlaybackState.Error(1, "Channel 1: can't play this stream"), manager.state.value)
+        assertPlaybackError(1, "Channel 1: can't play this stream", manager.state.value)
 
         manager.play(ch)
         assertEquals(2, prepareCount)
@@ -484,7 +490,7 @@ class PlaybackManagerTest {
 
         behindLiveWindow()
 
-        assertEquals(PlaybackState.Error(1, "Channel 1: can't play this stream"), manager.state.value)
+        assertPlaybackError(1, "Channel 1: can't play this stream", manager.state.value)
         assertEquals(3, seam.seekToDefaultCount)
         assertEquals(4, prepareCount)
     }
@@ -626,7 +632,7 @@ class PlaybackManagerTest {
             // The rejected stream was released before the second resolve.
             assertEquals(Player.STATE_IDLE to 0, seen[1])
             fake.onResolve = {}
-            assertEquals(PlaybackState.Error(1, "Channel 1: access denied by provider"), manager.state.value)
+            assertPlaybackError(1, "Channel 1: access denied by provider", manager.state.value)
             // Settled: no third resolve after the error.
             idleMain(1_000)
             assertEquals(listOf(1L, 1L), fake.resolved)
@@ -637,7 +643,7 @@ class PlaybackManagerTest {
             manager.play(channel(2, "/unused"))
             RobolectricUtil.runMainLooperUntil { manager.state.value is PlaybackState.Error }
             assertEquals(listOf(2L), fake.resolved)
-            assertEquals(PlaybackState.Error(2, "Channel 2: access denied by provider"), manager.state.value)
+            assertPlaybackError(2, "Channel 2: access denied by provider", manager.state.value)
         } finally {
             forbidden.shutdown()
         }
@@ -651,23 +657,20 @@ class PlaybackManagerTest {
 
         fake.failure = IOException("failed http://secret.example.test/live?token=abc 00:1A:79:00:00:01")
         manager.play(ch)
-        assertEquals(PlaybackState.Error(1, "My One: can't open this channel."), manager.state.value)
+        assertPlaybackError(1, "My One: can't open this channel.", manager.state.value)
         assertEquals(0, exo.mediaItemCount)
 
         fake.failure = StalkerLinkException("limit")
         manager.play(ch) // same channel in Error → retries
-        assertEquals(
-            PlaybackState.Error(1, "My One: the portal says too many connections are in use. Try again in a moment."),
-            manager.state.value,
-        )
+        assertPlaybackError(1, "My One: the portal says too many connections are in use. Try again in a moment.", manager.state.value)
 
         fake.failure = StalkerAuthException("Authorization failed for http://portal.example.test")
         manager.play(ch)
-        assertEquals(PlaybackState.Error(1, "My One: the portal refused the login."), manager.state.value)
+        assertPlaybackError(1, "My One: the portal refused the login.", manager.state.value)
 
         fake.failure = StalkerLinkException("nothing_to_play")
         manager.play(ch)
-        assertEquals(PlaybackState.Error(1, "My One: can't open this channel."), manager.state.value)
+        assertPlaybackError(1, "My One: can't open this channel.", manager.state.value)
         assertEquals(0, fake.keepAlives)
     }
 
@@ -1586,7 +1589,7 @@ class PlaybackManagerTest {
         manager.playArchive(channel(1, "/live/1.ts"), programme)
         RobolectricUtil.runMainLooperUntil { manager.state.value is PlaybackState.Error }
 
-        assertEquals(PlaybackState.Error(1, "Couldn't play this programme back."), manager.state.value)
+        assertPlaybackError(1, "Couldn't play this programme back.", manager.state.value)
         assertEquals(0, exo.mediaItemCount)
         assertEquals(0, prepareCount)
     }
@@ -1598,7 +1601,7 @@ class PlaybackManagerTest {
         manager.playArchive(channel(1, "/live/1.ts"), programme)
         RobolectricUtil.runMainLooperUntil { manager.state.value is PlaybackState.Error }
 
-        assertEquals(PlaybackState.Error(1, "Couldn't play this programme back."), manager.state.value)
+        assertPlaybackError(1, "Couldn't play this programme back.", manager.state.value)
         assertEquals(0, exo.mediaItemCount)
     }
 
@@ -1619,7 +1622,7 @@ class PlaybackManagerTest {
         nowMs += 60_000
         reportEnded()
         assertEquals(PlayMode.Live, manager.mode.value)
-        assertEquals(PlaybackState.Error(2, "Channel 2: can't play this stream"), manager.state.value)
+        assertPlaybackError(2, "Channel 2: can't play this stream", manager.state.value)
     }
 
     @Test
@@ -1708,7 +1711,7 @@ class PlaybackManagerTest {
         }
         failWith(httpError(503))
 
-        assertEquals(PlaybackState.Error(1, "Couldn't play this programme back."), manager.state.value)
+        assertPlaybackError(1, "Couldn't play this programme back.", manager.state.value)
         assertEquals(delays, retryDelays)
         assertTrue(SystemClock.uptimeMillis() - started >= 7_500)
         assertEquals(5, fake.archiveCalls.size)
@@ -1724,7 +1727,7 @@ class PlaybackManagerTest {
         manager.play(channel(1, "/live/1.ts"))
         idleMain()
         failWith(httpError(403))
-        assertEquals(PlaybackState.Error(1, "Channel 1: access denied by provider"), manager.state.value)
+        assertPlaybackError(1, "Channel 1: access denied by provider", manager.state.value)
         idleMain(10_000)
         assertEquals(listOf(1L), fake.resolved)
 
@@ -1757,7 +1760,7 @@ class PlaybackManagerTest {
 
         // A re-minted portal link that is refused again is an error, not a backoff.
         failWith(httpError(403))
-        assertEquals(PlaybackState.Error(2, "Channel 2: access denied by provider"), manager.state.value)
+        assertPlaybackError(2, "Channel 2: access denied by provider", manager.state.value)
         assertTrue(retryDelays.isEmpty())
     }
 
@@ -1848,7 +1851,7 @@ class PlaybackManagerTest {
         awaitPrepares(3)
         failWith(malformedError())
 
-        assertEquals(PlaybackState.Error(1, "Channel 1: can't play this stream"), manager.state.value)
+        assertPlaybackError(1, "Channel 1: can't play this stream", manager.state.value)
         idleMain(20_000)
         assertEquals(listOf(1L, 1L, 1L), fake.resolved)
         assertEquals(3, prepareCount)
@@ -1887,14 +1890,14 @@ class PlaybackManagerTest {
         nowMs += 60_000
 
         reportEnded()
-        assertEquals(PlaybackState.Error(1, "Channel 1: can't play this stream"), manager.state.value)
+        assertPlaybackError(1, "Channel 1: can't play this stream", manager.state.value)
 
         manager.play(channel(2, "/live/2.ts"))
         idleMain()
         reportReady()
         nowMs += 60_000
         failWith(eofError())
-        assertEquals(PlaybackState.Error(2, "Channel 2: can't play this stream"), manager.state.value)
+        assertPlaybackError(2, "Channel 2: can't play this stream", manager.state.value)
 
         idleMain(10_000)
         assertTrue(retryDelays.isEmpty())
@@ -1944,7 +1947,7 @@ class PlaybackManagerTest {
             manager.play(channel(1, "/live/1.ts"))
             idleMain()
             failWith(error)
-            assertEquals(PlaybackState.Error(1, message), manager.state.value)
+            assertPlaybackError(1, message, manager.state.value)
         }
         idleMain(10_000)
         assertTrue(retryDelays.isEmpty())
@@ -1984,7 +1987,7 @@ class PlaybackManagerTest {
         manager.playArchive(channel(1, "/live/1.ts"), programme)
         awaitPrepares(1)
         failWith(eofError())
-        assertEquals(PlaybackState.Error(1, "Couldn't play this programme back."), manager.state.value)
+        assertPlaybackError(1, "Couldn't play this programme back.", manager.state.value)
         idleMain(20_000)
         assertTrue(retryDelays.isEmpty())
         assertEquals(1, fake.archiveCalls.size)
@@ -2427,7 +2430,7 @@ class PlaybackManagerTest {
         assertEquals(PlaybackState.Buffering(CAST_CHANNEL_ID), manager.state.value)
 
         failWith(httpError(500))
-        assertEquals(PlaybackState.Error(CAST_CHANNEL_ID, "Can't play this stream."), manager.state.value)
+        assertPlaybackError(CAST_CHANNEL_ID, "Can't play this stream.", manager.state.value)
     }
 
     @Test
@@ -2443,7 +2446,7 @@ class PlaybackManagerTest {
         val prepares = prepareCount
 
         failWith(httpError(503))
-        assertEquals(PlaybackState.Error(CAST_CHANNEL_ID, "Can't play this stream."), manager.state.value)
+        assertPlaybackError(CAST_CHANNEL_ID, "Can't play this stream.", manager.state.value)
         failWith(httpError(403))
         failWith(resetError())
         idleMain(10_000)
@@ -2451,7 +2454,7 @@ class PlaybackManagerTest {
         assertEquals(prepares, prepareCount)
         assertTrue(retryDelays.isEmpty())
         assertEquals(listOf(1L), fake.resolved)
-        assertEquals(PlaybackState.Error(CAST_CHANNEL_ID, "Can't play this stream."), manager.state.value)
+        assertPlaybackError(CAST_CHANNEL_ID, "Can't play this stream.", manager.state.value)
     }
 
     @Test
@@ -2590,7 +2593,7 @@ class PlaybackManagerTest {
             manager.playCast(url, hls = true)
             RobolectricUtil.runMainLooperUntil { manager.state.value is PlaybackState.Error }
 
-            assertEquals(PlaybackState.Error(CAST_CHANNEL_ID, "Can't play this stream."), manager.state.value)
+            assertPlaybackError(CAST_CHANNEL_ID, "Can't play this stream.", manager.state.value)
             assertTrue(paths.isNotEmpty())
             assertTrue(paths.toString(), paths.all { it == "/c/token/1/index.m3u8" })
         } finally {
@@ -2613,7 +2616,7 @@ class PlaybackManagerTest {
             manager.playCast(peer.url("/c/token/1.ts").newBuilder().host("127.0.0.1").build().toString(), hls = false)
             RobolectricUtil.runMainLooperUntil { manager.state.value is PlaybackState.Error }
 
-            assertEquals(PlaybackState.Error(CAST_CHANNEL_ID, "Can't play this stream."), manager.state.value)
+            assertPlaybackError(CAST_CHANNEL_ID, "Can't play this stream.", manager.state.value)
             assertTrue(paths.isNotEmpty())
             assertTrue(paths.all { it == "/c/token/1.ts" })
         } finally {

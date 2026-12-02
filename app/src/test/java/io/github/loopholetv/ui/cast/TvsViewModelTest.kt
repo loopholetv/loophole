@@ -23,6 +23,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.R
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TvsViewModelTest {
@@ -33,7 +37,7 @@ class TvsViewModelTest {
         override val state = MutableStateFlow<CastState>(CastState.Off)
         override val peers = MutableStateFlow<List<CastPeer>>(emptyList())
         override val invite = MutableStateFlow<CastInvite?>(null)
-        override val messages = MutableSharedFlow<String>()
+        override val messages = MutableSharedFlow<UiText>()
         val joined = mutableListOf<String>()
         val stopped = mutableListOf<StopReason>()
         override fun startCasting() {}
@@ -77,7 +81,7 @@ class TvsViewModelTest {
         assertEquals(listOf("Bedroom", "kitchen", "Living room"), rows.drop(1).map { (it as TvRow.Peer).name })
         assertEquals(
             listOf("Watching", "Idle", "Casting"),
-            rows.drop(1).map { statusLabel((it as TvRow.Peer).status) },
+            rows.drop(1).map { EnglishTexts.get(statusLabel((it as TvRow.Peer).status)) },
         )
         assertNull(vm.ui.value.emptyText)
     }
@@ -110,7 +114,7 @@ class TvsViewModelTest {
         val menu = vm.menu.value!!
         assertEquals("Living room", menu.name)
         assertEquals(listOf(TvAction.JOIN, TvAction.COPY_FROM, TvAction.SEND_TO), menu.actions)
-        assertEquals(listOf("Join cast", "Copy this TV's setup", "Send my setup to this TV"), menu.actions.map(::actionLabel))
+        assertEquals(listOf("Join cast", "Copy this TV's setup", "Send my setup to this TV"), menu.actions.map { EnglishTexts.get(actionLabel(it)) })
         assertNull(menu.olderVersion)
         assertEquals(emptyList<String>(), cast.joined)
 
@@ -161,7 +165,7 @@ class TvsViewModelTest {
 
         vm.onOk(vm.ui.value.rows[1])
         val menu = vm.menu.value!!
-        assertEquals("Den is on an older version of Loophole.", menu.olderVersion)
+        assertEquals("Den is on an older version of Loophole.", menu.olderVersion?.resolve(EnglishTexts))
         assertEquals(listOf(TvAction.JOIN, TvAction.COPY_FROM, TvAction.SEND_TO), menu.actions)
 
         assertFalse(vm.onAction(TvAction.COPY_FROM))
@@ -180,7 +184,7 @@ class TvsViewModelTest {
         val vm = TvsViewModel(cast, setup = setup)
 
         vm.onOk(vm.ui.value.rows[1])
-        assertEquals("Den is on an older version of Loophole.", vm.menu.value!!.olderVersion)
+        assertEquals("Den is on an older version of Loophole.", vm.menu.value!!.olderVersion?.resolve(EnglishTexts))
         assertFalse(vm.onAction(TvAction.COPY_FROM))
         assertFalse(vm.onAction(TvAction.SEND_TO))
         assertEquals(emptyList<String>(), setup.calls)
@@ -218,7 +222,7 @@ class TvsViewModelTest {
         val cast = FakeCast()
         val vm = TvsViewModel(cast)
 
-        assertEquals("No other TVs found. Open Loophole on another TV on the same network.", vm.ui.value.emptyText)
+        assertEquals("No other TVs found. Open Loophole on another TV on the same network.", vm.ui.value.emptyText?.resolve(EnglishTexts))
         // This TV is listed even when no other TV is.
         assertEquals(listOf<TvRow>(TvRow.ThisTv(CastStatus.IDLE, canStop = false)), vm.ui.value.rows)
 
@@ -240,6 +244,6 @@ class TvsViewModelTest {
 
         assertFalse("the panel stays open on this TV's row", close)
         assertEquals(listOf(StopReason.STOPPED), cast.stopped)
-        assertEquals("Stop casting", STOP_CASTING_LABEL)
+        assertEquals("Stop casting", EnglishTexts.get(R.string.player_cast_stop_action))
     }
 }

@@ -1,22 +1,22 @@
 package io.github.loopholetv.ui.settings
 
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.EpgSourceEntity
 import io.github.loopholetv.data.db.EpgStatusEntity
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.db.PlaylistType
 import io.github.loopholetv.data.repo.EPG_NO_SOURCE
 import io.github.loopholetv.data.repo.PORTAL_EPG_SOURCE
-import io.github.loopholetv.data.repo.VOD_NOT_UPDATED
 import io.github.loopholetv.data.repo.announcedEpgUrls
 import io.github.loopholetv.data.repo.m3uSecrets
 import io.github.loopholetv.data.repo.playlistSecrets
 import io.github.loopholetv.data.xtream.NEVER_EXPIRES
 import io.github.loopholetv.data.xtream.XtreamCredentials
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.knownMessage
 import io.github.loopholetv.record.DEFAULT_CONNECTIONS
 import io.github.loopholetv.util.redact
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** One added guide link; [url] is redacted and safe to show. */
 data class EpgSourceUi(val id: Long, val url: String)
@@ -33,33 +33,32 @@ data class EpgUi(
     val sources: List<EpgSourceUi>,
     val updating: Boolean,
     /** Status line (redacted), or null when the guide was never loaded. */
-    val statusText: String?,
+    val statusText: UiText?,
     val statusIsError: Boolean,
 )
 
 internal class EpgUiBuilder(
     private val xtreamEpgUrl: (XtreamCredentials) -> String,
-    zone: ZoneId,
-    locale: Locale,
+    private val zone: ZoneId,
 ) {
-    private val dateFormat = DateTimeFormatter.ofPattern("d/M/yy h:mm a", locale).withZone(zone)
-
     fun build(p: PlaylistEntity, status: EpgStatusEntity?, added: List<EpgSourceEntity>, updating: Boolean): EpgUi {
         val announced = announcedEpgUrls(p, xtreamEpgUrl).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val secrets = playlistSecrets(p) + (announced + added.map { it.url }).flatMap(::m3uSecrets)
         val (text, isError) = when {
-            updating -> "Updating guide…" to false
+            updating -> UiText.Res(R.string.epg_updating) to false
             status == null -> null to false
             // On this page "add one in Settings → EPG" is no help, and it stayed after a link was
             // saved: simply no source yet shows nothing. Real update failures still show.
             !status.ok && status.message == EPG_NO_SOURCE -> null to false
-            status.ok -> buildString {
-                append("EPG is successfully updated for ${status.matchedChannels} channels on ${status.updatedAt?.let(dateFormat::format).orEmpty()}")
+            status.ok -> {
+                val date: Any = status.updatedAt?.let { UiText.Moment(it, zone, R.string.format_backup_time) } ?: ""
                 // e.g. "(1 of 2 guide sources failed)"; stored messages are already redacted.
-                status.message?.takeIf { it.isNotBlank() }?.let { append(' ').append(redact(it, secrets)) }
-            } to false
+                val note = status.message?.takeIf { it.isNotBlank() }?.let { knownMessage(redact(it, secrets)) }
+                val args = listOfNotNull(status.matchedChannels, date, note)
+                UiText.Plural(if (note == null) R.plurals.epg_updated else R.plurals.epg_updated_note, status.matchedChannels, args) to false
+            }
             // Stored messages are already redacted; redact again so no source secret can ever show.
-            else -> redact(status.message.orEmpty(), secrets) to true
+            else -> knownMessage(redact(status.message.orEmpty(), secrets)) to true
         }
         return EpgUi(
             playlistId = p.id,
@@ -76,10 +75,7 @@ internal class EpgUiBuilder(
 }
 
 /** Builds a Playlists row: "<N> channels · <N> films · <N> shows · On|Off · <last update or error>". */
-internal class PlaylistRowText(zone: ZoneId, private val locale: Locale) {
-    private val updated = DateTimeFormatter.ofPattern("d MMM HH:mm", locale).withZone(zone)
-    private val expires = DateTimeFormatter.ofPattern("d MMM yyyy", locale).withZone(zone)
-
+internal class PlaylistRowText(private val zone: ZoneId) {
     fun row(p: PlaylistEntity, count: Int, op: PlaylistOp, films: Int = 0, shows: Int = 0): PlaylistRowUi {
         val (status, isError) = status(p, op, films, shows)
         val isXtream = p.type == PlaylistType.XTREAM
@@ -95,14 +91,17 @@ internal class PlaylistRowText(zone: ZoneId, private val locale: Locale) {
             updateOnStart = p.updateOnStart,
             statusText = status,
             statusIsError = isError,
-            secondaryText = "${contentCounts(count, films, shows, locale)} · ${onOff(p.enabled)} · $status",
+            secondaryText = UiText.Res(
+                R.string.playlist_row_summary,
+                listOf(contentCountsText(count, films, shows), UiText.Res(if (p.enabled) R.string.common_on_value else R.string.common_off_value), status),
+            ),
             connectionsAllowed = p.connectionsAllowed,
             autoConnections = p.accountMaxConnections?.takeIf { it > 0 } ?: DEFAULT_CONNECTIONS,
             xtreamFormat = p.xtreamFormat,
             isXtream = isXtream,
             xtreamVod = p.xtreamVod,
             // vodError can outlive a change of type away from Xtream: only an Xtream playlist shows it.
-            vodStatusText = p.vodError?.takeIf { isXtream && !busy && !isError }?.let { VOD_NOT_UPDATED },
+            vodStatusText = p.vodError?.takeIf { isXtream && !busy && !isError }?.let { UiText.Res(R.string.error_vod_not_updated) },
             // Useful before the first complete update, and after a failed one; not for an account
             // that simply has no films or series.
             offerVodUpdate = isXtream && p.xtreamVod && !busy && (p.vodUpdatedAt == null || p.vodError != null),
@@ -110,24 +109,27 @@ internal class PlaylistRowText(zone: ZoneId, private val locale: Locale) {
         )
     }
 
-    private fun accountRows(p: PlaylistEntity): List<Pair<String, String>> =
+    private fun accountRows(p: PlaylistEntity): List<Pair<UiText, UiText>> =
         if (p.type != PlaylistType.XTREAM && p.type != PlaylistType.STALKER) emptyList() else listOfNotNull(
-            p.accountStatus?.takeIf { it.isNotBlank() }?.let { "Account" to it },
-            p.accountExpiresAt?.let { "Expires" to if (it == NEVER_EXPIRES) "Never" else expires.format(it) },
-            p.accountMaxConnections?.takeIf { it > 0 }?.let { "Connections" to it.toString() },
+            p.accountStatus?.takeIf { it.isNotBlank() }?.let { UiText.Res(R.string.playlist_account) to UiText.Raw(it) },
+            p.accountExpiresAt?.let {
+                UiText.Res(R.string.playlist_expires) to
+                    if (it == NEVER_EXPIRES) UiText.Res(R.string.playlist_expires_never_value) else UiText.Moment(it, zone, R.string.format_expires)
+            },
+            p.accountMaxConnections?.takeIf { it > 0 }?.let { UiText.Res(R.string.playlist_connections) to UiText.Raw(it.toString()) },
         )
 
     /** The status text, and whether it reports a failure (shown in the error colour). */
-    private fun status(p: PlaylistEntity, op: PlaylistOp, films: Int, shows: Int): Pair<String, Boolean> {
+    private fun status(p: PlaylistEntity, op: PlaylistOp, films: Int, shows: Int): Pair<UiText, Boolean> {
         // Only fixed copy is shown (storedErrorCopy). A failed source edit keeps its new values and
         // stores its error here, so it never reads as a success.
         val stored = storedErrorCopy(p.lastError)
         return when {
-            op is PlaylistOp.Updating -> "Updating… ${contentCounts(op.count, films, shows, locale)}" to false
+            op is PlaylistOp.Updating -> UiText.Res(R.string.playlist_updating, listOf(contentCountsText(op.count, films, shows))) to false
             op is PlaylistOp.Failed -> op.message to true
-            stored != null -> stored.text to stored.isError
-            p.lastRefreshedAt != null -> "Updated ${updated.format(p.lastRefreshedAt)}" to false
-            else -> NOT_UPDATED_YET to false
+            stored != null -> knownMessage(stored.text) to stored.isError
+            p.lastRefreshedAt != null -> UiText.Res(R.string.playlist_updated, listOf(UiText.Moment(p.lastRefreshedAt, zone, R.string.format_updated))) to false
+            else -> UiText.Res(R.string.playlist_not_updated_yet) to false
         }
     }
 }

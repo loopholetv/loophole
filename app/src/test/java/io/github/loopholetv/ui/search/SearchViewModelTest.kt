@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.search
 
+import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ProgrammeEntity
 import io.github.loopholetv.data.db.ProgrammeHit
@@ -7,8 +8,6 @@ import io.github.loopholetv.data.db.KeyRef
 import io.github.loopholetv.data.vod.FilmCard
 import io.github.loopholetv.data.vod.TitleKind
 import io.github.loopholetv.ui.MainDispatcherRule
-import io.github.loopholetv.ui.vod.OPTION_ADD_MY_LIST
-import io.github.loopholetv.ui.vod.OPTION_REMOVE_MY_LIST
 import kotlinx.coroutines.flow.MutableStateFlow
 import io.github.loopholetv.data.vod.ShowCard
 import kotlinx.coroutines.CompletableDeferred
@@ -269,8 +268,8 @@ class SearchViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf<List<Any>>(listOf(TitleKind.SHOW, 2L, "s1", true)), saved)
 
-        assertEquals(OPTION_ADD_MY_LIST, myListOption(inList = false) {}.label)
-        assertEquals(OPTION_REMOVE_MY_LIST, myListOption(inList = true) {}.label)
+        assertEquals("Add to My list", myListOption(EnglishTexts, inList = false) {}.label)
+        assertEquals("Remove from My list", myListOption(EnglishTexts, inList = true) {}.label)
     }
 
     @Test fun relockRunsTheSearchAgain() = runTest(dispatcher) {

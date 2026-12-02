@@ -1,5 +1,6 @@
 package io.github.loopholetv.record
 
+import io.github.loopholetv.i18n.UiText
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import io.github.loopholetv.data.db.AppDatabase
@@ -72,7 +73,7 @@ class RecordingRunnerTest {
     @Before fun setUp() = runBlocking {
         db = inMemoryDb()
         storageDir = tmp.newFolder("rec")
-        local = LocalDirStorage(storageDir, "Test", "test") { null }
+        local = LocalDirStorage(storageDir, UiText.Raw("Test"), "test") { null }
         val context: Context = ApplicationProvider.getApplicationContext()
         val storage = StorageFactory(context, { local }, { local })
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -98,7 +99,8 @@ class RecordingRunnerTest {
         recorder.script = { writes(10); RecordOutcome.Finished(10, 0) }
         runner.begin(id)
         runner.awaitIdle()
-        assertEquals(listOf("A recording"), service.titles)
+        assertEquals(listOf(""), service.titles)
+        assertEquals(listOf(true), service.lockedFlags)
     }
 
     // --- outcomes ---
@@ -782,7 +784,8 @@ class RecordingRunnerTest {
     private class FakeService : RecordingServiceControl {
         val events = CopyOnWriteArrayList<String>()
         val titles = CopyOnWriteArrayList<String>()
-        override fun started(id: Long, title: String) { events += "started $id"; titles += title }
+        val lockedFlags = CopyOnWriteArrayList<Boolean>()
+        override fun started(id: Long, title: String, locked: Boolean) { events += "started $id"; titles += title; lockedFlags += locked }
         override fun ended(id: Long) { events += "ended $id" }
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -36,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.backup.BackupFile
 import io.github.loopholetv.backup.BackupRestored
 import io.github.loopholetv.backup.BackupSaved
@@ -43,6 +45,10 @@ import io.github.loopholetv.backup.BackupSource
 import io.github.loopholetv.backup.BackupTarget
 import io.github.loopholetv.backup.MAX_BACKUP_PASSWORD
 import io.github.loopholetv.data.parental.clearedForTv
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.common.DialogCard
 import io.github.loopholetv.ui.common.DialogTitle
 import io.github.loopholetv.ui.common.RequestFocusOnOpen
@@ -50,7 +56,6 @@ import io.github.loopholetv.setup.discardFiles
 import io.github.loopholetv.ui.files.BrowserRowItem
 import io.github.loopholetv.ui.files.FileBrowser
 import io.github.loopholetv.ui.files.rememberBackupFilePicker
-import io.github.loopholetv.ui.files.USB_DRIVE
 import io.github.loopholetv.ui.files.rememberTreePicker
 import io.github.loopholetv.ui.manage.ChoiceDialog
 import io.github.loopholetv.ui.manage.TextEntryDialog
@@ -62,29 +67,6 @@ import kotlinx.coroutines.withContext
 import java.io.FileInputStream
 import java.io.IOException
 
-private const val PROTECT_TITLE = "Protect with a password?"
-private const val NO_PASSWORD = "No password"
-private const val NO_PASSWORD_HINT = "Without a password, anyone with the file can read your playlist logins."
-private const val ADD_PASSWORD = "Add a password"
-private const val CHOOSE_PASSWORD = "Choose a password"
-private const val TYPE_AGAIN = "Type it again"
-private const val PASSWORD_LABEL = "Password"
-private const val TARGETS_TITLE = "Save the backup to"
-private const val USB_PICK_DETAIL = "Choose a folder on the drive"
-private const val SAVING = "Saving the backup…"
-private const val PICK_TITLE = "Choose a backup"
-
-/** Shown in the restore browser when nothing is listed: scoped storage can hide files written elsewhere. */
-internal const val RESTORE_BROWSER_HINT = "Can't see your backup? Use Restore backup on the phone page."
-internal const val FOLDER_REMOVED_NOTE = "Removed if Loophole is uninstalled"
-private const val PASSWORD_TITLE = "Backup password"
-private const val CONFIRM_TITLE = "Restore this backup?"
-private const val RESTORE = "Restore"
-private const val CANCEL = "Cancel"
-private const val CHECKING = "Reading the backup…"
-private const val RESTORING = "Restoring the backup…"
-private const val NO_PICKER = "This TV can't pick a USB drive."
-
 /** Saving to Download needs the write permission before Android 10, until it has been given. */
 internal fun downloadNeedsPermission(sdk: Int, granted: Boolean): Boolean = sdk <= 28 && !granted
 
@@ -92,12 +74,12 @@ internal fun downloadNeedsPermission(sdk: Int, granted: Boolean): Boolean = sdk 
 @Composable
 internal fun ProtectDialog(onNoPassword: () -> Unit, onAddPassword: () -> Unit, onDismiss: () -> Unit) {
     ChoiceDialog(
-        title = PROTECT_TITLE,
-        options = listOf(NO_PASSWORD, ADD_PASSWORD),
+        title = stringResource(R.string.backup_protect_title),
+        options = listOf(stringResource(R.string.backup_no_password_action), stringResource(R.string.backup_add_password_action)),
         selected = 1,
         onPick = { if (it == 0) onNoPassword() else onAddPassword() },
         onDismiss = onDismiss,
-        supporting = listOf(NO_PASSWORD_HINT, null),
+        supporting = listOf(stringResource(R.string.backup_no_password_hint), null),
     )
 }
 
@@ -118,26 +100,36 @@ internal fun SaveTargetsList(
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     BackHandler(onBack = onCancel)
     val offerUsb = usbPickable && targets.none { it is BackupTarget.UsbTree }
+    val texts = rememberTexts()
     Box(Modifier.fillMaxSize().background(Tokens.Background).padding(horizontal = 58.dp, vertical = 36.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth(0.6f)) {
-            Text(TARGETS_TITLE, style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
+            Text(stringResource(R.string.backup_targets_title), style = MaterialTheme.typography.titleLarge, color = Tokens.OnBackground)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (offerUsb) {
-                    item("usb") { BrowserRowItem(USB_DRIVE, USB_PICK_DETAIL, Modifier.focusRequester(first), onPickUsb) }
+                    item("usb") {
+                        BrowserRowItem(stringResource(R.string.files_usb_drive), stringResource(R.string.backup_usb_pick_detail), Modifier.focusRequester(first), onPickUsb)
+                    }
                 }
-                items(targets, key = { it.label }) { target ->
+                items(targets, key = ::targetKey) { target ->
                     val mod = if (!offerUsb && target === targets.first()) Modifier.focusRequester(first) else Modifier
-                    val detail = saveTargetDetail(target)
-                    BrowserRowItem(target.label, detail, mod) { onChoose(target) }
+                    val detail = saveTargetDetail(texts, target)
+                    BrowserRowItem(target.label.resolve(texts), detail, mod) { onChoose(target) }
                 }
             }
         }
     }
 }
 
+/** A row's identity in the list: never the label, which changes with the language. */
+private fun targetKey(target: BackupTarget): String = when (target) {
+    is BackupTarget.UsbTree -> "usb:${target.uri}"
+    BackupTarget.Downloads -> "downloads"
+    is BackupTarget.Folder -> "folder:${target.dir.path}"
+}
+
 /** The line under a save destination: the Loophole folder shows its path and that an uninstall removes it. */
-internal fun saveTargetDetail(target: BackupTarget): String? =
-    (target as? BackupTarget.Folder)?.let { "${it.dir.path}\n$FOLDER_REMOVED_NOTE" }
+internal fun saveTargetDetail(t: Texts, target: BackupTarget): String? =
+    (target as? BackupTarget.Folder)?.let { "${it.dir.path}\n${t.get(R.string.backup_folder_removed_note)}" }
 
 /** A message with one OK button, in a dialog. */
 @Composable
@@ -146,7 +138,7 @@ private fun MessageDialog(message: String, onOk: () -> Unit) {
     RequestFocusOnOpen(ok)
     DialogCard(onDismiss = onOk, width = 560.dp) {
         Text(message, style = MaterialTheme.typography.bodyLarge, color = Tokens.OnBackground)
-        PillButton("OK", selected = false, containerColor = Tokens.Surface, modifier = Modifier.focusRequester(ok), onClick = onOk)
+        PillButton(stringResource(R.string.common_ok_action), selected = false, containerColor = Tokens.Surface, modifier = Modifier.focusRequester(ok), onClick = onOk)
     }
 }
 
@@ -185,14 +177,14 @@ fun BackupRoute(onClose: () -> Unit) {
     LaunchedEffect(closed) { if (closed) onClose() }
     val step by flow.step.collectAsStateWithLifecycle()
     var attempt by remember { mutableIntStateOf(0) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<UiText?>(null) }
 
     val writePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) flow.choose(BackupTarget.Downloads) else flow.downloadNotAllowed()
     }
     val pickUsb = rememberTreePicker(
-        onPicked = { flow.choose(BackupTarget.UsbTree(it, USB_DRIVE)) },
-        onNoPicker = { message = NO_PICKER },
+        onPicked = { flow.choose(BackupTarget.UsbTree(it, UiText.Res(R.string.files_usb_drive))) },
+        onNoPicker = { message = UiText.Res(R.string.backup_no_picker) },
         persist = false,
     )
     val choose: (BackupTarget) -> Unit = { target ->
@@ -211,8 +203,8 @@ fun BackupRoute(onClose: () -> Unit) {
             SaveStep.AskProtect -> ProtectDialog(flow::noPassword, flow::addPassword, flow::close)
             is SaveStep.EnterPassword -> key(s, attempt) {
                 TextEntryDialog(
-                    title = CHOOSE_PASSWORD,
-                    label = PASSWORD_LABEL,
+                    title = stringResource(R.string.backup_choose_password_title),
+                    label = stringResource(R.string.backup_password_label),
                     initial = "",
                     keyboardType = KeyboardType.Password,
                     onSave = { attempt++; flow.enterPassword(it) },
@@ -220,13 +212,13 @@ fun BackupRoute(onClose: () -> Unit) {
                     accept = { it.isNotEmpty() },
                     maxLength = MAX_BACKUP_PASSWORD,
                     masked = true,
-                    error = s.error,
+                    error = s.error?.resolve(),
                 )
             }
             is SaveStep.ConfirmPassword -> key(s) {
                 TextEntryDialog(
-                    title = TYPE_AGAIN,
-                    label = PASSWORD_LABEL,
+                    title = stringResource(R.string.common_type_again),
+                    label = stringResource(R.string.backup_password_label),
                     initial = "",
                     keyboardType = KeyboardType.Password,
                     onSave = flow::confirmPassword,
@@ -238,10 +230,10 @@ fun BackupRoute(onClose: () -> Unit) {
             }
             is SaveStep.ChooseTarget -> {
                 SaveTargetsList(s.targets, s.usbPickable, choose, pickUsb, flow::close)
-                message?.let { MessageDialog(it) { message = null } }
+                message?.let { MessageDialog(it.resolve()) { message = null } }
             }
-            SaveStep.Saving -> DialogCard(onDismiss = {}, width = 420.dp) { DialogTitle(SAVING) }
-            is SaveStep.Done -> MessageDialog(s.message, flow::close)
+            SaveStep.Saving -> DialogCard(onDismiss = {}, width = 420.dp) { DialogTitle(stringResource(R.string.backup_saving)) }
+            is SaveStep.Done -> MessageDialog(s.message.resolve(), flow::close)
         }
     }
 }
@@ -278,7 +270,9 @@ fun RestoreRoute(onClose: () -> Unit, onRestored: () -> Unit) {
     var browsing by rememberSaveable { mutableStateOf(false) }
     val choose = rememberBackupFilePicker(
         onPicked = { uri ->
-            flow.picked { context.contentResolver.openInputStream(uri) ?: throw IOException("No stream") }
+            flow.picked {
+                context.contentResolver.openInputStream(uri) ?: throw IOException("No stream") // not UI text
+            }
         },
         onUnavailable = { browsing = true },
         onCancelled = flow::cancel,
@@ -302,21 +296,21 @@ fun RestoreRoute(onClose: () -> Unit, onRestored: () -> Unit) {
                     FileBrowser(
                         onPick = { path -> flow.picked { FileInputStream(path) } },
                         onCancel = flow::cancel,
-                        title = PICK_TITLE,
+                        title = stringResource(R.string.backup_pick_title),
                         extensions = setOf(BackupFile.EXTENSION),
-                        emptyHint = RESTORE_BROWSER_HINT,
-                        unreadableHint = RESTORE_BROWSER_HINT,
+                        emptyHint = UiText.Res(R.string.backup_browser_hint),
+                        unreadableHint = UiText.Res(R.string.backup_browser_hint),
                     )
                 } else {
                     // The system picker is showing; Back from this empty screen leaves.
                     BackHandler(onBack = flow::cancel)
                 }
             }
-            RestoreStep.Checking -> DialogCard(onDismiss = flow::cancel, width = 420.dp) { DialogTitle(CHECKING) }
+            RestoreStep.Checking -> DialogCard(onDismiss = flow::cancel, width = 420.dp) { DialogTitle(stringResource(R.string.backup_checking)) }
             is RestoreStep.Password -> key(s, attempt) {
                 TextEntryDialog(
-                    title = PASSWORD_TITLE,
-                    label = PASSWORD_LABEL,
+                    title = stringResource(R.string.backup_password_title),
+                    label = stringResource(R.string.backup_password_label),
                     initial = "",
                     keyboardType = KeyboardType.Password,
                     onSave = { attempt++; flow.password(it) },
@@ -324,19 +318,19 @@ fun RestoreRoute(onClose: () -> Unit, onRestored: () -> Unit) {
                     accept = { it.isNotEmpty() },
                     maxLength = MAX_BACKUP_PASSWORD,
                     masked = true,
-                    error = s.error,
+                    error = s.error?.resolve(),
                 )
             }
             is RestoreStep.Confirm -> ChoiceDialog(
-                title = CONFIRM_TITLE,
-                options = listOf(RESTORE, CANCEL),
+                title = stringResource(R.string.backup_confirm_title),
+                options = listOf(stringResource(R.string.backup_restore_action), stringResource(R.string.common_cancel_action)),
                 selected = 1,
                 onPick = { if (it == 0) flow.confirm() else flow.cancel() },
                 onDismiss = flow::cancel,
-                note = s.body,
+                note = s.body.resolve(),
             )
-            RestoreStep.Restoring -> DialogCard(onDismiss = {}, width = 420.dp) { DialogTitle(RESTORING) }
-            is RestoreStep.Done -> MessageDialog(s.message) { if (s.restored) onRestored() else flow.cancel() }
+            RestoreStep.Restoring -> DialogCard(onDismiss = {}, width = 420.dp) { DialogTitle(stringResource(R.string.backup_restoring)) }
+            is RestoreStep.Done -> MessageDialog(s.message.resolve()) { if (s.restored) onRestored() else flow.cancel() }
         }
     }
 }

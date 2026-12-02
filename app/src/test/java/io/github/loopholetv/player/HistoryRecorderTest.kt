@@ -1,5 +1,6 @@
 package io.github.loopholetv.player
 
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.data.db.ChannelEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,7 +67,7 @@ class HistoryRecorderTest {
         emit(PlaybackState.Buffering(1))
         wait(20_000) // paused
         assertEquals(emptyList<Long>(), recorded)
-        emit(PlaybackState.Error(1, "x"))
+        emit(PlaybackState.Error(1, UiText.Raw("x")))
         wait(20_000)
         emit(playing(1))
         wait(3_999)
@@ -79,7 +80,7 @@ class HistoryRecorderTest {
         recorder()
         emit(playing(1))
         wait(6_000)
-        emit(playing(1, StreamTags(resolution = "1080p", fps = null, audio = null)))
+        emit(playing(1, StreamTags(resolution = UiText.Raw("1080p"), fps = null, audio = null)))
         wait(4_000)
         assertEquals(listOf(1L), recorded)
     }

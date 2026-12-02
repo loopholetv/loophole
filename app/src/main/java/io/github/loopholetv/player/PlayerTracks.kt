@@ -4,14 +4,52 @@ package io.github.loopholetv.player
 
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.DefaultTrackNameProvider
 import androidx.media3.ui.TrackNameProvider
+import android.content.res.Resources
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.ResourcesTexts
+import io.github.loopholetv.i18n.Texts
 import java.util.Locale
+
+/**
+ * The language [code] written in [texts]'s language ("Deutsch" in German for `deu`); [code] itself
+ * when it names no known language.
+ */
+fun trackLanguage(texts: Texts, code: String): String {
+    val tag = Util.normalizeLanguageCode(code)
+    val name = Locale.forLanguageTag(tag).getDisplayName(texts.locale)
+    return if (name.isEmpty() || name.equals(tag, ignoreCase = true)) code else name.replaceFirstChar { it.titlecase(texts.locale) }
+}
+
+/**
+ * Names tracks the way Media3 does (language, role, channels, bitrate) from the [resources] given
+ * each time, then spells the stream's language code with [trackLanguage] in that language. A
+ * label the stream gives a track is shown as it is.
+ */
+class AppTrackNames(private val resources: () -> Resources) : TrackNameProvider {
+    override fun getTrackName(format: Format): String {
+        val res = resources()
+        val name = DefaultTrackNameProvider(res).getTrackName(format)
+        val language = format.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
+        if (language == null || !format.label.isNullOrBlank()) return name
+        // The name Media3 gave the language, in the default display locale.
+        val own = Util.getDefaultDisplayLocale()
+        val theirs = listOf(language, Util.normalizeLanguageCode(language)).flatMap {
+            val shown = Locale.forLanguageTag(it).getDisplayName(own)
+            listOf(shown, shown.replaceFirstChar { c -> c.titlecase(own) })
+        }.filter { it.isNotEmpty() }
+        val found = theirs.firstOrNull { name.contains(it) } ?: return name
+        return name.replaceFirst(found, trackLanguage(ResourcesTexts(res), language))
+    }
+}
 
 /** The track types the player lets the user choose between, mapped to Media3's `C.TRACK_TYPE_*`. */
 enum class TrackType(val c: Int) {
@@ -76,13 +114,16 @@ data class PlayerTracks(
     }
 }
 
-/** Builds the track lists from the player's [tracks] and current [params]. Unsupported tracks are left out. */
-fun playerTracks(tracks: Tracks, params: TrackSelectionParameters, names: TrackNameProvider): PlayerTracks {
+/**
+ * Builds the track lists from the player's [tracks] and current [params], with labels in [texts]'s
+ * language. Unsupported tracks are left out.
+ */
+fun playerTracks(tracks: Tracks, params: TrackSelectionParameters, names: TrackNameProvider, texts: Texts): PlayerTracks {
     val groups = tracks.groups
     val textSelected = groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
     val videoAuto = params.overrides.values.none { it.type == C.TRACK_TYPE_VIDEO }
     return PlayerTracks(
-        video = videoOptions(groups, names, videoAuto),
+        video = videoOptions(groups, names, videoAuto, texts),
         videoAuto = videoAuto,
         audio = namedOptions(groups, C.TRACK_TYPE_AUDIO, names),
         text = namedOptions(groups, C.TRACK_TYPE_TEXT, names),
@@ -106,14 +147,14 @@ private fun namedOptions(groups: List<Tracks.Group>, type: Int, names: TrackName
         .flatMap { group -> supportedCandidates(group) { names.getTrackName(it) } }
         .map { it.option }
 
-private fun videoOptions(groups: List<Tracks.Group>, names: TrackNameProvider, auto: Boolean): List<TrackOption> =
+private fun videoOptions(groups: List<Tracks.Group>, names: TrackNameProvider, auto: Boolean, texts: Texts): List<TrackOption> =
     groups.filter { it.type == C.TRACK_TYPE_VIDEO && it.isAdaptiveSupported }
         .map { group -> supportedCandidates(group) { "" } }
         .filter { it.size >= 2 }
-        .flatMap { candidates -> labelVideo(candidates, names) }
+        .flatMap { candidates -> labelVideo(candidates, names, texts) }
         .map { if (auto && it.selected) it.copy(selected = false) else it }
 
-private fun labelVideo(candidates: List<Candidate>, names: TrackNameProvider): List<TrackOption> {
+private fun labelVideo(candidates: List<Candidate>, names: TrackNameProvider, texts: Texts): List<TrackOption> {
     val heightCounts = candidates.groupingBy { it.format.height }.eachCount()
     val labelled = candidates
         .sortedWith(compareByDescending<Candidate> { it.format.height }.thenByDescending { bitrateOf(it.format) })
@@ -123,7 +164,7 @@ private fun labelVideo(candidates: List<Candidate>, names: TrackNameProvider): L
             val label = when {
                 height <= 0 -> names.getTrackName(c.format)
                 (heightCounts[height] ?: 0) > 1 && bitrate > 0 ->
-                    "${height}p (${String.format(Locale.US, "%.1f", bitrate / 1_000_000.0)} Mbit/s)"
+                    texts.get(R.string.player_track_quality_bitrate, height, String.format(texts.locale, "%.1f", bitrate / 1_000_000.0))
                 else -> "${height}p"
             }
             c.option.copy(label = label)

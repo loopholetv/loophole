@@ -1,5 +1,8 @@
 package io.github.loopholetv.update
 
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.Texts
+
 /** Where an offered update is; drives the guide card and About. */
 sealed interface UpdateStatus {
     /** Nothing to show (no update, Later, or turned off). */
@@ -90,33 +93,37 @@ enum class UpdateAction { UPDATE, LATER, CANCEL, INSTALL, OPEN_SETTINGS, RETRY, 
 data class UpdateCardUi(val message: String, val buttons: List<Pair<String, UpdateAction>>)
 
 /** Null: no card. */
-fun cardFor(s: UpdateStatus): UpdateCardUi? = when (s) {
+fun cardFor(t: Texts, s: UpdateStatus): UpdateCardUi? = when (s) {
     UpdateStatus.None -> null
     is UpdateStatus.Available -> UpdateCardUi(
-        availableText(s.release),
-        listOf("Update" to UpdateAction.UPDATE, "Later" to UpdateAction.LATER),
+        availableText(t, s.release),
+        listOf(t.get(R.string.update_update_action) to UpdateAction.UPDATE, t.get(R.string.update_later_action) to UpdateAction.LATER),
     )
-    is UpdateStatus.Downloading -> UpdateCardUi("Downloading… ${s.percent}%", listOf("Cancel" to UpdateAction.CANCEL))
+    is UpdateStatus.Downloading ->
+        UpdateCardUi(t.get(R.string.update_downloading, s.percent), listOf(t.get(R.string.common_cancel_action) to UpdateAction.CANCEL))
     is UpdateStatus.Ready -> UpdateCardUi(
-        "Ready to install",
-        listOf("Install" to UpdateAction.INSTALL, "Later" to UpdateAction.LATER),
+        t.get(R.string.update_ready),
+        listOf(t.get(R.string.update_install_action) to UpdateAction.INSTALL, t.get(R.string.update_later_action) to UpdateAction.LATER),
     )
     is UpdateStatus.NeedsPermission -> UpdateCardUi(
-        "Allow Loophole to install updates",
-        listOf("Open settings" to UpdateAction.OPEN_SETTINGS, "Later" to UpdateAction.LATER),
+        t.get(R.string.update_allow_install),
+        listOf(t.get(R.string.update_open_settings_action) to UpdateAction.OPEN_SETTINGS, t.get(R.string.update_later_action) to UpdateAction.LATER),
     )
-    is UpdateStatus.Installing -> UpdateCardUi("Installing…", emptyList())
+    is UpdateStatus.Installing -> UpdateCardUi(t.get(R.string.update_installing), emptyList())
     is UpdateStatus.Failed -> UpdateCardUi(
-        if (s.noSpace) "Not enough free space for the update" else "Update failed",
-        listOf("Try again" to UpdateAction.RETRY, "Close" to UpdateAction.CLOSE),
+        t.get(if (s.noSpace) R.string.update_no_space else R.string.update_failed),
+        listOf(t.get(R.string.common_try_again_action) to UpdateAction.RETRY, t.get(R.string.common_close_action) to UpdateAction.CLOSE),
     )
 }
 
-fun availableText(r: Release): String = "Loophole ${r.version.display} is available"
+fun availableText(t: Texts, r: Release): String = t.get(R.string.update_available, r.version.display)
 
 /** What Back on the card does: Later where the card offers it, else Close for a failure; else nothing. */
-fun backActionFor(s: UpdateStatus): UpdateAction? = cardFor(s)?.buttons?.map { it.second }
-    ?.firstOrNull { it == UpdateAction.LATER || it == UpdateAction.CLOSE }
+fun backActionFor(s: UpdateStatus): UpdateAction? = when (s) {
+    is UpdateStatus.Available, is UpdateStatus.Ready, is UpdateStatus.NeedsPermission -> UpdateAction.LATER
+    is UpdateStatus.Failed -> UpdateAction.CLOSE
+    UpdateStatus.None, is UpdateStatus.Downloading, is UpdateStatus.Installing -> null
+}
 
 /** About's "Check for updates" row. */
 sealed interface AboutCheck {
@@ -128,10 +135,10 @@ sealed interface AboutCheck {
 }
 
 /** The second line under "Check for updates"; null before any check. */
-fun aboutCheckText(c: AboutCheck): String? = when (c) {
+fun aboutCheckText(t: Texts, c: AboutCheck): String? = when (c) {
     AboutCheck.Idle -> null
-    AboutCheck.Checking -> "Checking…"
-    AboutCheck.UpToDate -> "You're up to date"
-    is AboutCheck.Available -> availableText(c.release)
-    AboutCheck.Failed -> "Couldn't check for updates"
+    AboutCheck.Checking -> t.get(R.string.update_checking)
+    AboutCheck.UpToDate -> t.get(R.string.update_up_to_date)
+    is AboutCheck.Available -> availableText(t, c.release)
+    AboutCheck.Failed -> t.get(R.string.update_check_failed)
 }

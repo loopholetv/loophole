@@ -23,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import io.github.loopholetv.i18n.UiText
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -34,7 +35,7 @@ class TvsPanelFocusTest {
         override val state = MutableStateFlow<CastState>(CastState.Off)
         override val peers = MutableStateFlow<List<CastPeer>>(emptyList())
         override val invite = MutableStateFlow<CastInvite?>(null)
-        override val messages = MutableSharedFlow<String>()
+        override val messages = MutableSharedFlow<UiText>()
         val joined = mutableListOf<String>()
         override fun startCasting() {}
         override fun stopCasting(reason: StopReason) {}

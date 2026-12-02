@@ -1,10 +1,12 @@
 package io.github.loopholetv.ui.player
 
+import io.github.loopholetv.R
 import io.github.loopholetv.data.settings.AUDIO_DELAY_STEP_MS
 import io.github.loopholetv.data.settings.AspectMode
 import io.github.loopholetv.data.settings.PlaybackSettings
-import io.github.loopholetv.data.settings.audioDelayText
+import io.github.loopholetv.data.settings.audioDelayUiText
 import io.github.loopholetv.data.settings.normaliseAudioDelay
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.player.Handoff
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PlayerTracks
@@ -15,10 +17,10 @@ import io.github.loopholetv.player.TrackChoice
 import io.github.loopholetv.player.TrackId
 import io.github.loopholetv.player.TrackOption
 import io.github.loopholetv.player.TrackType
+import io.github.loopholetv.record.EXTEND_STEP_MIN
 import io.github.loopholetv.player.sleepPresetText
 import io.github.loopholetv.player.sleepRemainingText
-import io.github.loopholetv.ui.common.OPTION_ADD_FAVOURITE
-import io.github.loopholetv.ui.common.OPTION_REMOVE_FAVOURITE
+import androidx.annotation.StringRes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -36,46 +38,40 @@ import kotlin.math.sign
 const val AUDIO_DELAY_WRITE_MS = 500L
 
 /** The quick menu's tiles, in display order. */
-enum class QuickItem(val label: String) {
-    SEARCH("Search"),
+enum class QuickItem(@StringRes val labelRes: Int) {
+    SEARCH(R.string.common_search),
 
-    /** Labelled [CAST_STOP_LABEL] while this TV casts. */
-    CAST("Cast to all TVs"),
-    CHANNELS("Channels"),
-    PREVIOUS("Previous channel"),
-    START_OVER("Watch from start"),
-    VIDEO("Video"),
-    AUDIO("Audio"),
-    AUDIO_DELAY("Audio delay"),
-    SUBTITLES("Subtitles"),
-    ASPECT("Aspect ratio"),
-    SLEEP("Sleep timer"),
-    FAVOURITE("Add to favourites"),
+    /** Labelled "Stop casting" while this TV casts. */
+    CAST(R.string.player_quick_cast),
+    CHANNELS(R.string.common_channels),
+    PREVIOUS(R.string.player_quick_previous),
+    START_OVER(R.string.player_quick_start_over),
+    VIDEO(R.string.player_video),
+    AUDIO(R.string.player_audio),
+    AUDIO_DELAY(R.string.player_quick_audio_delay),
+    SUBTITLES(R.string.player_quick_subtitles),
+    ASPECT(R.string.player_quick_aspect),
+    SLEEP(R.string.player_quick_sleep),
 
-    /** Labelled [RECORDING_LABEL] while this channel records; its list stops or extends the recording. */
-    RECORD("Record now"),
-    OPTIONS("Channel options"),
-    PIP("Picture-in-picture"),
+    /** Labelled "Remove from favourites" while the channel is a favourite. */
+    FAVOURITE(R.string.common_add_favourite_action),
+
+    /** Labelled "Recording" while this channel records; its list stops or extends the recording. */
+    RECORD(R.string.common_record_now_action),
+    OPTIONS(R.string.player_quick_options),
+    PIP(R.string.player_quick_pip),
 
     /** Shows the decoded stream's details over the video. */
-    STREAM_INFO("Stream info"),
-    SETTINGS("Settings"),
+    STREAM_INFO(R.string.player_quick_stream_info),
+    SETTINGS(R.string.common_settings),
 }
-
-/** The record tile's label while the channel records. */
-const val RECORDING_LABEL = "Recording"
-const val STOP_RECORDING_LABEL = "Stop recording"
-const val EXTEND_RECORDING_LABEL = "Extend 30 min"
-
-/** The cast tile's label while this TV casts. */
-const val CAST_STOP_LABEL = "Stop casting"
 
 /** The small label over the video while this TV casts to [followers] other TVs. */
-fun castingLabel(followers: Int): String = when {
-    followers <= 0 -> "Casting"
-    followers == 1 -> "Casting to 1 TV"
-    else -> "Casting to $followers TVs"
-}
+fun castingLabel(followers: Int): UiText =
+    if (followers <= 0) UiText.Res(R.string.common_casting) else UiText.Plural(R.plurals.player_casting_to, followers)
+
+/** The audio delay as the tile and the stepper show it: "Off" for none, else a signed number of milliseconds. */
+fun audioDelayValue(ms: Int): UiText = audioDelayUiText(ms)
 
 /**
  * The tiles shown; picture-in-picture only where the device supports it, Watch from start only
@@ -93,7 +89,7 @@ fun quickItems(pipSupported: Boolean, startOver: Boolean = false, previous: Bool
     }
 
 /** One tile: its name and the current value shown under it (null for actions). */
-data class QuickEntry(val item: QuickItem, val label: String, val value: String?)
+data class QuickEntry(val item: QuickItem, val label: UiText, val value: UiText?)
 
 /** The list opened above a tile. */
 sealed interface QuickPanel {
@@ -101,7 +97,7 @@ sealed interface QuickPanel {
     data class Delay(val ms: Int) : QuickPanel
 }
 
-data class QuickChoice(val key: String, val label: String, val selected: Boolean)
+data class QuickChoice(val key: String, val label: UiText, val selected: Boolean)
 
 /** The open quick menu: its tiles, the tile to focus, and the list above it, if any. */
 data class QuickMenuUi(val entries: List<QuickEntry>, val focus: QuickItem, val panel: QuickPanel?)
@@ -153,27 +149,35 @@ private fun PlayerTracks.subtitlesOff() = textOff || text.none { it.selected }
 
 fun quickEntries(items: List<QuickItem>, v: QuickValues): List<QuickEntry> = items.map { item ->
     when (item) {
-        QuickItem.FAVOURITE -> QuickEntry(item, if (v.favourite) OPTION_REMOVE_FAVOURITE else OPTION_ADD_FAVOURITE, null)
-        QuickItem.CAST -> QuickEntry(item, if (v.casting) CAST_STOP_LABEL else item.label, null)
-        QuickItem.RECORD -> QuickEntry(item, if (v.recording) RECORDING_LABEL else item.label, null)
-        else -> QuickEntry(item, item.label, quickValue(item, v))
+        QuickItem.FAVOURITE ->
+            QuickEntry(item, UiText.Res(if (v.favourite) R.string.common_remove_favourite_action else R.string.common_add_favourite_action), null)
+        QuickItem.CAST -> QuickEntry(item, UiText.Res(if (v.casting) R.string.player_cast_stop_action else item.labelRes), null)
+        QuickItem.RECORD -> QuickEntry(item, UiText.Res(if (v.recording) R.string.player_recording else item.labelRes), null)
+        else -> QuickEntry(item, UiText.Res(item.labelRes), quickValue(item, v))
     }
 }
 
-private fun quickValue(item: QuickItem, v: QuickValues): String? = when (item) {
-    QuickItem.VIDEO -> if (v.tracks.videoAuto) "Auto" else v.tracks.video.firstOrNull { it.selected }?.label ?: "Auto"
-    QuickItem.AUDIO -> distinctLabels(v.tracks.audio).firstOrNull { it.selected }?.label ?: "Default"
-    QuickItem.AUDIO_DELAY -> audioDelayText(v.delayMs)
+private fun trackText(option: TrackOption) = UiText.Raw(option.label)
+
+private fun quickValue(item: QuickItem, v: QuickValues): UiText? = when (item) {
+    QuickItem.VIDEO ->
+        if (v.tracks.videoAuto) AUTO else v.tracks.video.firstOrNull { it.selected }?.let(::trackText) ?: AUTO
+    QuickItem.AUDIO -> distinctLabels(v.tracks.audio).firstOrNull { it.selected }?.let(::trackText) ?: DEFAULT
+    QuickItem.AUDIO_DELAY -> audioDelayValue(v.delayMs)
     QuickItem.SUBTITLES ->
-        if (v.tracks.subtitlesOff()) "Off" else distinctLabels(v.tracks.text).firstOrNull { it.selected }?.label ?: "Off"
-    QuickItem.ASPECT -> v.aspect.label
+        if (v.tracks.subtitlesOff()) OFF else distinctLabels(v.tracks.text).firstOrNull { it.selected }?.let(::trackText) ?: OFF
+    QuickItem.ASPECT -> UiText.Res(v.aspect.labelRes)
     QuickItem.SLEEP -> when (val s = v.sleep) {
-        SleepState.Off -> "Off"
+        SleepState.Off -> OFF
         is SleepState.Running -> sleepRemainingText(s.remainingMs)
         is SleepState.Warning -> sleepRemainingText(s.secondsLeft * 1_000L)
     }
     else -> null
 }
+
+private val AUTO = UiText.Res(R.string.common_auto_value)
+private val OFF = UiText.Res(R.string.common_off_value)
+private val DEFAULT = UiText.Res(R.string.common_default_value)
 
 private fun SleepState.minutes(): Int? = when (this) {
     SleepState.Off -> null
@@ -183,19 +187,22 @@ private fun SleepState.minutes(): Int? = when (this) {
 
 /** The list above [item]. Subtitles offer Off and the stream's languages (no Auto). */
 fun quickChoices(item: QuickItem, v: QuickValues): List<QuickChoice> = when (item) {
-    QuickItem.VIDEO -> listOf(QuickChoice(KEY_AUTO, "Auto", v.tracks.videoAuto)) +
-        v.tracks.video.map { QuickChoice(keyOf(it.id), it.label, !v.tracks.videoAuto && it.selected) }
-    QuickItem.AUDIO -> distinctLabels(v.tracks.audio).map { QuickChoice(keyOf(it.id), it.label, it.selected) }
-        .ifEmpty { listOf(QuickChoice(KEY_DEFAULT, "Default", true)) }
+    QuickItem.VIDEO -> listOf(QuickChoice(KEY_AUTO, AUTO, v.tracks.videoAuto)) +
+        v.tracks.video.map { QuickChoice(keyOf(it.id), trackText(it), !v.tracks.videoAuto && it.selected) }
+    QuickItem.AUDIO -> distinctLabels(v.tracks.audio).map { QuickChoice(keyOf(it.id), trackText(it), it.selected) }
+        .ifEmpty { listOf(QuickChoice(KEY_DEFAULT, DEFAULT, true)) }
     QuickItem.SUBTITLES -> {
         val off = v.tracks.subtitlesOff()
-        listOf(QuickChoice(KEY_OFF, "Off", off)) +
-            distinctLabels(v.tracks.text).map { QuickChoice(keyOf(it.id), it.label, !off && it.selected) }
+        listOf(QuickChoice(KEY_OFF, OFF, off)) +
+            distinctLabels(v.tracks.text).map { QuickChoice(keyOf(it.id), trackText(it), !off && it.selected) }
     }
-    QuickItem.ASPECT -> AspectMode.entries.map { QuickChoice(it.name, it.label, it == v.aspect) }
-    QuickItem.SLEEP -> listOf(QuickChoice(KEY_OFF, "Off", v.sleep == SleepState.Off)) +
+    QuickItem.ASPECT -> AspectMode.entries.map { QuickChoice(it.name, UiText.Res(it.labelRes), it == v.aspect) }
+    QuickItem.SLEEP -> listOf(QuickChoice(KEY_OFF, OFF, v.sleep == SleepState.Off)) +
         SLEEP_PRESETS_MIN.map { QuickChoice(it.toString(), sleepPresetText(it), v.sleep.minutes() == it) }
-    QuickItem.RECORD -> listOf(QuickChoice(KEY_STOP, STOP_RECORDING_LABEL, false), QuickChoice(KEY_EXTEND, EXTEND_RECORDING_LABEL, false))
+    QuickItem.RECORD -> listOf(
+        QuickChoice(KEY_STOP, UiText.Res(R.string.common_stop_recording_action), false),
+        QuickChoice(KEY_EXTEND, UiText.Res(R.string.player_extend_recording_action, listOf(EXTEND_STEP_MIN)), false),
+    )
     else -> emptyList()
 }
 

@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.settings
 
+import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.data.db.LockCounts
 import io.github.loopholetv.data.settings.AppSettings
 import io.github.loopholetv.data.settings.ParentalSettings
@@ -47,30 +48,30 @@ class ParentalPageTest {
     )
 
     @Test fun summaryTexts() {
-        assertEquals("Nothing locked", lockSummary(LockCounts(0, 0, 0, 0)))
-        assertEquals("2 groups, 5 channels, 1 film, 1 show", lockSummary(LockCounts(2, 5, 1, 1)))
-        assertEquals("1 group", lockSummary(LockCounts(1, 0, 0, 0)))
-        assertEquals("3 channels, 2 films", lockSummary(LockCounts(0, 3, 2, 0)))
-        assertEquals("4 shows", lockSummary(LockCounts(0, 0, 0, 4)))
-        assertEquals("1 group, 1 channel", lockSummary(LockCounts(1, 1, 0, 0)))
+        assertEquals("Nothing locked", lockSummary(EnglishTexts, LockCounts(0, 0, 0, 0)))
+        assertEquals("2 groups, 5 channels, 1 film, 1 show", lockSummary(EnglishTexts, LockCounts(2, 5, 1, 1)))
+        assertEquals("1 group", lockSummary(EnglishTexts, LockCounts(1, 0, 0, 0)))
+        assertEquals("3 channels, 2 films", lockSummary(EnglishTexts, LockCounts(0, 3, 2, 0)))
+        assertEquals("4 shows", lockSummary(EnglishTexts, LockCounts(0, 0, 0, 4)))
+        assertEquals("1 group, 1 channel", lockSummary(EnglishTexts, LockCounts(1, 1, 0, 0)))
     }
 
     @Test fun unlockChoicesInOrder() {
         assertEquals(
             listOf("5 minutes", "15 minutes", "30 minutes", "1 hour", "Until I leave Loophole"),
-            UNLOCK_CHOICES.map(::unlockText),
+            UNLOCK_CHOICES.map { unlockText(EnglishTexts, it) },
         )
     }
 
     @Test fun settingsLockTexts() {
         assertEquals(
             listOf("Off", "All of Settings", "Playlists and EPG"),
-            listOf(SettingsLock.OFF, SettingsLock.ALL, SettingsLock.PLAYLISTS_EPG).map(::settingsLockText),
+            listOf(SettingsLock.OFF, SettingsLock.ALL, SettingsLock.PLAYLISTS_EPG).map { settingsLockText(EnglishTexts, it) },
         )
     }
 
     @Test fun parentalSectionNoLongerDisabled() {
-        assertFalse("Parental controls" in DISABLED_SECTIONS)
+        assertFalse("Parental controls" in DISABLED_SECTIONS.map { EnglishTexts.get(it) })
         assertEquals(SettingsPage.Parental, SettingsPage.fromKey("parental"))
         assertEquals("parental", SettingsPage.Parental.key)
     }
@@ -85,7 +86,7 @@ class ParentalPageTest {
         val vm = vm(counts = LockCounts(2, 5, 1, 1), removeAll = { removed++ })
         vm.requestTurnOff()
         assertTrue(vm.state.value.confirmTurnOff)
-        assertEquals("2 groups, 5 channels, 1 film, 1 show", lockSummary(vm.state.value.lockCounts))
+        assertEquals("2 groups, 5 channels, 1 film, 1 show", lockSummary(EnglishTexts, vm.state.value.lockCounts))
         assertEquals(0, removed)
 
         vm.cancelTurnOff()

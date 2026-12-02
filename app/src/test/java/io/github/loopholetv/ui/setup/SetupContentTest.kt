@@ -22,6 +22,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.setup.SetupController
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w960dp-h540dp-mdpi")
@@ -87,24 +89,24 @@ class SetupContentTest {
         // The longest title wraps to its widest; the pad beside it must keep its last column.
         show(SetupState.EnterCode("Upstairs living room television", asked = true, triesLeft = null, error = null))
         val widths = (0..PAD_CANCEL).map { compose.onNodeWithTag(padKeyTag(it)).getUnclippedBoundsInRoot().width.value }
-        for ((index, width) in widths.withIndex()) assertEquals("key ${padLabel(index)}", widths[0], width, 0.5f)
+        for ((index, width) in widths.withIndex()) assertEquals("key ${padLabel(EnglishTexts, index)}", widths[0], width, 0.5f)
         assertEquals(104f, widths[0], 0.5f)
     }
 
     @Test
     fun wrongCodeShowsTriesLeftUnderThePad() {
-        show(SetupState.EnterCode("Bedroom", asked = false, triesLeft = 2, error = "Wrong code. 2 tries left."))
+        show(SetupState.EnterCode("Bedroom", asked = false, triesLeft = 2, error = SetupController.wrongCode(2)))
         compose.onNodeWithText("Wrong code. 2 tries left.").assertIsDisplayed()
     }
 
     @Test
     fun workingAndDone() {
-        show(SetupState.Working("Copying the setup…"))
+        show(SetupState.Working(SetupController.COPYING))
         compose.onNodeWithText("Copying the setup…").assertIsDisplayed()
         compose.onNodeWithText("OK").assertDoesNotExist()
 
         // The copy ends: the spinner's text gives way to the result and its OK.
-        show(SetupState.Done("Setup copied from Bedroom.", copied = true, received = true))
+        show(SetupState.Done(SetupController.copiedFrom("Bedroom", 0), copied = true, received = true))
         compose.onNodeWithText("Copying the setup…").assertDoesNotExist()
         compose.onNodeWithText("Setup copied from Bedroom.").assertIsDisplayed()
         compose.onNodeWithText("OK").assertIsDisplayed()
@@ -112,7 +114,7 @@ class SetupContentTest {
 
     @Test
     fun doneHasOk() {
-        show(SetupState.Done("Setup copied to Bedroom.", copied = true))
+        show(SetupState.Done(SetupController.copiedTo("Bedroom", 0), copied = true))
         compose.onNodeWithText("Setup copied to Bedroom.").assertIsDisplayed()
         compose.onNodeWithText("OK").assertIsDisplayed()
     }

@@ -64,6 +64,14 @@ class PlaylistFormTest {
         assertEquals("my list", ok(pending.copy(fileName = "my list.m3u")).name)
     }
 
+    @Test fun anAddressWithNoHostGetsTheFallbackName() {
+        val input = PlaylistFormInput(Mode.M3U, url = "http:///x.m3u")
+        assertEquals("Playlist", (checkPlaylistForm(input) as FormCheck.Ok).name)
+        assertEquals("Lista", (checkPlaylistForm(input, "Lista") as FormCheck.Ok).name)
+        val file = PlaylistFormInput(Mode.FILE, fileLocation = "content://x/1", fileName = " .m3u")
+        assertEquals(".m3u", (checkPlaylistForm(file, "Lista") as FormCheck.Ok).name)
+    }
+
     @Test fun toStringHidesSecrets() {
         val s = PlaylistFormInput(Mode.XTREAM, server = "http://secret-host", user = "bob", pass = "hunter2", mac = "00:1A:79:12:34:56").toString()
         assertEquals("PlaylistFormInput(mode=XTREAM)", s)

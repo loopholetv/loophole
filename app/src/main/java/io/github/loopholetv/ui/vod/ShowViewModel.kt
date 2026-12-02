@@ -1,11 +1,13 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.episodeNameText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.VodProgressEntity
 import io.github.loopholetv.data.repo.EpisodeFetch
 import io.github.loopholetv.data.repo.XtreamEpisodes
@@ -19,6 +21,7 @@ import io.github.loopholetv.data.vod.VodProgressRepository
 import io.github.loopholetv.data.vod.VodRepository
 import io.github.loopholetv.data.vod.continueTarget
 import io.github.loopholetv.data.vod.resumeFrom
+import io.github.loopholetv.i18n.UiText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,12 +29,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * One episode in the list; [label] is "E3", or empty for an episode without a number. [tmdbTitle]
+ * One episode in the list; [label] is "E3", or null for an episode without a number. [tmdbTitle]
  * and [plot] are TMDB's, where the show is matched and its season lookup found this episode's number.
  */
 data class EpisodeRowUi(
     val key: String,
-    val label: String,
+    val label: UiText?,
     val name: String,
     val fraction: Float?,
     val watched: Boolean,
@@ -39,10 +42,13 @@ data class EpisodeRowUi(
     val tmdbTitle: String? = null,
     val plot: String? = null,
     val season: Int? = null,
+    val episode: Int? = null,
 ) {
     /** What the row reads: "S1 E3 · <TMDB title>" where TMDB has one, else the playlist's name. */
-    val heading: String
-        get() = if (tmdbTitle != null && season != null && label.isNotEmpty()) "S$season $label · $tmdbTitle" else name
+    val heading: UiText
+        get() = if (tmdbTitle != null && season != null && episode != null && label != null) {
+            UiText.Res(R.string.vod_episode_heading, listOf(season, episode, tmdbTitle))
+        } else episodeNameText(name)
 }
 
 /**
@@ -60,11 +66,11 @@ enum class EpisodesState { READY, LOADING, FAILED, EMPTY }
 data class ShowUi(
     val name: String,
     val logo: String?,
-    val summary: String,
-    val tabs: List<String>,
+    val summary: UiText,
+    val tabs: List<UiText>,
     val selectedTab: Int,
     val episodes: List<EpisodeRowUi>,
-    val continueLabel: String?,
+    val continueLabel: UiText?,
     val continueKey: String?,
     val continueStartMs: Long,
     val inMyList: Boolean = false,
@@ -241,7 +247,7 @@ private fun showUi(
         val te = if (e.season != null && e.episode != null) tmdbEpisodes[e.season to e.episode] else null
         EpisodeRowUi(
             key = e.key,
-            label = if (e.season != null && e.episode != null) "E${e.episode}" else "",
+            label = if (e.season != null && e.episode != null) UiText.Res(R.string.vod_episode_short, listOf(e.episode)) else null,
             name = e.name,
             fraction = p?.takeIf { it.positionMs > 0 && (it.durationMs ?: 0) > 0 }
                 ?.let { (it.positionMs.toFloat() / it.durationMs!!).coerceIn(0f, 1f) },
@@ -250,13 +256,14 @@ private fun showUi(
             tmdbTitle = te?.title?.takeIf { it.isNotBlank() },
             plot = te?.overview?.takeIf { it.isNotBlank() },
             season = e.season,
+            episode = e.episode,
         )
     }
     return ShowUi(
         name = tmdb?.title?.title ?: detail.show.name,
         logo = tmdb.posterOr(detail.show.logo),
         summary = summaryOf(seasons.count { it.number != null }, views.size),
-        tabs = seasons.map { it.number?.let { n -> "Season $n" } ?: "Other" },
+        tabs = seasons.map { it.number?.let { n -> UiText.Res(R.string.vod_season_tab, listOf(n)) } ?: UiText.Res(R.string.vod_other_tab) },
         selectedTab = selected,
         episodes = rows,
         continueLabel = target?.let(::continueLabel),
@@ -271,17 +278,23 @@ private fun showUi(
 }
 
 /** The lock pill's label. */
-fun showLockLabel(locked: Boolean): String = if (locked) "Unlock show" else "Lock show"
+fun showLockLabel(locked: Boolean): UiText =
+    UiText.Res(if (locked) R.string.vod_unlock_show_action else R.string.vod_lock_show_action)
 
 /** "3 seasons · 24 episodes"; the seasons part is left out when no episode has a season. */
-private fun summaryOf(seasons: Int, episodes: Int): String {
-    val eps = "$episodes ${if (episodes == 1) "episode" else "episodes"}"
-    return if (seasons == 0) eps else "$seasons ${if (seasons == 1) "season" else "seasons"} · $eps"
+private fun summaryOf(seasons: Int, episodes: Int): UiText {
+    val eps = UiText.Plural(R.plurals.vod_episode_count, episodes)
+    return if (seasons == 0) eps
+    else UiText.Res(R.string.vod_seasons_and_episodes, listOf(UiText.Plural(R.plurals.vod_season_count, seasons), eps))
 }
 
-private fun continueLabel(t: ContinueTarget): String {
-    val verb = if (t.started) "Continue" else "Play"
-    return if (t.season != null && t.episode != null) "$verb S${t.season} E${t.episode}" else "$verb ${t.name}"
+private fun continueLabel(t: ContinueTarget): UiText = if (t.season != null && t.episode != null) {
+    UiText.Res(
+        if (t.started) R.string.vod_continue_episode_action else R.string.vod_play_episode_action,
+        listOf(t.season, t.episode),
+    )
+} else {
+    UiText.Res(if (t.started) R.string.vod_continue_named_action else R.string.vod_play_named_action, listOf(episodeNameText(t.name)))
 }
 
 fun showViewModelFactory(playlistId: Long, key: String): ViewModelProvider.Factory = viewModelFactory {

@@ -11,6 +11,7 @@ import io.github.loopholetv.data.db.GroupSort
 import io.github.loopholetv.data.repo.ChannelEdits
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.db.ref
+import io.github.loopholetv.i18n.EnglishTexts
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -39,11 +40,11 @@ class LockOptionsTest {
     @After fun tearDown() = db.close()
 
     private fun channelLabels(locked: Boolean = false, available: Boolean = true, hidden: Boolean = false) =
-        channelEditOptions(testChannel(), hidden = hidden, canMove = false, locked = locked, lockAvailable = available) {}
+        channelEditOptions(EnglishTexts, testChannel(), hidden = hidden, canMove = false, locked = locked, lockAvailable = available) {}
             .map { it.label }
 
     private fun groupLabels(locked: Boolean = false, available: Boolean = true, hidden: Boolean = false) =
-        groupEditOptions(hidden = hidden, sort = GroupSort.PLAYLIST, locked = locked, lockAvailable = available) {}
+        groupEditOptions(EnglishTexts, hidden = hidden, sort = GroupSort.PLAYLIST, locked = locked, lockAvailable = available) {}
             .map { it.label }
 
     @Test fun lockRowFollowsHideRow() {
@@ -59,7 +60,7 @@ class LockOptionsTest {
         // The default offers nothing either: callers opt in.
         assertEquals(
             channelLabels(available = false),
-            channelEditOptions(testChannel(), hidden = false, canMove = false) {}.map { it.label },
+            channelEditOptions(EnglishTexts, testChannel(), hidden = false, canMove = false) {}.map { it.label },
         )
     }
 
@@ -70,13 +71,13 @@ class LockOptionsTest {
 
     @Test fun pickingTheLockRowsReportsTheEdit() {
         val picked = mutableListOf<Any>()
-        channelEditOptions(testChannel(), hidden = false, canMove = false, locked = false, lockAvailable = true) { picked += it }
+        channelEditOptions(EnglishTexts, testChannel(), hidden = false, canMove = false, locked = false, lockAvailable = true) { picked += it }
             .first { it.label == "Lock channel" }.onClick()
-        channelEditOptions(testChannel(), hidden = false, canMove = false, locked = true, lockAvailable = true) { picked += it }
+        channelEditOptions(EnglishTexts, testChannel(), hidden = false, canMove = false, locked = true, lockAvailable = true) { picked += it }
             .first { it.label == "Unlock channel" }.onClick()
-        groupEditOptions(hidden = false, sort = GroupSort.NAME, locked = false, lockAvailable = true) { picked += it }
+        groupEditOptions(EnglishTexts, hidden = false, sort = GroupSort.NAME, locked = false, lockAvailable = true) { picked += it }
             .first { it.label == "Lock group" }.onClick()
-        groupEditOptions(hidden = false, sort = GroupSort.NAME, locked = true, lockAvailable = true) { picked += it }
+        groupEditOptions(EnglishTexts, hidden = false, sort = GroupSort.NAME, locked = true, lockAvailable = true) { picked += it }
             .first { it.label == "Unlock group" }.onClick()
         assertEquals(listOf(ChannelEdit.Lock, ChannelEdit.Unlock, GroupEdit.Lock, GroupEdit.Unlock), picked)
     }

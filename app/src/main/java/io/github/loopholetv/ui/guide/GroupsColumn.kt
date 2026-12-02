@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.guide
 
+import io.github.loopholetv.i18n.byContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.data.db.ChannelScope
 import io.github.loopholetv.data.db.toArg
 import io.github.loopholetv.ui.common.OkPressTracker
@@ -132,7 +134,7 @@ fun GroupsColumn(
             when (entry) {
                 is GroupEntry.Heading -> Text(
                     text = entry.name,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.byContent(),
                     color = colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -202,8 +204,8 @@ private fun GroupRowItem(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Text(
-                text = group.label,
-                style = MaterialTheme.typography.bodyMedium,
+                text = group.label.resolve(),
+                style = MaterialTheme.typography.bodyMedium.byContent(),
                 color = text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

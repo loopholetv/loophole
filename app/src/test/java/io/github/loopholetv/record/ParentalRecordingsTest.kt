@@ -1,5 +1,6 @@
 package io.github.loopholetv.record
 
+import io.github.loopholetv.i18n.UiText
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -71,7 +72,7 @@ class ParentalRecordingsTest {
     @Before fun setUp() = runBlocking {
         db = inMemoryDb()
         playlist = db.addPlaylist("A")
-        val local = LocalDirStorage(tmp.newFolder("rec"), "NAS", "nas") { 1L shl 40 }
+        val local = LocalDirStorage(tmp.newFolder("rec"), UiText.Raw("NAS"), "nas") { 1L shl 40 }
         val context: Context = ApplicationProvider.getApplicationContext()
         storage = StorageFactory(context, { local }, { local })
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -200,7 +201,7 @@ class ParentalRecordingsTest {
     }
 
     private object NoService : RecordingServiceControl {
-        override fun started(id: Long, title: String) = Unit
+        override fun started(id: Long, title: String, locked: Boolean) = Unit
         override fun ended(id: Long) = Unit
     }
 }

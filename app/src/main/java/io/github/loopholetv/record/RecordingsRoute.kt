@@ -115,7 +115,7 @@ class RecordingsRoute(
             ByteRange.Whole -> send(res, storage, name, 0, size, 200, type, mapOf("Accept-Ranges" to "bytes"))
             is ByteRange.Part -> send(
                 res, storage, name, range.first, range.last - range.first + 1, 206, type,
-                mapOf("Accept-Ranges" to "bytes", "Content-Range" to "bytes ${range.first}-${range.last}/$size"),
+                mapOf("Accept-Ranges" to "bytes", "Content-Range" to "bytes ${range.first}-${range.last}/$size"), // not UI text
             )
         }
     }

@@ -1,5 +1,6 @@
 package io.github.loopholetv.record.storage
 
+import io.github.loopholetv.i18n.UiText
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -14,7 +15,7 @@ import org.junit.rules.TemporaryFolder
 class LocalDirStorageTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    private fun storage() = LocalDirStorage(tmp.root, "Internal storage", "internal") { it.length() }
+    private fun storage() = LocalDirStorage(tmp.root, UiText.Raw("Internal storage"), "internal") { it.length() }
 
     @Test
     fun appendThenReadFromOffset() = runBlocking {
@@ -51,7 +52,7 @@ class LocalDirStorageTest {
 
     @Test
     fun freeBytesReturnsTheInjectedValueIncludingUnknown() = runBlocking {
-        assertEquals(42L, LocalDirStorage(tmp.root, "x", "x") { 42L }.freeBytes())
-        assertNull(LocalDirStorage(tmp.root, "x", "x") { null }.freeBytes())
+        assertEquals(42L, LocalDirStorage(tmp.root, UiText.Raw("x"), "x") { 42L }.freeBytes())
+        assertNull(LocalDirStorage(tmp.root, UiText.Raw("x"), "x") { null }.freeBytes())
     }
 }

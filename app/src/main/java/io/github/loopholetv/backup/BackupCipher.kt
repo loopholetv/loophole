@@ -189,7 +189,7 @@ object BackupCipher {
         }
 
         override fun write(b: ByteArray, off: Int, len: Int) {
-            if (closed || failed) throw IOException("Stream closed")
+            if (closed || failed) throw IOException("Stream closed") // not UI text
             if (off < 0 || len < 0 || len > b.size - off) throw IndexOutOfBoundsException()
             var from = off
             var left = len
@@ -210,7 +210,7 @@ object BackupCipher {
                 out.write(sealed, 0, n)
             } catch (e: Exception) {
                 failed = true
-                if (e is GeneralSecurityException) throw IOException("Backup encryption failed") else throw e
+                if (e is GeneralSecurityException) throw IOException("Backup encryption failed") else throw e // not UI text
             }
             index++
             filled = 0

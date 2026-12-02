@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +55,9 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.KeyRef
 import io.github.loopholetv.data.db.ProgrammeHit
@@ -76,8 +80,6 @@ import io.github.loopholetv.ui.onboarding.PillButton
 import io.github.loopholetv.ui.theme.LocalAppearance
 import io.github.loopholetv.ui.theme.LoopholeDialog
 import io.github.loopholetv.ui.theme.Tokens
-import io.github.loopholetv.ui.vod.OPTION_ADD_MY_LIST
-import io.github.loopholetv.ui.vod.OPTION_REMOVE_MY_LIST
 import kotlinx.coroutines.delay
 import java.time.Instant
 
@@ -87,8 +89,8 @@ private fun showKey(s: ShowCard) = "s:${s.playlistId}:${s.key}"
 private fun programmeKey(hit: ProgrammeHit) = "p:${hit.programme.id}"
 
 /** The one option of a film or show result's menu: add it to My list, or remove it when it is there. */
-internal fun myListOption(inList: Boolean, onClick: () -> Unit) =
-    ChannelOption(if (inList) OPTION_REMOVE_MY_LIST else OPTION_ADD_MY_LIST, onClick)
+internal fun myListOption(t: Texts, inList: Boolean, onClick: () -> Unit) =
+    ChannelOption(t.get(if (inList) R.string.vod_remove_my_list_action else R.string.vod_add_my_list_action), onClick)
 
 /** The result a long OK opened the My list menu for. */
 private data class TitleMenu(val kind: TitleKind, val playlistId: Long, val key: String, val name: String)
@@ -165,10 +167,10 @@ fun SearchScreen(
         Modifier.fillMaxSize().background(Tokens.Background).padding(horizontal = 48.dp, vertical = 27.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Search", style = MaterialTheme.typography.headlineMedium, color = Tokens.OnBackground)
+        Text(stringResource(R.string.common_search), style = MaterialTheme.typography.headlineMedium, color = Tokens.OnBackground)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field(
-                label = "Search channels, programmes, films and shows", value = query, onChange = vm::setQuery,
+                label = stringResource(R.string.search_field_label), value = query, onChange = vm::setQuery,
                 modifier = Modifier.weight(1f).focusRequester(field), ime = ImeAction.Search,
                 keyboardType = KeyboardType.Text, typing = typing, imeVisible = imeVisible,
                 onActivate = startTyping, busy = false, onDone = stopTyping,
@@ -206,7 +208,7 @@ fun SearchScreen(
         }
         ChannelOptionsDialog(
             title = menu.name,
-            options = listOf(myListOption(inList) { vm.setInMyList(menu.kind, menu.playlistId, menu.key, !inList); close() }),
+            options = listOf(myListOption(rememberTexts(), inList) { vm.setInMyList(menu.kind, menu.playlistId, menu.key, !inList); close() }),
             onDismiss = close,
         )
     }
@@ -220,6 +222,7 @@ fun SearchScreen(
 @Composable
 private fun VoiceSearchButton(onFocus: () -> Unit, onResult: (String) -> Unit) {
     val context = LocalContext.current
+    val prompt = stringResource(R.string.search_voice_prompt)
     val available = remember(context) { isVoiceSearchAvailable(context.packageManager) }
     if (!available) return
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -228,8 +231,8 @@ private fun VoiceSearchButton(onFocus: () -> Unit, onResult: (String) -> Unit) {
             ?.takeIf { it.isNotBlank() }
             ?.let(onResult)
     }
-    PillButton("Voice search", selected = false, onFocus = onFocus) {
-        runCatching { launcher.launch(voiceSearchIntent()) } // recogniser may vanish after the check
+    PillButton(stringResource(R.string.search_voice_action), selected = false, onFocus = onFocus) {
+        runCatching { launcher.launch(voiceSearchIntent(prompt)) } // recogniser may vanish after the check
     }
 }
 
@@ -247,12 +250,12 @@ internal fun ColumnScope.ResultsContent(
     onShowMenu: (ShowCard) -> Unit,
 ) {
     when (ui) {
-        SearchUi.Hint -> Message("Type at least 2 letters")
-        SearchUi.Searching -> Message("Searching…")
-        is SearchUi.Empty -> Message("Nothing found for “${ui.query}”")
+        SearchUi.Hint -> Message(stringResource(R.string.search_hint))
+        SearchUi.Searching -> Message(stringResource(R.string.search_searching))
+        is SearchUi.Empty -> Message(stringResource(R.string.search_nothing_found, ui.query))
         is SearchUi.Results -> {
             if (ui.channels.isNotEmpty()) {
-                SectionTitle("Channels")
+                SectionTitle(stringResource(R.string.common_channels))
                 ui.channels.forEach { c ->
                     key(channelKey(c.id)) {
                         ChannelResult(c, Modifier.focusRequester(requester(channelKey(c.id)))) { onChannel(c) }
@@ -260,7 +263,7 @@ internal fun ColumnScope.ResultsContent(
                 }
             }
             if (ui.films.isNotEmpty()) {
-                SectionTitle("Films")
+                SectionTitle(stringResource(R.string.search_films))
                 ui.films.forEach { f ->
                     key(filmKey(f)) {
                         TitleResult(f.name, null, f.logo, f.badge, Modifier.focusRequester(requester(filmKey(f))), onLongClick = { onFilmMenu(f) }) { onFilm(f) }
@@ -268,14 +271,14 @@ internal fun ColumnScope.ResultsContent(
                 }
             }
             if (ui.shows.isNotEmpty()) {
-                SectionTitle("Shows")
+                SectionTitle(stringResource(R.string.search_shows))
                 ui.shows.forEach { sh ->
                     key(showKey(sh)) {
                         TitleResult(sh.name, sh.playlistName, sh.logo, sh.badge, Modifier.focusRequester(requester(showKey(sh))), onLongClick = { onShowMenu(sh) }) { onShow(sh) }
                     }
                 }
             }
-            if (ui.programmes.isNotEmpty() || ui.programmesLoading) SectionTitle("Programmes")
+            if (ui.programmes.isNotEmpty() || ui.programmesLoading) SectionTitle(stringResource(R.string.search_programmes))
             ui.programmes.forEach { hit ->
                 key(programmeKey(hit)) {
                     ProgrammeResult(hit, hit.isOnNow(now), format, Modifier.focusRequester(requester(programmeKey(hit)))) {
@@ -283,7 +286,7 @@ internal fun ColumnScope.ResultsContent(
                     }
                 }
             }
-            if (ui.programmesLoading) Message("Searching…")
+            if (ui.programmesLoading) Message(stringResource(R.string.search_searching))
         }
     }
 }
@@ -381,7 +384,7 @@ private fun QualityBadge(text: String) = Text(
 /** "Now" on an Accent pill, legible both on the dark row and the light focused row. */
 @Composable
 private fun NowBadge() = Text(
-    "Now",
+    stringResource(R.string.search_now_value),
     style = MaterialTheme.typography.labelLarge,
     color = Tokens.OnFocus,
     modifier = Modifier.background(Tokens.Accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 2.dp),
@@ -417,11 +420,11 @@ private fun ProgrammeDetailsDialog(hit: ProgrammeHit, format: GuideFormat, onClo
             Text(p.title, style = MaterialTheme.typography.headlineSmall, color = Tokens.OnBackground)
             Text(format.range(p), style = MaterialTheme.typography.bodyMedium, color = Tokens.Accent)
             Text(
-                text = p.description?.takeIf { it.isNotBlank() } ?: "No description",
+                text = p.description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.common_no_description),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Tokens.Muted,
             )
-            Button(onClick = onClose, modifier = Modifier.padding(top = 8.dp).focusRequester(close)) { Text("Close") }
+            Button(onClick = onClose, modifier = Modifier.padding(top = 8.dp).focusRequester(close)) { Text(stringResource(R.string.common_close_action)) }
         }
     }
 }

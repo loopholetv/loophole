@@ -1,10 +1,13 @@
 package io.github.loopholetv.setup
 
+import io.github.loopholetv.R
 import io.github.loopholetv.cast.CastAnnounce
 import io.github.loopholetv.cast.CastPeer
 import io.github.loopholetv.cast.PeerTable
 import io.github.loopholetv.cast.net.LocalHttpServer
 import io.github.loopholetv.data.parental.PinCheck
+import io.github.loopholetv.i18n.waitPinText
+import io.github.loopholetv.i18n.UiText
 import java.io.File
 import java.io.OutputStream
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -42,7 +45,7 @@ sealed interface SetupState {
      * This TV sends its setup: ask for the code [peerName] shows. [asked] means [peerName] asked
      * for this TV's setup. After a wrong code, [triesLeft] and [error] say so.
      */
-    data class EnterCode(val peerName: String, val asked: Boolean, val triesLeft: Int?, val error: String?) : SetupState
+    data class EnterCode(val peerName: String, val asked: Boolean, val triesLeft: Int?, val error: UiText?) : SetupState
 
     /**
      * This TV has a PIN and the right code arrived from [fromName]: its PIN confirms that its setup is
@@ -51,20 +54,20 @@ sealed interface SetupState {
      */
     data class AskPin(
         val fromName: String,
-        val error: String? = null,
+        val error: UiText? = null,
         val waitSeconds: Int = 0,
         val rejected: Int = 0,
         /** This TV's setup is being asked for by [fromName]: the PIN is needed before it is sent. */
         val sending: Boolean = false,
     ) : SetupState
 
-    data class Working(val text: String) : SetupState
+    data class Working(val text: UiText) : SetupState
 
     /**
      * The copy is over; [copied] when it went through. [received] when this TV's own setup was
      * replaced (the TV that sent its setup has [copied] without [received]).
      */
-    data class Done(val message: String, val copied: Boolean, val received: Boolean = false) : SetupState
+    data class Done(val message: UiText, val copied: Boolean, val received: Boolean = false) : SetupState
 }
 
 /**
@@ -335,7 +338,7 @@ class SetupController internal constructor(
                     }
                     PinCheck.Wrong -> _state.value = asking.copy(error = WRONG_PIN, waitSeconds = 0, rejected = asking.rejected + 1)
                     is PinCheck.Wait -> _state.value =
-                        asking.copy(error = waitPin(checked.seconds), waitSeconds = checked.seconds, rejected = asking.rejected + 1)
+                        asking.copy(error = waitPinText(checked.seconds), waitSeconds = checked.seconds, rejected = asking.rejected + 1)
                 }
             }
         }
@@ -545,36 +548,34 @@ class SetupController internal constructor(
         /** How long this TV waits for its PIN: less than the sending TV waits for the answer. */
         const val PIN_WAIT_MS = 60_000L
 
-        const val WRONG_PIN = "Wrong PIN"
-        fun waitPin(seconds: Int) = "Too many tries. Try again in $seconds s"
+        val WRONG_PIN = UiText.Res(R.string.setup_wrong_pin)
 
-        const val CANCELLED = "Copy cancelled."
-        const val TIMED_OUT = "The request timed out."
-        const val FAILED = "Couldn't copy the setup."
-        const val GONE = "That TV is no longer on the network."
-        const val COPYING = "Copying the setup…"
-        const val FINISH_FIRST = "Finish or cancel the current copy first."
+        val CANCELLED = UiText.Res(R.string.setup_cancelled)
+        val TIMED_OUT = UiText.Res(R.string.setup_timed_out)
+        val FAILED = UiText.Res(R.string.setup_failed)
+        val GONE = UiText.Res(R.string.setup_gone)
+        val COPYING = UiText.Res(R.string.setup_copying)
+        val FINISH_FIRST = UiText.Res(R.string.setup_finish_first)
 
-        fun connecting(name: String) = "Connecting to $name…"
-        fun olderVersion(name: String) = "$name is on an older version of Loophole."
-        fun unreachable(name: String) = "Couldn't reach $name."
-        fun busy(name: String) = "$name is busy. Try again in a moment."
-        fun refused(name: String) = "$name isn't taking requests right now. Try again later."
-        fun noPlaylists(name: String) = "$name has no playlists to copy."
+        fun connecting(name: String) = UiText.Res(R.string.setup_connecting, listOf(name))
+        fun olderVersion(name: String) = UiText.Res(R.string.setup_older_version, listOf(name))
+        fun unreachable(name: String) = UiText.Res(R.string.setup_unreachable, listOf(name))
+        fun busy(name: String) = UiText.Res(R.string.setup_busy, listOf(name))
+        fun refused(name: String) = UiText.Res(R.string.setup_refused, listOf(name))
+        fun noPlaylists(name: String) = UiText.Res(R.string.setup_no_playlists, listOf(name))
 
-        fun wrongCode(left: Int) = if (left == 1) "Wrong code. 1 try left." else "Wrong code. $left tries left."
+        fun wrongCode(left: Int) = UiText.Plural(R.plurals.setup_wrong_code, left)
 
-        fun skippedFiles(n: Int) =
-            if (n == 1) "1 playlist from a file was too large to copy." else "$n playlists from files were too large to copy."
+        fun skippedFiles(n: Int) = UiText.Plural(R.plurals.setup_skipped_files, n)
 
-        fun copiedFrom(name: String, skipped: Int) = withSkipped("Setup copied from $name.", skipped)
-        fun copiedTo(name: String, skipped: Int) = withSkipped("Setup copied to $name.", skipped)
+        fun copiedFrom(name: String, skipped: Int) = withSkipped(UiText.Res(R.string.setup_copied_from, listOf(name)), skipped)
+        fun copiedTo(name: String, skipped: Int) = withSkipped(UiText.Res(R.string.setup_copied_to, listOf(name)), skipped)
 
-        private fun withSkipped(message: String, skipped: Int) =
-            if (skipped > 0) "$message ${skippedFiles(skipped)}" else message
+        private fun withSkipped(message: UiText, skipped: Int): UiText =
+            if (skipped > 0) UiText.Res(R.string.setup_then, listOf(message, skippedFiles(skipped))) else message
 
         /** Why an offer or ask didn't go through. */
-        internal fun refusal(answer: SetupClient.Answer, name: String) = when (answer.code) {
+        internal fun refusal(answer: SetupClient.Answer, name: String): UiText = when (answer.code) {
             0 -> unreachable(name)
             404, 405 -> olderVersion(name)
             409 -> if (answer.error == SetupHost.NO_PLAYLISTS) noPlaylists(name) else busy(name)
@@ -583,7 +584,7 @@ class SetupController internal constructor(
         }
 
         /** Why sending the setup didn't go through. */
-        internal fun sendFailure(answer: SetupClient.Answer, name: String) = when {
+        internal fun sendFailure(answer: SetupClient.Answer, name: String): UiText = when {
             answer.code == 0 -> unreachable(name)
             answer.error == SetupHost.End.EXPIRED.wire -> TIMED_OUT
             answer.code == 410 -> CANCELLED

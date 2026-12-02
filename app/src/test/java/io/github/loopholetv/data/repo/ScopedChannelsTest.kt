@@ -1,5 +1,7 @@
 package io.github.loopholetv.data.repo
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ChannelScope
@@ -77,8 +79,8 @@ class ScopedChannelsTest {
         assertEquals(ChannelScope.All, channelScopeFromArg(null))
         assertEquals(ChannelScope.All, channelScopeFromArg("g:"))
         assertEquals(ChannelScope.All, channelScopeFromArg("zzz"))
-        assertEquals("All channels", ChannelScope.All.label())
-        assertEquals("Favourites", ChannelScope.Favourites.label())
+        assertEquals("All channels", ChannelScope.All.label().resolve(EnglishTexts))
+        assertEquals("Favourites", ChannelScope.Favourites.label().resolve(EnglishTexts))
         listOf("A+B 100%", "Ελληνικά", "g:", "pg:1:x", "fav", "all", " ").forEach { name ->
             val scope = ChannelScope.Group(7, name)
             assertEquals(name, scope, channelScopeFromArg(scope.toArg()))
@@ -109,11 +111,11 @@ class ScopedChannelsTest {
 
     @Test fun labelUsesCustomGroupName() = runTest {
         db.groupPrefsDao().upsert(GroupPrefsEntity(p, "News", customName = "Headlines"))
-        assertEquals("Headlines", scoped.label(ChannelScope.Group(p, "News")))
-        assertEquals("Sport", scoped.label(ChannelScope.Group(p, "Sport")))
-        assertEquals("Headlines", scoped.label(ChannelScope.Group(0, "News"))) // legacy: resolved first
-        assertEquals("All channels", scoped.label(ChannelScope.All))
-        assertEquals("Favourites", scoped.label(ChannelScope.Favourites))
+        assertEquals("Headlines", scoped.label(ChannelScope.Group(p, "News")).resolve(EnglishTexts))
+        assertEquals("Sport", scoped.label(ChannelScope.Group(p, "Sport")).resolve(EnglishTexts))
+        assertEquals("Headlines", scoped.label(ChannelScope.Group(0, "News")).resolve(EnglishTexts)) // legacy: resolved first
+        assertEquals("All channels", scoped.label(ChannelScope.All).resolve(EnglishTexts))
+        assertEquals("Favourites", scoped.label(ChannelScope.Favourites).resolve(EnglishTexts))
     }
 
     @Test fun favouritesPagesAreInvalidatedWhenFavouritesChange() = runTest {

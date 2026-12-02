@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.manage
 
+import io.github.loopholetv.i18n.EnglishTexts
 import androidx.paging.PagingData
 import io.github.loopholetv.data.db.EditorChannelRow
 import io.github.loopholetv.data.db.EditorGroupRow
@@ -58,8 +59,8 @@ class ManageViewModelTest {
         val items = vm.groups.value
         assertEquals(listOf("Sport", "News", "Kids", "Films"), items.map { it.title })
         assertEquals(listOf("Sport", "Headlines", "Kids", "Films"), items.map { it.label })
-        assertEquals(listOf(emptyList(), listOf("Hidden", "Renamed"), listOf("Hidden"), listOf("Renamed")), items.map { it.tags })
-        assertEquals(listOf(null, "Hidden, Renamed", "Hidden", "Renamed"), items.map { it.tagText })
+        assertEquals(listOf(emptyList(), listOf("Hidden", "Renamed"), listOf("Hidden"), listOf("Renamed")), items.map { it.tags(EnglishTexts) })
+        assertEquals(listOf(null, "Hidden, Renamed", "Hidden", "Renamed"), items.map { it.tagText(EnglishTexts) })
         sub.cancel()
     }
 
@@ -104,12 +105,12 @@ class ManageViewModelTest {
     }
 
     @Test fun groupItemTagsForChannels() {
-        assertEquals(emptyList<String>(), editorTags(hidden = false, renamed = false))
-        assertEquals(listOf("Hidden", "Renamed"), editorTags(hidden = true, renamed = true))
+        assertEquals(emptyList<String>(), editorTags(EnglishTexts, hidden = false, renamed = false))
+        assertEquals(listOf("Hidden", "Renamed"), editorTags(EnglishTexts, hidden = true, renamed = true))
         val row = EditorChannelRow(testChannel(visible = false, customName = "Beeb"), hidden = false)
         // The tag follows the channel's own hidden flag, not `visible`.
-        assertEquals(listOf("Renamed"), row.tags)
-        assertEquals(listOf("Hidden"), EditorChannelRow(testChannel(visible = false), hidden = true).tags)
+        assertEquals(listOf("Renamed"), row.tags(EnglishTexts))
+        assertEquals(listOf("Hidden"), EditorChannelRow(testChannel(visible = false), hidden = true).tags(EnglishTexts))
     }
 
     /** I-1: the moved row is kept fully visible; the scroll target follows its index. */

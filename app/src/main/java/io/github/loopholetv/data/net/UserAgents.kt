@@ -5,7 +5,7 @@ package io.github.loopholetv.data.net
  * ([clean]), else [default].
  */
 object UserAgents {
-    fun default(versionName: String): String = "Loophole/$versionName"
+    fun default(versionName: String): String = "Loophole/$versionName" // not UI text
 
     fun forDownload(playlistUa: String?, generalUa: String?, default: String): String =
         firstUsable(playlistUa, generalUa) ?: default

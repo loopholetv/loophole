@@ -247,5 +247,9 @@ class TmdbClientTest {
         assertEquals("de-AT", tmdbLanguage(Locale("de", "AT")))
         assertEquals("zh-TW", tmdbLanguage(Locale.forLanguageTag("zh-Hant-TW")))
         assertEquals("fr-FR", tmdbLanguage(Locale("fr")))
+        assertEquals("pt-BR", tmdbLanguage(Locale("pt")))
+        assertEquals("pt-PT", tmdbLanguage(Locale("pt", "PT")))
+        assertEquals("ar-SA", tmdbLanguage(Locale("ar")))
+        assertEquals("ar-SA", tmdbLanguage(Locale.forLanguageTag("ar-u-nu-latn")))
     }
 }

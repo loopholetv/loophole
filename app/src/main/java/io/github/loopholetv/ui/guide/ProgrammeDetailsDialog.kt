@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.guide
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,12 +13,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ProgrammeEntity
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.record.Mark
 import io.github.loopholetv.ui.onboarding.PillButton
 import io.github.loopholetv.ui.theme.LoopholeDialog
@@ -27,15 +32,15 @@ import io.github.loopholetv.ui.theme.Tokens
 data class DetailsTarget(val channel: ChannelEntity, val programme: ProgrammeEntity)
 
 /** What the details dialog's booking buttons do. */
-enum class DetailsButton(val label: String) {
-    REMIND("Remind me"),
-    REMIND_SERIES("Remind series"),
-    RECORD("Record"),
-    RECORD_SERIES("Record series"),
-    CANCEL_REMINDER("Cancel reminder"),
-    CANCEL_SERIES_REMINDER("Cancel series reminder"),
-    CANCEL_RECORDING("Cancel recording"),
-    CANCEL_SERIES("Cancel series"),
+enum class DetailsButton(@StringRes val labelRes: Int) {
+    REMIND(R.string.guide_details_remind_action),
+    REMIND_SERIES(R.string.guide_details_remind_series_action),
+    RECORD(R.string.guide_details_record_action),
+    RECORD_SERIES(R.string.guide_details_record_series_action),
+    CANCEL_REMINDER(R.string.common_cancel_reminder_action),
+    CANCEL_SERIES_REMINDER(R.string.guide_details_cancel_series_reminder_action),
+    CANCEL_RECORDING(R.string.guide_details_cancel_recording_action),
+    CANCEL_SERIES(R.string.guide_details_cancel_series_action),
 }
 
 /** The four booking buttons of a future programme; each turns into its "Cancel ..." when [booked] has that booking. */
@@ -71,7 +76,7 @@ fun ProgrammeDetailsDialog(
     /** What is booked on the showing; null until it is looked up (no booking buttons until then). */
     booked: CellBookings?,
     bookable: Boolean,
-    warning: String?,
+    warning: UiText?,
     onButton: (DetailsButton) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -88,27 +93,27 @@ fun ProgrammeDetailsDialog(
             Text(programme.title, style = MaterialTheme.typography.headlineSmall, color = Tokens.OnBackground)
             Text(format.range(programme), style = MaterialTheme.typography.bodyMedium, color = Tokens.Accent)
             Text(
-                text = programme.description?.takeIf { it.isNotBlank() } ?: "No description",
+                text = programme.description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.common_no_description),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Tokens.Muted,
             )
             if (bookable && booked != null) {
                 detailsButtons(booked).forEachIndexed { i, button ->
                     PillButton(
-                        button.label,
+                        stringResource(button.labelRes),
                         selected = false,
                         modifier = Modifier.then(if (i == 0) Modifier.focusRequester(first) else Modifier),
                         onClick = { onButton(button) },
                     )
                 }
                 if (warning != null) {
-                    Text("⚠ $warning", style = MaterialTheme.typography.bodyMedium, color = Tokens.Error)
+                    Text("⚠ ${warning.resolve()}", style = MaterialTheme.typography.bodyMedium, color = Tokens.Error)
                 }
             }
             Button(
                 onClick = onClose,
                 modifier = Modifier.padding(top = 8.dp).then(if (bookable) Modifier else Modifier.focusRequester(first)),
-            ) { Text("Close") }
+            ) { Text(stringResource(R.string.common_close_action)) }
         }
     }
 }

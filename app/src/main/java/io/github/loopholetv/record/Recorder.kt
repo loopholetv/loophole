@@ -26,11 +26,11 @@ sealed interface RecordOutcome {
     data class Failed(val message: String) : RecordOutcome
 }
 
-const val STORAGE_ERROR_MESSAGE = "Couldn't write to the storage."
-const val STREAM_UNREACHABLE_MESSAGE = "Couldn't reach the stream."
-const val STREAM_ADDRESS_MESSAGE = "The stream address isn't valid."
-const val STREAM_ENCRYPTION_MESSAGE = "This stream's encryption isn't supported."
-const val RECORD_FAILED_MESSAGE = "Recording failed."
+const val STORAGE_ERROR_MESSAGE = "Couldn't write to the storage." // not UI text
+const val STREAM_UNREACHABLE_MESSAGE = "Couldn't reach the stream." // not UI text
+const val STREAM_ADDRESS_MESSAGE = "The stream address isn't valid." // not UI text
+const val STREAM_ENCRYPTION_MESSAGE = "This stream's encryption isn't supported." // not UI text
+const val RECORD_FAILED_MESSAGE = "Recording failed." // not UI text
 
 private val RECONNECT_BACKOFF_MS = longArrayOf(500, 1_000, 2_000, 4_000, 8_000)
 private const val SNIFF_BYTES = 188L * 4
@@ -222,7 +222,7 @@ open class Recorder(
             val head = source.buffer.snapshot(minOf(SNIFF_BYTES, source.buffer.size).toInt()).toByteArray()
             val type = resp.header("Content-Type").orEmpty().lowercase()
             if (CastHost.looksLikePlaylist(head)) {
-                if (source.request(MAX_PLAYLIST_BYTES + 1)) throw IOException("Playlist too large")
+                if (source.request(MAX_PLAYLIST_BYTES + 1)) throw IOException("Playlist too large") // not UI text
                 val text = source.buffer.readByteArray().toString(Charsets.UTF_8)
                 return Attempt.Playlist(resp.request.url.toString(), text)
             }

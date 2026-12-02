@@ -6,6 +6,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.isChannelLocked
 import io.github.loopholetv.data.db.ChannelScope
 import io.github.loopholetv.data.db.ref
@@ -21,14 +22,18 @@ internal fun playerViewModelFactory(channelId: Long, scope: ChannelScope, archiv
         initializer {
             val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as LoopholeApp
             val c = app.container
-            val format = GuideFormat(DateFormat.is24HourFormat(app), ZoneId.systemDefault())
+            // Built per call: the language can change while the player is open.
+            fun format() = GuideFormat(
+                DateFormat.is24HourFormat(app), ZoneId.systemDefault(), c.appLocale.locale(),
+                c.appLocale.texts().get(R.string.format_day_date),
+            )
             PlayerViewModel(
                 channelId = channelId,
                 scope = scope,
                 playback = c.playback,
                 channels = DaoPlayerChannels(c.db.channelDao(), c.scopedChannels),
                 nowAndNext = c.shiftedProgrammes::nowAndNext,
-                formatClock = { "${format.date(it)}  ${format.time(it)}" },
+                formatClock = { instant -> format().let { "${it.date(instant)}  ${it.time(instant)}" } },
                 favouriteRefs = c.favourites.refs,
                 toggleFavourite = c.favourites::toggle,
                 recent = c.history.recent(),
@@ -44,7 +49,7 @@ internal fun playerViewModelFactory(channelId: Long, scope: ChannelScope, archiv
                 pipGate = c.pipGate,
                 remote = c.settingsStore.settings.map { it.remote },
                 archiveFrom = archiveFrom,
-                format = format,
+                format = format(),
                 cast = c.castController,
                 beforePlay = { ch, live -> c.recordingCoordinator.beforeUserPlay(ch, live) },
                 isLocked = { ch -> !c.parentalLock.isUnlocked && c.db.lockDao().isChannelLocked(ch.playlistId, ch.key) },

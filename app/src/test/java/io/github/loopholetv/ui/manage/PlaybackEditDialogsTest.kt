@@ -2,6 +2,7 @@ package io.github.loopholetv.ui.manage
 
 import io.github.loopholetv.data.repo.ChannelPlaybackPrefs
 import io.github.loopholetv.data.settings.DecoderChoice
+import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.player.ASK_EACH_TIME
 import io.github.loopholetv.player.ExternalPlayerApp
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,7 +18,7 @@ class PlaybackEditDialogsTest {
     private val kodi = ExternalPlayerApp("org.xbmc.kodi", "Kodi")
 
     private fun labels(playback: ChannelPlaybackPrefs) =
-        channelEditOptions(testChannel(), hidden = false, canMove = false, playback = playback) {}.map { it.label }
+        channelEditOptions(EnglishTexts, testChannel(), hidden = false, canMove = false, playback = playback) {}.map { it.label }
 
     @Test fun playbackOptionsAppendedWithCurrentValues() {
         val l = labels(ChannelPlaybackPrefs(video = DecoderChoice.SOFTWARE, audio = DecoderChoice.HARDWARE, externalPlayer = vlc.packageName))
@@ -38,15 +39,15 @@ class PlaybackEditDialogsTest {
 
     @Test fun optionsReportTheirEdit() {
         val picked = mutableListOf<ChannelEdit>()
-        channelEditOptions(testChannel(), hidden = false, canMove = false) { picked += it }.takeLast(3).forEach { it.onClick() }
+        channelEditOptions(EnglishTexts, testChannel(), hidden = false, canMove = false) { picked += it }.takeLast(3).forEach { it.onClick() }
         assertEquals(listOf(ChannelEdit.VideoDecoder, ChannelEdit.AudioDecoder, ChannelEdit.ExternalPlayer), picked)
     }
 
     @Test fun decoderTextNames() {
-        assertEquals("Same as Settings", decoderText(null))
-        assertEquals("Hardware", decoderText(DecoderChoice.HARDWARE))
-        assertEquals("Software", decoderText(DecoderChoice.SOFTWARE))
-        assertEquals(listOf("Same as Settings", "Hardware", "Software"), DECODER_CHOICES.map(::decoderText))
+        assertEquals("Same as Settings", decoderText(EnglishTexts, null))
+        assertEquals("Hardware", decoderText(EnglishTexts, DecoderChoice.HARDWARE))
+        assertEquals("Software", decoderText(EnglishTexts, DecoderChoice.SOFTWARE))
+        assertEquals(listOf("Same as Settings", "Hardware", "Software"), DECODER_CHOICES.map { decoderText(EnglishTexts, it) })
     }
 
     @Test fun decoderPickCallsEdits() = runTest {
@@ -68,21 +69,21 @@ class PlaybackEditDialogsTest {
     @Test fun externalChoicesListInstalledThenAsk() {
         val values = externalChoiceValues(listOf(vlc, kodi))
         assertEquals(listOf(null, "org.videolan.vlc", "org.xbmc.kodi", ASK_EACH_TIME), values)
-        assertEquals(listOf("Off", "VLC", "Kodi", "Ask each time"), externalChoiceLabels(listOf(vlc, kodi)))
-        assertEquals(listOf("Off", "Ask each time"), externalChoiceLabels(emptyList()))
+        assertEquals(listOf("Off", "VLC", "Kodi", "Ask each time"), externalChoiceLabels(EnglishTexts, listOf(vlc, kodi)))
+        assertEquals(listOf("Off", "Ask each time"), externalChoiceLabels(EnglishTexts, emptyList()))
     }
 
     @Test fun savedPlayerNoLongerInstalledStaysListedAndSelected() {
         val values = externalChoiceValues(listOf(vlc), "com.old.player")
         assertEquals(listOf(null, "org.videolan.vlc", "com.old.player", ASK_EACH_TIME), values)
-        assertEquals("com.old.player (not installed)", externalChoiceLabels(listOf(vlc), "com.old.player")[2])
+        assertEquals("com.old.player (not installed)", externalChoiceLabels(EnglishTexts, listOf(vlc), "com.old.player")[2])
         assertEquals(2, externalChoiceIndex(values, "com.old.player"))
-        assertEquals(listOf("Off", "VLC", "Ask each time"), externalChoiceLabels(listOf(vlc), ASK_EACH_TIME))
+        assertEquals(listOf("Off", "VLC", "Ask each time"), externalChoiceLabels(EnglishTexts, listOf(vlc), ASK_EACH_TIME))
     }
 
     @Test fun noteOnlyWhenNothingInstalled() {
-        assertEquals("No other video player is installed.", externalNote(emptyList()))
-        assertNull(externalNote(listOf(vlc)))
+        assertEquals("No other video player is installed.", externalNote(EnglishTexts, emptyList()))
+        assertNull(externalNote(EnglishTexts, listOf(vlc)))
     }
 
     @Test fun initialSelectionIsTheSavedValue() {

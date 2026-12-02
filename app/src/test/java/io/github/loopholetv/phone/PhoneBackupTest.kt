@@ -61,6 +61,8 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -360,7 +362,7 @@ class PhoneBackupTest {
         runBlocking {
             val heard = async(start = CoroutineStart.UNDISPATCHED) { service.messages.first() }
             assertEquals(200 to """{"ok":true,"skippedFiles":0}""", restore(token))
-            assertEquals("Backup restored from your phone", withTimeout(5_000) { heard.await() })
+            assertEquals("Backup restored from your phone", withTimeout(5_000) { heard.await() }.resolve(EnglishTexts))
         }
         assertEquals(listOf("Main"), playlistNames())
         assertTrue(stagedFiles().isEmpty())

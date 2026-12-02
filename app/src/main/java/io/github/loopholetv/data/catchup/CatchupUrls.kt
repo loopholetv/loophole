@@ -24,7 +24,7 @@ data class XtreamArchive(
     val ext: String,
 ) {
     override fun toString() =
-        "XtreamArchive(server=$server, streamId=$streamId, zone=$zone, ext=$ext, user=***, pass=***)"
+        "XtreamArchive(server=$server, streamId=$streamId, zone=$zone, ext=$ext, user=***, pass=***)" // not UI text
 }
 
 // scheme://host[:port]/[live/]user/pass/id[.ts|.m3u8] with no query string.

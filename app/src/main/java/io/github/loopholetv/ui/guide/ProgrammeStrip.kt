@@ -69,6 +69,8 @@ class StripStyle(
     val rewind: RewindGlyph,
     /** Drawn before the title of a programme with a reminder or a recording booked. */
     val markers: MarkGlyphs,
+    /** The block's text for a strip with no programmes. */
+    val noInfo: String,
 ) {
     private val metrics = paint.fontMetrics
     val ellipsisWidth: Float = paint.measureText(ELLIPSIS)
@@ -145,7 +147,6 @@ private fun Mark.isSeries() = this == Mark.REMINDER_SERIES || this == Mark.RECOR
 private val Radius = 4.dp
 private val Gap = 2.dp
 private val TextInset = 10.dp
-private const val NO_INFO = "No information"
 
 /**
  * One row's programmes inside [window], drawn on a single focusable node (one node per row keeps
@@ -181,7 +182,7 @@ fun ProgrammeStrip(
     val earliest = playable?.from
     var focused by remember { mutableStateOf(false) }
     val okPress = remember { OkPressTracker() }
-    val layouts = remember { LayoutCache() }
+    val layouts = remember(style) { LayoutCache() }
     var selectedId by remember { mutableStateOf<Long?>(null) }
     // After a shift at an edge, the selection moves on to the neighbour the shift brought in, so
     // every press advances (not every other one). Applied once the shifted list arrives.
@@ -307,7 +308,7 @@ private fun DrawScope.drawStrip(
     val inset = TextInset.toPx()
     if (programmes.isEmpty()) {
         block(0f, size.width, if (focused) style.colors.focusFill else style.colors.surface, radius)
-        if (!loading) label(NO_INFO_ID, NO_INFO, 0f, size.width, inset, LabelTone.Plain, focused, false, null, style, layouts)
+        if (!loading) label(NO_INFO_ID, style.noInfo, 0f, size.width, inset, LabelTone.Plain, focused, false, null, style, layouts)
         return
     }
     layouts.trimTo(programmes.size)

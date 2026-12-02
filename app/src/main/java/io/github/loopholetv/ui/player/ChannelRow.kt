@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.player
 
+import io.github.loopholetv.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
@@ -112,14 +114,14 @@ fun ChannelRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
-        item(key = "guide") { LabelTile("TV guide", alphas, onGuide) }
+        item(key = "guide") { LabelTile(stringResource(R.string.player_row_guide), alphas, onGuide) }
         if (history) {
-            item(key = "channels") { LabelTile("Channels", alphas, onChannels) }
+            item(key = "channels") { LabelTile(stringResource(R.string.common_channels), alphas, onChannels) }
         } else {
-            item(key = "history") { LabelTile("History", alphas, onHistory) }
+            item(key = "history") { LabelTile(stringResource(R.string.player_row_history), alphas, onHistory) }
         }
         if (emptyHistory) {
-            item(key = "empty") { LabelTile("No recently watched channels", alphas, onClick = {}, Modifier.focusRequester(current)) }
+            item(key = "empty") { LabelTile(stringResource(R.string.player_row_empty), alphas, onClick = {}, Modifier.focusRequester(current)) }
         }
         items(count = row.channels.size, key = { row.channels[it].id }) { i ->
             val channel = row.channels[i]
@@ -208,7 +210,7 @@ private fun ChannelTile(
             if (favourite) FavouriteStar(MaterialTheme.typography.labelLarge, Modifier.padding(start = 4.dp))
         }
         Text(
-            text = title ?: "No information",
+            text = title ?: stringResource(R.string.common_no_information),
             style = MaterialTheme.typography.bodySmall,
             color = secondary,
             maxLines = 2,

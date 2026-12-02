@@ -9,6 +9,12 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.TrackNameProvider
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.resourcesFor
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,7 +71,7 @@ class PlayerTracksTest {
     fun hlsVariantsListedByHeight() {
         // An adaptive selection reports every variant as selected.
         val t = tracks(group("v", video(720), video(1080), video(480), allSelected = true))
-        val out = playerTracks(t, params, names)
+        val out = playerTracks(t, params, names, EnglishTexts)
         assertEquals(listOf("1080p", "720p", "480p"), out.video.map { it.label })
         assertEquals(listOf(TrackId("v", 1), TrackId("v", 0), TrackId("v", 2)), out.video.map { it.id })
         assertEquals(listOf(false, false, false), out.video.map { it.selected })
@@ -77,7 +83,7 @@ class PlayerTracksTest {
         val all = group("v", video(720), video(1080), video(480), allSelected = true)
         val picked = params.withChoice(tracks(all), TrackType.VIDEO, TrackChoice.Pick(TrackId("v", 0)))
         val after = tracks(group("v", video(720), video(1080), video(480), selected = 0))
-        val out = playerTracks(after, picked, names)
+        val out = playerTracks(after, picked, names, EnglishTexts)
         assertFalse(out.videoAuto)
         assertEquals(listOf(false, true, false), out.video.map { it.selected })
         assertEquals("720p", out.video.single { it.selected }.label)
@@ -86,13 +92,13 @@ class PlayerTracksTest {
     @Test
     fun equalHeightsWithoutBitrateGetDistinctLabels() {
         val t = tracks(group("v", video(720), video(720), video(1080)))
-        assertEquals(listOf("1080p", "720p", "720p (2)"), playerTracks(t, params, names).video.map { it.label })
+        assertEquals(listOf("1080p", "720p", "720p (2)"), playerTracks(t, params, names, EnglishTexts).video.map { it.label })
     }
 
     @Test
     fun singleVideoTrackListsNothing() {
         val t = tracks(group("0", video(1080), selected = 0), group("1", audio("en"), selected = 0))
-        val out = playerTracks(t, params, names)
+        val out = playerTracks(t, params, names, EnglishTexts)
         assertTrue(out.video.isEmpty())
         assertTrue(out.videoAuto)
     }
@@ -100,13 +106,13 @@ class PlayerTracksTest {
     @Test
     fun nonAdaptiveVideoGroupListsNothing() {
         val t = tracks(group("v", video(1080), video(720), adaptive = false, selected = 0))
-        assertTrue(playerTracks(t, params, names).video.isEmpty())
+        assertTrue(playerTracks(t, params, names, EnglishTexts).video.isEmpty())
     }
 
     @Test
     fun equalHeightsShowBitrate() {
         val t = tracks(group("v", video(720, 2_500_000), video(720, 4_000_000), video(1080, 6_000_000)))
-        val out = playerTracks(t, params, names)
+        val out = playerTracks(t, params, names, EnglishTexts)
         assertEquals(listOf("1080p", "720p (4.0 Mbit/s)", "720p (2.5 Mbit/s)"), out.video.map { it.label })
     }
 
@@ -119,7 +125,7 @@ class PlayerTracksTest {
             group("a", audio("en", 6), selected = 0),
             group("s", text("de")),
         )
-        val out = playerTracks(t, params, provider)
+        val out = playerTracks(t, params, provider, EnglishTexts)
         assertEquals(listOf(TrackOption(TrackId("a", 0), "English, 5.1 surround", true)), out.audio)
         assertEquals(listOf(TrackOption(TrackId("s", 0), "German", false)), out.text)
         assertTrue(out.textOff)
@@ -133,7 +139,7 @@ class PlayerTracksTest {
             group("a2", audio("de")),
             group("s", text("fr"), supported = listOf(false)),
         )
-        val out = playerTracks(t, params, names)
+        val out = playerTracks(t, params, names, EnglishTexts)
         assertEquals(listOf("1080p", "480p"), out.video.map { it.label })
         assertEquals(listOf(TrackId("a2", 0)), out.audio.map { it.id })
         assertTrue(out.text.isEmpty())
@@ -141,19 +147,19 @@ class PlayerTracksTest {
 
     @Test
     fun frameRateNullWhenUnknown() {
-        assertNull(playerTracks(tracks(group("v", video(1080), selected = 0)), params, names).frameRate)
-        assertEquals(25f, playerTracks(tracks(group("v", video(1080, fps = 25f), selected = 0)), params, names).frameRate)
-        assertNull(playerTracks(tracks(group("v", video(1080, fps = 25f))), params, names).frameRate)
+        assertNull(playerTracks(tracks(group("v", video(1080), selected = 0)), params, names, EnglishTexts).frameRate)
+        assertEquals(25f, playerTracks(tracks(group("v", video(1080, fps = 25f), selected = 0)), params, names, EnglishTexts).frameRate)
+        assertNull(playerTracks(tracks(group("v", video(1080, fps = 25f))), params, names, EnglishTexts).frameRate)
     }
 
     @Test
     fun textSelectedReportsTextOn() {
         val t = tracks(group("s", text("de"), selected = 0))
-        val out = playerTracks(t, params, names)
+        val out = playerTracks(t, params, names, EnglishTexts)
         assertFalse(out.textOff)
         assertTrue(out.text.single().selected)
         val disabled = params.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-        assertTrue(playerTracks(t, disabled, names).textOff)
+        assertTrue(playerTracks(t, disabled, names, EnglishTexts).textOff)
     }
 
     @Test
@@ -162,7 +168,7 @@ class PlayerTracksTest {
         val t = tracks(g, group("a", audio("en"), audio("de"), adaptive = false, selected = 0))
         val picked = params.withChoice(t, TrackType.VIDEO, TrackChoice.Pick(TrackId("v", 1)))
         assertEquals(TrackSelectionOverride(g.mediaTrackGroup, 1), picked.overrides[g.mediaTrackGroup])
-        assertFalse(playerTracks(t, picked, names).videoAuto)
+        assertFalse(playerTracks(t, picked, names, EnglishTexts).videoAuto)
 
         val withAudio = picked.withChoice(t, TrackType.AUDIO, TrackChoice.Pick(TrackId("a", 1)))
         assertEquals(2, withAudio.overrides.size)
@@ -170,7 +176,7 @@ class PlayerTracksTest {
         val auto = withAudio.withChoice(t, TrackType.VIDEO, TrackChoice.Auto)
         assertTrue(auto.overrides.values.none { it.type == C.TRACK_TYPE_VIDEO })
         assertEquals(1, auto.overrides.size)
-        assertTrue(playerTracks(t, auto, names).videoAuto)
+        assertTrue(playerTracks(t, auto, names, EnglishTexts).videoAuto)
     }
 
     @Test
@@ -184,7 +190,7 @@ class PlayerTracksTest {
     @Test
     fun pickSurvivesGroupsArrivingLate() {
         val early = tracks(group("1", video(576), selected = 0), group("2", audio("de"), selected = 0))
-        val id = playerTracks(early, params, names).audio.single().id
+        val id = playerTracks(early, params, names, EnglishTexts).audio.single().id
         val late = tracks(
             group("1", video(576), selected = 0),
             group("3", audio("en"), selected = 0),
@@ -285,7 +291,7 @@ class PlayerTracksTest {
         assertTrue(none.videoAuto)
         assertTrue(none.textOff)
         assertNull(none.frameRate)
-        assertEquals(none, playerTracks(Tracks.EMPTY, params, names))
+        assertEquals(none, playerTracks(Tracks.EMPTY, params, names, EnglishTexts))
     }
 
     @Test
@@ -293,5 +299,52 @@ class PlayerTracksTest {
         assertEquals(C.TRACK_TYPE_VIDEO, TrackType.VIDEO.c)
         assertEquals(C.TRACK_TYPE_AUDIO, TrackType.AUDIO.c)
         assertEquals(C.TRACK_TYPE_TEXT, TrackType.TEXT.c)
+    }
+
+    private val german = object : Texts by EnglishTexts {
+        override val locale: Locale = Locale.GERMAN
+    }
+
+    @Test fun trackLanguageFollowsTheAppLanguage() {
+        assertEquals("German", trackLanguage(EnglishTexts, "deu"))
+        assertEquals("Deutsch", trackLanguage(german, "deu"))
+        assertEquals("Englisch", trackLanguage(german, "en"))
+        assertEquals("xx", trackLanguage(EnglishTexts, "xx"))
+    }
+
+    @Test fun trackNamesSpellTheLanguageInTheAppLanguageAndKeepTheStreamsLabel() {
+        val res = ApplicationProvider.getApplicationContext<Context>().resources
+        val names = AppTrackNames { res }
+        assertEquals("German, Stereo", names.getTrackName(audio("deu")))
+        assertEquals("Hindi, Stereo", names.getTrackName(audio("hi").buildUpon().setLabel("Hindi").build()))
+        assertEquals("Stereo", names.getTrackName(audio("und")))
+    }
+
+    @Test fun roleFlagsStayWithTheLanguage() {
+        val res = ApplicationProvider.getApplicationContext<Context>().resources
+        val commentary = audio("en").buildUpon().setRoleFlags(C.ROLE_FLAG_COMMENTARY).build()
+        assertEquals("English, Commentary, Stereo", AppTrackNames { res }.getTrackName(commentary))
+    }
+
+    @Test fun germanResourcesSpellTheLanguageAndKeepTheRole() {
+        val de = resourcesFor("de")
+        val commentary = audio("deu").buildUpon().setRoleFlags(C.ROLE_FLAG_COMMENTARY).build()
+        val name = AppTrackNames { de }.getTrackName(commentary)
+        assertTrue(name, name.startsWith("Deutsch, "))
+        assertFalse(name, name.contains("German"))
+        assertFalse(name, name.contains("Commentary"))
+    }
+
+    @Test fun languageNamesStartWithACapital() {
+        val spanish = object : Texts by EnglishTexts {
+            override val locale: Locale = Locale("es")
+        }
+        assertEquals("Alemán", trackLanguage(spanish, "de"))
+    }
+
+    @Test fun videoQualityWithBitrateUsesTheAppLocaleForTheNumber() {
+        val t = tracks(group("v", video(720, 2_500_000), video(720, 4_000_000), video(1080, 6_000_000)))
+        val out = playerTracks(t, params, names, german)
+        assertEquals(listOf("1080p", "720p (4,0 Mbit/s)", "720p (2,5 Mbit/s)"), out.video.map { it.label })
     }
 }

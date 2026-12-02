@@ -64,7 +64,7 @@ class EpgRepository(
     /** `User-Agent` for [playlist]'s XMLTV downloads; null leaves OkHttp's own. */
     private val userAgentFor: suspend (PlaylistEntity) -> String? = { null },
     /** Streams a MAC portal's own guide ([PORTAL_EPG_SOURCE]) as [XmltvChannel]s and [XmltvProgramme]s. */
-    private val portalEpg: suspend (PlaylistEntity, emit: (Any) -> Unit) -> Unit = { _, _ -> throw IOException("No portal guide") },
+    private val portalEpg: suspend (PlaylistEntity, emit: (Any) -> Unit) -> Unit = { _, _ -> throw IOException("No portal guide") }, // not UI text
     /** Shared with the playlists' repository, whose `exclusive` stops guide updates too. */
     private val stops: RefreshStops = RefreshStops(),
     /** Called with the playlist's id after a refresh has committed (never after a failed or stopped one). */
@@ -202,7 +202,7 @@ class EpgRepository(
     }
 
     private suspend fun download(url: String, userAgent: String?, emit: (Any) -> Unit) {
-        val httpUrl = withHttpScheme(url).toHttpUrlOrNull() ?: throw IOException("Not an http(s) URL")
+        val httpUrl = withHttpScheme(url).toHttpUrlOrNull() ?: throw IOException("Not an http(s) URL") // not UI text
         val request = Request.Builder().url(httpUrl).apply { if (userAgent != null) header("User-Agent", userAgent) }.build()
         val call = http.newCall(request)
         blockingCall(call) {
@@ -249,7 +249,7 @@ class EpgRepository(
         val listed = importer.guideChannels.map { (id, name) -> EpgChannelEntity(playlistId, id, name) }
         // A failed source's channels stay listed until every source works again.
         if (failed > 0) guideChannelDao.upsertAll(listed) else guideChannelDao.replaceForPlaylist(playlistId, listed)
-        val message = if (failed > 0) "($failed of $total guide sources failed)" else null
+        val message = if (failed > 0) "($failed of $total guide sources failed)" else null // not UI text
         EpgStatusEntity(playlistId, startedAt, channelDao.countWithEpg(playlistId), ok = true, message = message)
             .also { statusDao.upsert(it) }
     }
@@ -268,32 +268,37 @@ class EpgRepository(
 
     /** The playlist was deleted meanwhile (by PlaylistRepository): nothing is stored. */
     private fun removed(playlistId: Long) =
-        EpgStatusEntity(playlistId, updatedAt = null, matchedChannels = 0, ok = false, message = REMOVED)
+        EpgStatusEntity(playlistId, updatedAt = null, matchedChannels = 0, ok = false, message = EPG_REMOVED)
 
     /** A copied setup stopped the refresh: nothing is stored. */
     private fun stopped(playlistId: Long) =
-        EpgStatusEntity(playlistId, updatedAt = null, matchedChannels = 0, ok = false, message = STOPPED)
+        EpgStatusEntity(playlistId, updatedAt = null, matchedChannels = 0, ok = false, message = EPG_STOPPED)
 
     /** Short, fixed texts only: no exception message (which may carry a URL) is ever shown. */
     private fun describe(e: Exception): String = when (e) {
-        is EpgHttpException -> "The TV guide server returned an error (${e.code})."
-        is XmltvTooLargeException -> "The TV guide file is too large."
-        is XmlPullParserException, is ZipException -> DAMAGED
-        is IOException -> "Couldn't reach the TV guide server."
-        else -> "Something went wrong while loading the TV guide."
+        is EpgHttpException -> "The TV guide server returned an error (${e.code})." // not UI text
+        is XmltvTooLargeException -> EPG_TOO_LARGE
+        is XmlPullParserException, is ZipException -> EPG_DAMAGED
+        is IOException -> EPG_UNREACHABLE
+        else -> EPG_UNEXPECTED
     }
 
     private companion object {
         /** Kept after the retention so the guide's current window has no hole at its left edge. */
         val GRACE: Duration = Duration.ofMinutes(30)
-        const val REMOVED = "This playlist was removed."
-        const val STOPPED = "The update stopped while this TV's setup was replaced."
-        const val DAMAGED = "The TV guide file is damaged or not in XMLTV format."
     }
 }
 
 /** Stored as the status of an update that found no guide source (not shown on Settings → EPG). */
-const val EPG_NO_SOURCE = "No TV guide source. Add one in Settings → EPG."
+const val EPG_NO_SOURCE = "No TV guide source. Add one in Settings → EPG." // not UI text
+
+// English texts stored as an update's status; what the TV shows is looked up from them by `knownMessage`.
+internal const val EPG_TOO_LARGE = "The TV guide file is too large." // not UI text
+internal const val EPG_DAMAGED = "The TV guide file is damaged or not in XMLTV format." // not UI text
+internal const val EPG_UNREACHABLE = "Couldn't reach the TV guide server." // not UI text
+internal const val EPG_UNEXPECTED = "Something went wrong while loading the TV guide." // not UI text
+internal const val EPG_REMOVED = "This playlist was removed." // not UI text
+internal const val EPG_STOPPED = "The update stopped while this TV's setup was replaced." // not UI text
 
 /** The source "URL" standing for a MAC portal's own guide (read through `portalEpg`, never downloaded). */
 const val PORTAL_EPG_SOURCE = "portal:guide"

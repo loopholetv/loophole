@@ -1,0 +1,441 @@
+package io.github.loopholetv.i18n
+
+import android.content.Context
+import android.os.LocaleList
+import android.view.View
+import android.widget.Button
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.paging.PagingData
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.test.core.app.ApplicationProvider
+import io.github.loopholetv.R
+import io.github.loopholetv.data.db.ChannelEntity
+import io.github.loopholetv.data.db.ProgrammeEntity
+import io.github.loopholetv.data.repo.guideKey
+import io.github.loopholetv.data.settings.AppLanguage
+import io.github.loopholetv.data.settings.AppearanceSettings
+import io.github.loopholetv.data.settings.PanelOpacity
+import io.github.loopholetv.data.settings.TextSize
+import io.github.loopholetv.record.ReminderOverlay
+import io.github.loopholetv.record.ReminderPrompt
+import io.github.loopholetv.ui.guide.FocusedProgramme
+import io.github.loopholetv.ui.guide.GridActions
+import io.github.loopholetv.ui.guide.GuideBodyPadding
+import io.github.loopholetv.ui.guide.GuideFormat
+import io.github.loopholetv.ui.guide.GuideFrame
+import io.github.loopholetv.ui.guide.GuideGrid
+import io.github.loopholetv.ui.guide.ProgrammeInfo
+import io.github.loopholetv.ui.guide.ProgrammeSlice
+import io.github.loopholetv.ui.guide.RailItem
+import io.github.loopholetv.ui.guide.SideRail
+import io.github.loopholetv.ui.guide.StripKeys
+import io.github.loopholetv.ui.guide.TimeWindow
+import io.github.loopholetv.ui.guide.initialWindow
+import io.github.loopholetv.ui.guide.railItemsFor
+import io.github.loopholetv.ui.player.CatchupBar
+import io.github.loopholetv.ui.player.CatchupBarUi
+import io.github.loopholetv.ui.player.DelayStepper
+import io.github.loopholetv.ui.player.QuickEntry
+import io.github.loopholetv.ui.player.QuickItem
+import io.github.loopholetv.ui.player.QuickMenuUi
+import io.github.loopholetv.ui.player.Tiles
+import io.github.loopholetv.ui.player.TransportButton
+import io.github.loopholetv.ui.common.TypingField
+import io.github.loopholetv.ui.common.rememberTypingState
+import io.github.loopholetv.ui.nav.SettingsPanelHost
+import io.github.loopholetv.ui.settings.SectionList
+import io.github.loopholetv.ui.settings.SettingsPage
+import io.github.loopholetv.ui.settings.titleRes
+import io.github.loopholetv.ui.setup.CodePad
+import io.github.loopholetv.ui.setup.PadKeys
+import io.github.loopholetv.ui.setup.padKeyTag
+import io.github.loopholetv.ui.theme.LocalLoopholeColors
+import io.github.loopholetv.ui.theme.LoopholeTheme
+import io.github.loopholetv.ui.theme.panelAlphas
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
+import java.time.ZoneOffset
+
+/** Arabic lays everything out right to left, except what reads the same way in every language. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w960dp-h540dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class RtlTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun appearance(language: AppLanguage, size: TextSize = TextSize.NORMAL) = AppearanceSettings(language = language, textSize = size)
+
+    private fun channel(id: Long, name: String) = ChannelEntity(
+        id = id, playlistId = 1, key = "k$id", number = 100 + id.toInt(), name = name, streamUrl = "http://x/$id",
+        logo = null, groupTitle = "News", groupOrder = 0, sortOrder = id.toInt(), tvgId = null, tvgName = null,
+        userAgent = null, referrer = null, catchupType = null, catchupDays = null, catchupSource = null,
+        epgChannelId = "e$id",
+    ).copy(guideEpgId = "e$id")
+
+    private fun programme(epg: String, id: Long, from: Instant, to: Instant, title: String) = ProgrammeEntity(
+        id = id, epgChannelId = epg, start = from, stop = to, title = title,
+        subTitle = null, description = null, category = null, generation = 1,
+    )
+
+    private val now = Instant.parse("2026-01-01T10:10:00Z")
+    private val window = initialWindow(now, ZoneOffset.UTC)
+    private val news = "الأخبار"
+
+    private fun at(minutes: Int): Instant = window.start.plusSeconds(minutes * 60L)
+
+    private val channels = listOf(channel(1, "Channel One"), channel(2, "Channel Two"), channel(3, "Channel Three"))
+    private val slice = ProgrammeSlice(
+        keys = channels.mapNotNull { it.guideKey }.toSet(),
+        range = TimeWindow(window.start, window.end),
+        byKey = channels.associate { c ->
+            c.guideKey!! to listOf(
+                programme("e${c.id}", c.id * 10 + 1, at(0), at(30), if (c.id == 1L) news else "First ${c.id}"),
+                programme("e${c.id}", c.id * 10 + 2, at(30), at(75), "Second ${c.id}"),
+                programme("e${c.id}", c.id * 10 + 3, at(75), at(120), "Third ${c.id}"),
+            )
+        },
+    )
+
+    private class Snapshot(
+        val rail: Rect,
+        val strips: List<Rect>,
+        val names: List<Rect>,
+        val gridBelowHeader: List<Int>,
+        val nowLineColumns: List<Int>,
+    )
+
+    private var language by mutableStateOf(AppLanguage.ENGLISH)
+    private val groups = FocusRequester()
+
+    private fun showGuide() {
+        compose.setContent {
+            LoopholeTheme(appearance(language)) {
+                val accent = LocalLoopholeColors.current.accent
+                val items = flowOf(PagingData.from(channels)).collectAsLazyPagingItems()
+                val anchor = remember { mutableStateOf<Instant?>(null) }
+                val keys = StripKeys(shift = { _, _ -> false }, exitLeft = { groups.requestFocus() })
+                GuideFrame(Modifier.testTag("frame")) {
+                    Box(Modifier.fillMaxSize().padding(GuideBodyPadding)) {
+                        Row(Modifier.fillMaxSize()) {
+                            Box(Modifier.width(60.dp).fillMaxHeight().focusRequester(groups).focusable().testTag("groups"))
+                            GuideGrid(
+                                channels = items,
+                                slice = slice,
+                                window = window,
+                                now = now,
+                                format = GuideFormat(is24Hour = true, zone = ZoneOffset.UTC),
+                                listState = rememberLazyListState(),
+                                focusRequester = remember { FocusRequester() },
+                                focusTargetId = null,
+                                focusPending = false,
+                                anchor = anchor,
+                                upFromTop = remember { FocusRequester() },
+                                actions = GridActions({ _, _ -> }, { _, _ -> }, {}, {}, keys),
+                                modifier = Modifier.testTag("grid"),
+                            )
+                        }
+                    }
+                    SideRail(
+                        items = railItemsFor(films = true, shows = true, pin = false),
+                        onSelect = {},
+                        onFocused = {},
+                        modifier = Modifier.testTag("rail"),
+                    )
+                }
+                accentColor = accent
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private var accentColor = androidx.compose.ui.graphics.Color.Unspecified
+
+    private fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+    private fun snapshot(): Snapshot {
+        val strips = compose.onAllNodesWithTag("guideStrip").fetchSemanticsNodes().map { it.boundsInRoot }
+        val names = channels.map { compose.onNodeWithText(it.name).fetchSemanticsNode().boundsInRoot }
+        val image = compose.onNodeWithTag("grid").captureToImage().toPixelMap()
+        val headerPx = 64
+        val pixels = buildList {
+            for (y in headerPx until image.height) for (x in 0 until image.width) add(image[x, y].value.toLong().toInt())
+        }
+        val accent = accentColor
+        val columns = (0 until image.width).filter { x -> (headerPx until image.height).count { y -> image[x, y] == accent } > 20 }
+        return Snapshot(bounds("rail"), strips, names, pixels, columns)
+    }
+
+    @Test fun guideKeepsItsLayoutInArabic() {
+        showGuide()
+        val english = snapshot()
+        language = AppLanguage.ARABIC
+        compose.waitForIdle()
+        val arabic = snapshot()
+
+        assertEquals("the rail sits at the left edge", 0f, arabic.rail.left, 0.5f)
+        assertEquals(english.rail, arabic.rail)
+        assertEquals(3, arabic.strips.size)
+        assertEquals("programme strips", english.strips, arabic.strips)
+        assertEquals("channel column", english.names, arabic.names)
+        assertTrue("the now-line is drawn", arabic.nowLineColumns.isNotEmpty())
+        assertEquals("now-line", english.nowLineColumns, arabic.nowLineColumns)
+        assertTrue("programme blocks and channel cells draw the same pixels", english.gridBelowHeader == arabic.gridBelowHeader)
+    }
+
+    @Test fun leftFromTheFirstProgrammeStillReachesTheGroups() {
+        language = AppLanguage.ARABIC
+        showGuide()
+        compose.onAllNodesWithTag("guideStrip")[0].requestFocus()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("guideStrip")[0].performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("groups").assertIsFocused()
+    }
+
+    private fun titleDirection(text: String): ResolvedTextDirection {
+        val result = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text).fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(result)
+        return result.single().getParagraphDirection(0)
+    }
+
+    @Test fun arabicTitlesInComposeTextShapeRightToLeft() {
+        val channel = channels[0].copy(name = "قناة الأخبار")
+        val title = programme("e1", 1, at(0), at(30), news)
+        compose.setContent {
+            LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                GuideFrame {
+                    ProgrammeInfo(FocusedProgramme(channel, title), now, GuideFormat(is24Hour = true, zone = ZoneOffset.UTC))
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(ResolvedTextDirection.Rtl, titleDirection(news))
+    }
+
+    @Test fun pinPadStaysOneTwoThree() {
+        compose.setContent { LoopholeTheme(appearance(AppLanguage.ARABIC)) { PadKeys(CodePad({}, {})) } }
+        compose.waitForIdle()
+        val one = compose.onNodeWithTag(padKeyTag(0)).fetchSemanticsNode().boundsInRoot
+        val two = compose.onNodeWithTag(padKeyTag(1)).fetchSemanticsNode().boundsInRoot
+        val three = compose.onNodeWithTag(padKeyTag(2)).fetchSemanticsNode().boundsInRoot
+        assertTrue("1 is left of 2, 2 left of 3: $one $two $three", one.right <= two.left && two.right <= three.left)
+    }
+
+    private val entries = listOf(QuickItem.SEARCH, QuickItem.CHANNELS, QuickItem.AUDIO).map { QuickEntry(it, UiText.Raw(it.name), null) }
+
+    private var tileFocus by mutableStateOf(QuickItem.SEARCH)
+
+    private fun showTiles(language: AppLanguage, entries: List<QuickEntry>, focus: QuickItem, size: TextSize = TextSize.NORMAL) {
+        tileFocus = focus
+        compose.setContent {
+            LoopholeTheme(appearance(language, size)) {
+                Tiles(QuickMenuUi(entries, tileFocus, null), panelAlphas(PanelOpacity.entries.first()), onPick = {}, onPosition = { _, _ -> })
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun assertTileFocused(item: QuickItem) {
+        compose.onNode(isFocused()).assert(hasText(item.name).or(hasAnyDescendant(hasText(item.name))))
+    }
+
+    private fun tileLeft(item: QuickItem) = compose.onNodeWithText(item.name).fetchSemanticsNode().boundsInRoot.left
+
+    @Test fun listKeysMirrorInArabic() {
+        showTiles(AppLanguage.ARABIC, entries, QuickItem.CHANNELS)
+        assertTileFocused(QuickItem.CHANNELS)
+        assertTrue("the first tile is at the right", tileLeft(QuickItem.SEARCH) > tileLeft(QuickItem.CHANNELS))
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        assertTileFocused(QuickItem.AUDIO)
+    }
+
+    @Test fun listKeysKeepTheirOrderInEnglish() {
+        showTiles(AppLanguage.ENGLISH, entries, QuickItem.CHANNELS)
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        assertTileFocused(QuickItem.SEARCH)
+    }
+
+    private val many = QuickItem.entries.map { QuickEntry(it, UiText.Raw(it.name), null) }
+
+    private fun rowWidth() = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
+
+    private fun tileBounds(item: QuickItem) =
+        compose.onAllNodesWithText(item.name).fetchSemanticsNodes().singleOrNull()?.let { it.parent ?: it }?.let {
+            Rect(it.positionInRoot, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()))
+        }
+
+    private fun cutTileIsBroughtWhole(language: AppLanguage) {
+        showTiles(language, many, many.first().item, TextSize.EXTRA_LARGE)
+        val width = rowWidth()
+        val cut = many.map { it.item }.first { item -> tileBounds(item)?.let { it.left < 0f || it.right > width } == true }
+        assertTrue("$language: ${cut.name} starts cut at the edge", tileBounds(cut)!!.let { it.left < 0f || it.right > width })
+        tileFocus = cut
+        compose.waitForIdle()
+        assertTileFocused(cut)
+        val tile = tileBounds(cut)!!
+        assertTrue("$language: the focused tile $tile is inside 0..$width", tile.left >= 0f && tile.right <= width)
+    }
+
+    @Test fun aTileCutAtTheEdgeIsBroughtWholeInEnglish() = cutTileIsBroughtWhole(AppLanguage.ENGLISH)
+
+    @Test fun aTileCutAtTheEdgeIsBroughtWholeInArabic() = cutTileIsBroughtWhole(AppLanguage.ARABIC)
+
+    @Test fun theFirstAndLastTilesAreWholeWhenFocused() {
+        for (language in listOf(AppLanguage.ENGLISH, AppLanguage.ARABIC)) {
+            showTiles(language, many, many.last().item, TextSize.EXTRA_LARGE)
+            assertTileFocused(many.last().item)
+            val tile = tileBounds(many.last().item)!!
+            assertTrue("$language: $tile", tile.left >= 0f && tile.right <= rowWidth())
+            tileFocus = many.first().item
+            compose.waitForIdle()
+            val first = tileBounds(many.first().item)!!
+            assertTrue("$language: $first", first.left >= 0f && first.right <= rowWidth())
+            return
+        }
+    }
+
+    private val bar = CatchupBarUi(
+        title = UiText.Raw("News"), times = "20:00-21:00", elapsed = "12:34", total = "1:00:00", fraction = 0.2f,
+        liveFraction = 0.5f, pendingFraction = null, pendingLabel = null, paused = false, behindLive = true,
+    )
+
+    @Test fun progressBarsFillFromTheLeftInArabic() {
+        var accent = androidx.compose.ui.graphics.Color.Unspecified
+        var outline = androidx.compose.ui.graphics.Color.Unspecified
+        compose.setContent {
+            LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                accent = io.github.loopholetv.ui.theme.Tokens.Accent
+                outline = io.github.loopholetv.ui.theme.Tokens.Outline
+                io.github.loopholetv.ui.vod.ProgressBar(0.5f, Modifier.width(200.dp).testTag("bar"))
+            }
+        }
+        compose.waitForIdle()
+        val image = compose.onNodeWithTag("bar").captureToImage().toPixelMap()
+        val y = image.height / 2
+        assertEquals(accent, image[4, y])
+        assertEquals(outline, image[image.width - 4, y])
+    }
+
+    @Test fun seekKeysDoNotMirror() {
+        compose.setContent { LoopholeTheme(appearance(AppLanguage.ARABIC)) { CatchupBar(bar, TransportButton.PLAY_PAUSE, {}) } }
+        compose.waitForIdle()
+        val play = compose.onNodeWithContentDescription(arabicText(TransportButton.PLAY_PAUSE.labelRes))
+        play.assertIsFocused()
+        play.performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(arabicText(TransportButton.REWIND.labelRes)).assertIsFocused()
+        val rewind = compose.onNodeWithContentDescription(arabicText(TransportButton.REWIND.labelRes)).fetchSemanticsNode().boundsInRoot
+        val ff = compose.onNodeWithContentDescription(arabicText(TransportButton.FAST_FORWARD.labelRes)).fetchSemanticsNode().boundsInRoot
+        assertTrue("rewind is left of fast forward", rewind.right <= ff.left)
+    }
+
+    private fun arabicText(id: Int): String {
+        val base: Context = ApplicationProvider.getApplicationContext()
+        return base.localized(LocaleList.forLanguageTags("ar")).resources.getString(id)
+    }
+
+    @Test fun restMirrors() {
+        compose.setContent {
+            LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                SettingsPanelHost { Box(Modifier.fillMaxSize().testTag("panel")) { SectionList(SettingsPage.General, 0) {} } }
+            }
+        }
+        compose.waitForIdle()
+        val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val panel = bounds("panel")
+        assertEquals("the panel docks at the other edge", 0f, panel.left, 0.5f)
+        val general = compose.onNodeWithText(arabicText(SettingsPage.General.titleRes()), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the section list's text is at the panel's right edge: $general of $panel", general.left > panel.left + panel.width / 2)
+        assertTrue(panel.right < width)
+    }
+
+    @Test fun delayStepperKeysDoNotMirror() {
+        val steps = mutableListOf<Int>()
+        compose.setContent { LoopholeTheme(appearance(AppLanguage.ARABIC)) { DelayStepper(0, { steps += it }, {}) } }
+        compose.waitForIdle()
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
+        assertEquals(listOf(1, -1), steps)
+    }
+
+    @Test fun typedAddressesStayLeftToRight() {
+        compose.setContent {
+            LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                Box(Modifier.fillMaxSize()) {
+                    TypingField(rememberTypingState(), "Address", "http://host/list.m3u", {}, Modifier.testTag("address"), ltr = true)
+                }
+            }
+        }
+        compose.waitForIdle()
+        val field = bounds("address")
+        val text = compose.onNodeWithTag("address").fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)
+        assertEquals("http://host/list.m3u", text?.text)
+        val label = compose.onAllNodesWithText("Address", useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
+        assertTrue("the field's label is at the left: $label in $field", label.left < field.left + field.width / 4)
+    }
+
+    @Test fun reminderOverlayMirrors() {
+        val base: Context = ApplicationProvider.getApplicationContext()
+        val overlay = ReminderOverlay(base, { _, _ -> }, localized = { it.localized(LocaleList.forLanguageTags("ar")) })
+        val card = overlay.build(ReminderPrompt(1, "News One", "Evening Show", Instant.parse("2026-01-01T20:00:00Z"), 5))
+        assertEquals(View.LAYOUT_DIRECTION_RTL, card.layoutDirection)
+        val english = ReminderOverlay(base, { _, _ -> }).build(ReminderPrompt(1, "News One", "Evening Show", Instant.parse("2026-01-01T20:00:00Z"), 5))
+        assertEquals(View.LAYOUT_DIRECTION_LTR, english.layoutDirection)
+        assertTrue(card.findViewWithTag<View>("watch") is Button)
+    }
+}

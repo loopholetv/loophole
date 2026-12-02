@@ -27,7 +27,7 @@ val GITHUB_UPDATE_HOSTS = setOf(
     "release-assets.githubusercontent.com",
 )
 
-class BlockedUpdateUrlException : IOException("Update URL not allowed")
+class BlockedUpdateUrlException : IOException("Update URL not allowed") // not UI text
 
 /**
  * The updater's own client: a copy of [shared] that never follows a redirect between https and

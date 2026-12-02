@@ -10,12 +10,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.github.loopholetv.i18n.EnglishTexts
 
 class SideRailLockTest {
     @Test fun railItemLabelsAndAbsentWithoutPin() {
-        assertEquals("Show locked channels", lockRailLabel(LockState.Locked))
-        assertEquals("Hide locked channels", lockRailLabel(LockState.Unlocked(null)))
-        assertEquals("Hide locked channels", lockRailLabel(LockState.Unlocked(123L)))
+        assertEquals("Show locked channels", EnglishTexts.get(lockRailLabel(LockState.Locked)!!))
+        assertEquals("Hide locked channels", EnglishTexts.get(lockRailLabel(LockState.Unlocked(null))!!))
+        assertEquals("Hide locked channels", EnglishTexts.get(lockRailLabel(LockState.Unlocked(123L))!!))
         assertNull(lockRailLabel(LockState.NoPin))
 
         assertFalse(RailItem.LOCK in railItemsFor(films = true, shows = true, pin = false))

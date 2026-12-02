@@ -1,5 +1,6 @@
 package io.github.loopholetv.data.repo
 
+import io.github.loopholetv.i18n.UNCATEGORISED
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.FilmEntity
 import io.github.loopholetv.data.db.ShowEntity

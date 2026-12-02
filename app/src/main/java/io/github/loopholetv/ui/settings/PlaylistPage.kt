@@ -18,6 +18,10 @@ import androidx.compose.ui.unit.dp
 import io.github.loopholetv.ui.manage.TextEntryDialog
 import io.github.loopholetv.ui.parental.LocalPinPrompter
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 
 private const val NAME_KEY = "name"
 private const val ENABLED_KEY = "enabled"
@@ -59,63 +63,64 @@ fun PlaylistPage(
     host.Effects()
     host.spec?.let { ChoiceList(it.title, it.options, it.onPick); return }
 
-    val intervals = playlistIntervalChoices(ui.options)
-    val onStarts = playlistOnStartChoices(ui.options)
+    val texts = rememberTexts()
+    val intervals = playlistIntervalChoices(texts, ui.options)
+    val onStarts = playlistOnStartChoices(texts, ui.options)
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ValueRow("Name", row.name, { dialog = NAME_KEY }, Modifier.focusRequester(host.requester(NAME_KEY)))
-        ToggleRow("Turned on", row.enabled, { vm.setEnabled(id, !row.enabled) }, Modifier.focusRequester(host.requester(ENABLED_KEY)))
-        ActionRow("Change address or login", onEditSource)
+        ValueRow(stringResource(R.string.common_name), row.name, { dialog = NAME_KEY }, Modifier.focusRequester(host.requester(NAME_KEY)))
+        ToggleRow(stringResource(R.string.playlist_turned_on), row.enabled, { vm.setEnabled(id, !row.enabled) }, Modifier.focusRequester(host.requester(ENABLED_KEY)))
+        ActionRow(stringResource(R.string.playlist_change_source_action), onEditSource)
         ActionRow(
-            "Update playlist",
+            stringResource(R.string.playlist_update_action),
             { vm.updatePlaylist(id) },
-            supporting = listOfNotNull(row.statusText, row.vodStatusText).joinToString("\n"),
+            supporting = listOfNotNull(row.statusText, row.vodStatusText).joinToString("\n") { it.resolve(texts) },
             supportingIsError = row.statusIsError,
         )
         // Read-only, but focusable so the D-pad can reach and read them.
-        row.accountRows.forEach { (label, value) -> ValueRow(label, value, {}) }
+        row.accountRows.forEach { (label, value) -> ValueRow(label.resolve(), value.resolve(), {}) }
         host.Row(
-            "Update interval",
+            stringResource(R.string.common_update_interval),
             intervals.map { it.first },
             row.updateHours,
-            { h -> choiceText(intervals, h) { intervalText(it ?: 0) } },
+            { h -> choiceText(intervals, h) { intervalText(texts, it ?: 0) } },
             key = "p$id:interval",
         ) { vm.setPlaylistInterval(id, it) }
         host.Row(
-            "Update on app start",
+            stringResource(R.string.common_update_on_start),
             onStarts.map { it.first },
             row.updateOnStart,
-            { s -> choiceText(onStarts, s) { onOff(it ?: false) } },
+            { s -> choiceText(onStarts, s) { onOff(texts, it ?: false) } },
             key = "p$id:onStart",
         ) { vm.setPlaylistOnStart(id, it) }
         host.Row(
-            RC_CONNECTIONS,
+            stringResource(R.string.record_connections),
             RC_CONNECTION_CHOICES,
             row.connectionsAllowed,
-            { connectionsText(it, row.autoConnections) },
+            { connectionsText(texts, it, row.autoConnections) },
             key = "p$id:connections",
         ) { vm.setConnectionsAllowed(id, it) }
         if (row.isXtream) {
             host.Row(
-                RC_STREAM_FORMAT,
+                stringResource(R.string.record_stream_format),
                 RC_STREAM_FORMAT_CHOICES,
                 row.xtreamFormat,
                 { streamFormatText(it) },
                 key = "p$id:format",
             ) { vm.setXtreamFormat(id, it) }
             ToggleRow(
-                RC_FILMS_AND_SERIES,
+                stringResource(R.string.record_films_and_series),
                 row.xtreamVod,
                 { vm.setXtreamVod(id, !row.xtreamVod) },
                 Modifier.focusRequester(host.requester(VOD_KEY)),
             )
             // Gone once the update starts: focus goes back to the setting above it.
-            if (row.offerVodUpdate) ActionRow(UPDATE_NOW, { vm.updatePlaylist(id); refocus = VOD_KEY })
+            if (row.offerVodUpdate) ActionRow(stringResource(R.string.record_update_now_action), { vm.updatePlaylist(id); refocus = VOD_KEY })
         }
-        ValueRow("User agent", userAgentText(row.userAgent), { dialog = UA_KEY }, Modifier.focusRequester(host.requester(UA_KEY)))
-        ActionRow("Groups and channels", onOpenEditor, Modifier.focusRequester(host.requester(EDITOR_KEY)))
+        ValueRow(stringResource(R.string.common_user_agent), userAgentText(texts, row.userAgent), { dialog = UA_KEY }, Modifier.focusRequester(host.requester(UA_KEY)))
+        ActionRow(stringResource(R.string.playlist_groups_and_channels), onOpenEditor, Modifier.focusRequester(host.requester(EDITOR_KEY)))
         // A PIN guards deleting: a deleted and re-added playlist would otherwise drop every lock.
         ActionRow(
-            "Delete playlist",
+            stringResource(R.string.playlist_delete_action),
             {
                 scope.launch {
                     if (askWhenPinSet({ ui.options.parental.hasPin }) { prompter.ask() }) vm.requestDelete(id)
@@ -127,18 +132,19 @@ fun PlaylistPage(
     }
     when (dialog) {
         NAME_KEY -> TextEntryDialog(
-            title = "Playlist name",
-            label = "Name",
+            title = stringResource(R.string.playlist_name),
+            label = stringResource(R.string.common_name),
             initial = row.name,
             keyboardType = KeyboardType.Text,
             onSave = { vm.rename(id, it); close() },
             onDismiss = close,
         )
         UA_KEY -> TextEntryDialog(
-            title = "User agent",
-            label = "User agent",
+            title = stringResource(R.string.common_user_agent),
+            label = stringResource(R.string.common_user_agent),
             initial = row.userAgent.orEmpty(),
             keyboardType = KeyboardType.Text,
+            ltr = true,
             onSave = { vm.setPlaylistUserAgent(id, it); close() },
             onDismiss = close,
             accept = io.github.loopholetv.data.net.UserAgents::isAcceptable,

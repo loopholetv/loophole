@@ -83,7 +83,7 @@ class PlaylistRepository internal constructor(
     private val stalker: StalkerClient? = null,
     private val sessions: StalkerSessions? = null,
     /** The download user agent for a playlist (null while adding): playlist > general > default. */
-    private val downloadUa: suspend (PlaylistEntity?) -> String = { "Loophole/test" },
+    private val downloadUa: suspend (PlaylistEntity?) -> String = { "Loophole/test" }, // not UI text
     /** Shared with the guide's repository, so [exclusive] stops guide updates too. */
     private val stops: RefreshStops = RefreshStops(),
     /** Told the new playlist's id after each successful add; a failure in it is ignored. */
@@ -547,7 +547,7 @@ class PlaylistRepository internal constructor(
         withContext(Dispatchers.IO) { source.keepCopyAs(playlistId) }
 
     private fun copyNotice(at: Instant): String =
-        "$COPY_NOTICE_PREFIX${COPY_DATE.format(at.atZone(ZoneId.systemDefault()))}."
+        "$COPY_NOTICE_PREFIX${COPY_NOTICE_DATE.format(at.atZone(ZoneId.systemDefault()))}."
 
     /** [secrets] is read only on failure, so values learnt during the import (a portal token) count. */
     private suspend fun runImport(secrets: () -> List<String>, block: suspend () -> ImportResult.Success): ImportResult =
@@ -566,13 +566,13 @@ class PlaylistRepository internal constructor(
         is ImportFailure -> e.error to e.message.orEmpty()
         is XtreamAuthException -> ImportError.AuthFailed to e.message.orEmpty()
         is XtreamProtocolException -> ImportError.NotAPlaylist to e.message.orEmpty()
-        is XtreamNetworkException -> ImportError.Unreachable to "Could not reach the server: ${e.message}"
+        is XtreamNetworkException -> ImportError.Unreachable to "$COULD_NOT_REACH_PREFIX${e.message}"
         // Portal failures get fixed text, never the exception's own.
         is StalkerAuthException -> ImportError.AuthFailed to PORTAL_AUTH_FAILED
         is StalkerUnreachableException -> ImportError.Unreachable to PORTAL_UNREACHABLE
         is StalkerProtocolException -> ImportError.NotAPlaylist to PORTAL_NOT_A_PORTAL
         is StalkerLinkException -> ImportError.Unexpected to PORTAL_UNEXPECTED
-        is IOException -> ImportError.Unreachable to "Could not reach the server: ${e.message ?: e.javaClass.simpleName}"
+        is IOException -> ImportError.Unreachable to "$COULD_NOT_REACH_PREFIX${e.message ?: e.javaClass.simpleName}"
         else -> ImportError.Unexpected to GENERIC_FAILURE
     }
 
@@ -658,22 +658,25 @@ class PlaylistRepository internal constructor(
         override fun archiveInfo() = source.archiveInfo()
         override fun accountInfo() = source.accountInfo()
     }
-
-    private companion object {
-        const val NO_CHANNELS = "The playlist contains no channels"
-        const val GENERIC_FAILURE = "Something went wrong while loading the playlist."
-        const val UNSUPPORTED = "This playlist type isn't supported yet."
-        val COPY_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-    }
 }
+
+internal const val NO_CHANNELS = "The playlist contains no channels" // not UI text
+internal const val GENERIC_FAILURE = UNEXPECTED_COPY
+internal const val UNSUPPORTED = "This playlist type isn't supported yet." // not UI text
 
 // A MAC portal's failures carry fixed copy (in `ImportResult.Failure.message` and the stored
 // `lastError`), shown as they are instead of the generic `errorCopy`.
-internal const val PORTAL_AUTH_FAILED = "The portal refused this MAC address or login."
-internal const val PORTAL_UNREACHABLE = "Couldn't reach the portal."
-internal const val PORTAL_NOT_A_PORTAL = "No MAC portal was found at this address."
-internal const val PORTAL_UNEXPECTED = "The portal sent an answer Loophole doesn't understand."
+internal const val PORTAL_AUTH_FAILED = "The portal refused this MAC address or login." // not UI text
+internal const val PORTAL_UNREACHABLE = "Couldn't reach the portal." // not UI text
+internal const val PORTAL_NOT_A_PORTAL = "No MAC portal was found at this address." // not UI text
+internal const val PORTAL_UNEXPECTED = "The portal sent an answer Loophole doesn't understand." // not UI text
 internal val PORTAL_ERROR_COPY: Set<String> = setOf(PORTAL_AUTH_FAILED, PORTAL_UNREACHABLE, PORTAL_NOT_A_PORTAL, PORTAL_UNEXPECTED)
 
 /** A successful read of a local file's last-good copy stores "<prefix><d MMM>." as `lastError`. */
-internal const val COPY_NOTICE_PREFIX = "Couldn't open the file. Using the copy from "
+internal const val COPY_NOTICE_PREFIX = "Couldn't open the file. Using the copy from " // not UI text
+
+/** How the copy notice writes its date, whatever the language shown: English, so older rows read the same. */
+internal val COPY_NOTICE_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH) // not UI text
+
+/** An Xtream or network failure stores "<prefix><detail>" as `lastError`. */
+internal const val COULD_NOT_REACH_PREFIX = "Could not reach the server: " // not UI text

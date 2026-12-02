@@ -1,5 +1,8 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.groupText
+import io.github.loopholetv.i18n.episodeNameText
+import io.github.loopholetv.i18n.Texts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -28,16 +31,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.KeyRef
 import io.github.loopholetv.data.tmdb.Genre
 import io.github.loopholetv.data.vod.HiddenCategory
 import io.github.loopholetv.data.vod.VodFilter
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.common.ChannelOption
 import io.github.loopholetv.ui.common.ChannelOptionsDialog
 import io.github.loopholetv.ui.common.RequestFocusOnOpen
@@ -73,7 +80,7 @@ internal fun rowId(row: VodRowModel): String = when (row) {
     is VodRowModel.MyList -> "fixed:mylist"
     is VodRowModel.Recent -> "fixed:recent"
     is VodRowModel.Paged -> row.category?.let { "paged:$it" } ?: "paged-none"
-    is VodRowModel.Grid -> "grid:${row.title}"
+    is VodRowModel.Grid -> "grid:${row.id}"
     VodRowModel.FilterButton -> FILTER_BUTTON_ROW
     is VodRowModel.FilterBar -> FILTER_BAR_ROW
 }
@@ -281,7 +288,7 @@ internal fun VodBrowseContent(
                 val inRow = { cardKey: String? -> cardKey?.takeIf { it.startsWith(id + '\u0000') } }
                 @Composable
                 fun cardRow(cards: RowCards) = CardRow(
-                    title = row.title, rowId = id, cards = cards,
+                    title = row.title.resolve(), rowId = id, cards = cards,
                     claim = claimId == id, onClaimed = claimed,
                     restore = inRow(restore),
                     // Only a Continue watching card may be gone on return: the card now in its place takes focus.
@@ -300,7 +307,7 @@ internal fun VodBrowseContent(
                     is VodRowModel.Paged -> item(key = "row:$id") { cardRow(RowCards.of(row.items.collectAsLazyPagingItems())) }
                     is VodRowModel.Grid -> {
                         // The filtered grid's bar above says what it holds.
-                        item(key = "row:$id") { if (row.title != FILTERED_GRID_TITLE) RowTitle(row.title) }
+                        item(key = "row:$id") { if (row.id != FILTERED_GRID_ID) RowTitle(row.title.resolve()) }
                         val cards = gridCards
                         if (cards != null) {
                             items(chunkCount(cards.count), key = { "grid:$it" }) { chunk ->
@@ -311,7 +318,7 @@ internal fun VodBrowseContent(
                                             Box(Modifier.width(POSTER_WIDTH).aspectRatio(2f / 3f))
                                         } else {
                                             PosterCard(
-                                                title = card.title, logo = card.logo, subtitle = card.subtitle, fraction = card.fraction, badge = card.badge,
+                                                title = card.title, logo = card.logo, subtitle = card.subtitleText(rememberTexts()), fraction = card.fraction, badge = card.badge,
                                                 locked = LocalLockMarks.current.titleLocked(card),
                                                 onClick = { open(row, i, card) }, onLongClick = { longClick(row, i, card) },
                                                 modifier = Modifier.focusRequester(gridRequesters.requesterFor(cardId(id, card))),
@@ -332,32 +339,33 @@ internal fun VodBrowseContent(
         val card = t.card
         val inMyList = row is VodRowModel.MyList || KeyRef(card.playlistId, card.key) in myListKeys
         val choices = if (card.programme != null) {
-            listOf(ChannelOption(OPTION_CANCEL_REMINDER) { options = null; onCancelReminder(card) })
+            listOf(ChannelOption(stringResource(R.string.common_cancel_reminder_action)) { options = null; onCancelReminder(card) })
         } else buildList {
             if (row is VodRowModel.Continue) {
-                add(ChannelOption(OPTION_REMOVE_CONTINUE) { options = null; onDismissContinue(card) })
-                add(ChannelOption(OPTION_OPEN_PAGE) { options = null; openPage(row, t.index, card) })
+                add(ChannelOption(stringResource(R.string.vod_remove_continue_action)) { options = null; onDismissContinue(card) })
+                add(ChannelOption(stringResource(R.string.vod_open_page_action)) { options = null; openPage(row, t.index, card) })
             }
             if (inMyList) {
-                add(ChannelOption(OPTION_REMOVE_MY_LIST) { options = null; onSetInMyList(card, false) })
+                add(ChannelOption(stringResource(R.string.vod_remove_my_list_action)) { options = null; onSetInMyList(card, false) })
             } else {
-                add(ChannelOption(OPTION_ADD_MY_LIST) { options = null; onSetInMyList(card, true) })
+                add(ChannelOption(stringResource(R.string.vod_add_my_list_action)) { options = null; onSetInMyList(card, true) })
             }
-            if (canHide(row)) {
-                add(ChannelOption(OPTION_HIDE_CATEGORY) {
+            val category = (row as? VodRowModel.Paged)?.category
+            if (category != null) {
+                add(ChannelOption(stringResource(R.string.vod_hide_category_action)) {
                     hiddenFrom = rowId(row) to rows.indexOf(row)
-                    onHideCategory(row.title)
+                    onHideCategory(category)
                     options = null
                 })
                 if (marks.lockAvailable) {
-                    val locked = marks.categoryTitle(row.title)
-                    add(ChannelOption(if (locked) OPTION_UNLOCK_CATEGORY else OPTION_LOCK_CATEGORY) {
+                    val locked = marks.categoryTitle(category)
+                    add(ChannelOption(stringResource(if (locked) R.string.vod_unlock_category_action else R.string.vod_lock_category_action)) {
                         options = null
-                        onLockCategory(row.title, !locked)
+                        onLockCategory(category, !locked)
                     })
                 }
             }
-            if (hidden.isNotEmpty()) add(ChannelOption(OPTION_SHOW_HIDDEN) { options = null; listingHidden = true })
+            if (hidden.isNotEmpty()) add(ChannelOption(stringResource(R.string.vod_show_hidden_action)) { options = null; listingHidden = true })
         }
         ChannelOptionsDialog(card.title, choices) { options = null }
     }
@@ -369,8 +377,8 @@ internal fun VodBrowseContent(
     }
     if (listingHidden) {
         ChannelOptionsDialog(
-            title = OPTION_SHOW_HIDDEN,
-            options = hidden.map { c -> ChannelOption(c.title) { onShowCategory(c); listingHidden = false } },
+            title = stringResource(R.string.vod_show_hidden_action),
+            options = hidden.map { c -> ChannelOption(groupText(c.title).resolve(rememberTexts())) { onShowCategory(c); listingHidden = false } },
         ) { listingHidden = false }
     }
 }
@@ -380,7 +388,7 @@ internal fun VodBrowseContent(
 private fun FilterButtonRow(claim: Boolean, onClaimed: () -> Unit, onOpen: () -> Unit) {
     val requester = remember { FocusRequester() }
     ClaimFocus(claim, requester, onClaimed)
-    PillButton(label = SORT_FILTER_LABEL, selected = false, onClick = onOpen, modifier = Modifier.focusRequester(requester))
+    PillButton(label = stringResource(R.string.vod_sort_filter_action), selected = false, onClick = onOpen, modifier = Modifier.focusRequester(requester))
 }
 
 /** The line over the filtered grid: what it holds and how many, Sort & filter (focused on [claim]) and Clear. */
@@ -390,12 +398,12 @@ private fun FilterBarRow(bar: VodRowModel.FilterBar, claim: Boolean, onClaimed: 
     ClaimFocus(claim, requester, onClaimed)
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            listOf(bar.summary, "(${bar.count})").filter { it.isNotEmpty() }.joinToString(" "),
+            listOf(filterSummary(rememberTexts(), bar.filter, bar.genreNames), "(${bar.count})").filter { it.isNotEmpty() }.joinToString(" "),
             style = MaterialTheme.typography.titleMedium,
             color = Tokens.OnBackground,
         )
-        PillButton(label = SORT_FILTER_LABEL, selected = false, onClick = onOpen, modifier = Modifier.focusRequester(requester))
-        PillButton(label = CLEAR_FILTER_LABEL, selected = false, onClick = onClear)
+        PillButton(label = stringResource(R.string.vod_sort_filter_action), selected = false, onClick = onOpen, modifier = Modifier.focusRequester(requester))
+        PillButton(label = stringResource(R.string.vod_clear_action), selected = false, onClick = onClear)
     }
 }
 
@@ -423,9 +431,9 @@ private fun AllHiddenNote(onShowHidden: () -> Unit, onFocused: () -> Unit) {
     val requester = remember { FocusRequester() }
     RequestFocusOnOpen(requester)
     Column(Modifier.padding(top = 24.dp)) {
-        Text(ALL_HIDDEN_NOTE, style = MaterialTheme.typography.titleMedium, color = Tokens.Muted)
+        Text(stringResource(R.string.vod_all_hidden_note), style = MaterialTheme.typography.titleMedium, color = Tokens.Muted)
         PillButton(
-            label = OPTION_SHOW_HIDDEN,
+            label = stringResource(R.string.vod_show_hidden_action),
             selected = true,
             onFocus = onFocused,
             onClick = onShowHidden,
@@ -433,19 +441,6 @@ private fun AllHiddenNote(onShowHidden: () -> Unit, onFocused: () -> Unit) {
         )
     }
 }
-
-private fun canHide(row: VodRowModel) = row is VodRowModel.Paged && row.category != null
-
-const val OPTION_CANCEL_REMINDER = "Cancel reminder"
-const val OPTION_REMOVE_CONTINUE = "Remove from Continue watching"
-const val OPTION_OPEN_PAGE = "Open page"
-const val OPTION_ADD_MY_LIST = "Add to My list"
-const val OPTION_REMOVE_MY_LIST = "Remove from My list"
-const val OPTION_HIDE_CATEGORY = "Hide category"
-const val OPTION_LOCK_CATEGORY = "Lock category"
-const val OPTION_UNLOCK_CATEGORY = "Unlock category"
-const val OPTION_SHOW_HIDDEN = "Show hidden categories"
-const val ALL_HIDDEN_NOTE = "All categories are hidden"
 
 private fun chunkCount(cards: Int) = (cards + GRID_COLUMNS - 1) / GRID_COLUMNS
 
@@ -529,13 +524,13 @@ private fun CardRow(
                     Box(Modifier.width(POSTER_WIDTH).aspectRatio(2f / 3f))
                 } else if (card.programme != null) {
                     ProgrammeCard(
-                        channelLogo = card.logo, title = card.title, timeText = card.programme.timeText,
+                        channelLogo = card.logo, title = card.title, timeText = card.programme.timeText.resolve(),
                         onClick = { onOpen(i, card) }, onLongClick = { onLongClick(i, card) },
                         modifier = Modifier.focusRequester(requesters.requesterFor(cardId(rowId, card))),
                     )
                 } else {
                     PosterCard(
-                        title = card.title, logo = card.logo, subtitle = card.subtitle, fraction = card.fraction, badge = card.badge,
+                        title = card.title, logo = card.logo, subtitle = card.subtitleText(rememberTexts()), fraction = card.fraction, badge = card.badge,
                         locked = marks.titleLocked(card),
                         onClick = { onOpen(i, card) }, onLongClick = { onLongClick(i, card) },
                         modifier = Modifier.focusRequester(requesters.requesterFor(cardId(rowId, card))),
@@ -548,3 +543,6 @@ private fun CardRow(
 
 /** The requester kept for [key], made on first use (not composable, so it is not a remember-in-composition call). */
 internal fun MutableMap<String, FocusRequester>.requesterFor(key: String): FocusRequester = getOrPut(key) { FocusRequester() }
+
+/** A card's second line; on a Continue card it is the episode, whose stored default name is shown in the chosen language. */
+private fun PosterModel.subtitleText(t: Texts): String? = subtitle?.let { if (play != null) episodeNameText(it).resolve(t) else it }

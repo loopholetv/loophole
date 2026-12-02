@@ -24,6 +24,24 @@ class ReminderOverlayTest {
         return views.first { it !is Button }.textSize to views.filterIsInstance<Button>().first().textSize
     }
 
+    @Test fun buttonsAreFoundByTagWhateverTheirText() {
+        val card = ReminderOverlay(ApplicationProvider.getApplicationContext(), { _, _ -> }).build(prompt)
+
+        assertEquals("Watch", (card.findViewWithTag<View>("watch") as Button).text.toString())
+        assertEquals("Dismiss", (card.findViewWithTag<View>("dismiss") as Button).text.toString())
+    }
+
+    @Test fun theCardIsBuiltWithTheLocalizedContext() {
+        val base: android.content.Context = ApplicationProvider.getApplicationContext()
+        val built = ArrayList<android.content.Context>()
+        val overlay = ReminderOverlay(base, { _, _ -> }, localized = { c -> c.also { built += it } })
+
+        val card = overlay.build(prompt)
+
+        assertEquals(1, built.size)
+        assertEquals("Starts in 5 min on News One", textViews(card).first { it !is Button }.text.toString())
+    }
+
     @Test fun buttonsScaleLikeTheHeadline() {
         val (headline1, button1) = sizes(1f)
         val (headline2, button2) = sizes(1.3f)

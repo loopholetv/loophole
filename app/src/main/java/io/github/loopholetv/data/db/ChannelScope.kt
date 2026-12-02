@@ -1,5 +1,9 @@
 package io.github.loopholetv.data.db
 
+import io.github.loopholetv.i18n.groupText
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
+
 /**
  * The set of channels the guide lists and the player zaps through: every channel, the user's
  * favourites (in their order), or one playlist group.
@@ -53,8 +57,8 @@ fun channelScopeFromArg(arg: String?): ChannelScope = when {
  * What the guide and the player call [ChannelScope.All] and [ChannelScope.Favourites]. A group's
  * label can be renamed: use `ScopedChannels.label`; here it falls back to the original title.
  */
-fun ChannelScope.label(): String = when (this) {
-    ChannelScope.All -> "All channels"
-    ChannelScope.Favourites -> "Favourites"
-    is ChannelScope.Group -> title
+fun ChannelScope.label(): UiText = when (this) {
+    ChannelScope.All -> UiText.Res(R.string.common_all_channels)
+    ChannelScope.Favourites -> UiText.Res(R.string.common_favourites)
+    is ChannelScope.Group -> groupText(title)
 }

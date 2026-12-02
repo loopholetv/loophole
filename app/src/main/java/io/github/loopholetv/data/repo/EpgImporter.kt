@@ -8,7 +8,7 @@ import io.github.loopholetv.data.xmltv.XmltvProgramme
 import kotlinx.coroutines.CancellationException
 
 /** Thrown for a non-2xx guide download. */
-internal class EpgHttpException(val code: Int) : Exception("HTTP $code")
+internal class EpgHttpException(val code: Int) : Exception("HTTP $code") // not UI text
 
 /**
  * One EPG refresh's streaming half: feeds the sources' channels and programmes through the matcher

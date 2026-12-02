@@ -1,5 +1,9 @@
 package io.github.loopholetv.ui.player
 
+import java.util.Locale
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.R
+import androidx.annotation.StringRes
 import io.github.loopholetv.player.catchup.CatchupUi
 import io.github.loopholetv.ui.guide.GuideFormat
 import java.time.Duration
@@ -7,18 +11,18 @@ import java.time.Instant
 import kotlin.math.abs
 
 /** The buttons under the catch-up bar, in focus order. */
-enum class TransportButton(val label: String) {
-    PREVIOUS("Previous programme"),
-    REWIND("Rewind"),
-    PLAY_PAUSE("Play/Pause"),
-    FAST_FORWARD("Fast-forward"),
-    NEXT("Next programme"),
-    LIVE("Live"),
+enum class TransportButton(@StringRes val labelRes: Int) {
+    PREVIOUS(R.string.player_transport_previous_action),
+    REWIND(R.string.player_transport_rewind_action),
+    PLAY_PAUSE(R.string.player_transport_play_pause_action),
+    FAST_FORWARD(R.string.player_transport_fast_forward_action),
+    NEXT(R.string.player_transport_next_action),
+    LIVE(R.string.player_transport_live_action),
 }
 
 /** Everything the catch-up bar draws, already formatted. */
 data class CatchupBarUi(
-    val title: String,
+    val title: UiText,
     val times: String,
     val elapsed: String,
     val total: String,
@@ -43,7 +47,7 @@ fun catchupBarUi(c: CatchupUi, format: GuideFormat): CatchupBarUi {
 
     val pending = c.pendingTarget
     return CatchupBarUi(
-        title = p.title ?: "No information",
+        title = p.title?.let(UiText::Raw) ?: UiText.Res(R.string.common_no_information),
         times = "${format.time(p.start)}–${format.time(p.stop)}",
         elapsed = durationText(Duration.between(p.start, c.position)),
         total = durationText(Duration.between(p.start, p.stop)),
@@ -62,7 +66,8 @@ fun durationText(d: Duration): String {
     val h = s / 3600
     val m = (s % 3600) / 60
     val sec = s % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    // Bar times always use 0-9, whatever digits the language writes.
+    return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, sec) else String.format(Locale.ROOT, "%d:%02d", m, sec) // fixed digits
 }
 
 internal fun signedDurationText(d: Duration): String {

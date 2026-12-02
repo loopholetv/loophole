@@ -1,5 +1,8 @@
 package io.github.loopholetv.ui.recordings
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.UiText
 import android.app.Application
 import androidx.media3.common.Player
 import androidx.room.Room
@@ -99,7 +102,7 @@ class RecordingPlayerViewModelTest {
             _state.value = PlaybackState.Playing(VOD_CHANNEL_ID, StreamTags.NONE)
         }
         fun ended() { _mode.value = (_mode.value as PlayMode.Vod).copy(ended = true) }
-        fun fail() { _state.value = PlaybackState.Error(VOD_CHANNEL_ID, "can't play") }
+        fun fail() { _state.value = PlaybackState.Error(VOD_CHANNEL_ID, UiText.Raw("can't play")) }
     }
 
     private class Rig(val playback: FakePlayback, val vm: RecordingPlayerViewModel, val events: MutableList<RecordingPlayerEvent>)
@@ -251,7 +254,7 @@ class RecordingPlayerViewModelTest {
             passTime(r, 2_500)
         }
         assertTrue(r.playback.opened.size < 100)
-        assertEquals("can't play", r.vm.error.value)
+        assertEquals("can't play", r.vm.error.value?.resolve(EnglishTexts))
     }
 
     @Test fun endedAfterDoneStops() = runTest(dispatcher) {
@@ -337,7 +340,7 @@ class RecordingPlayerViewModelTest {
         val id = insert(row())
         val r = rig(id, url = null)
         assertEquals(0, r.playback.opened.size)
-        assertEquals("Can't play this recording right now.", r.vm.error.value)
+        assertEquals("Can't play this recording right now.", r.vm.error.value?.resolve(EnglishTexts))
         r.vm.onBack()
         runCurrent()
         assertEquals(listOf<RecordingPlayerEvent>(RecordingPlayerEvent.Exit), r.events)
@@ -371,7 +374,7 @@ class RecordingPlayerViewModelTest {
         val r = rig(id, channelLocked = { p, k, n -> asked += Triple(p, k, n); true })
         assertEquals(listOf(Triple<Long?, String?, String>(1L, "c1", "News")), asked)
         assertTrue(r.playback.opened.isEmpty())
-        assertEquals(CANT_PLAY_RECORDING, r.vm.error.value)
+        assertEquals("Can't play this recording right now.", r.vm.error.value?.resolve(EnglishTexts))
     }
 
     @Test fun lockedRemoteRecordingIsMatchedByChannelName() = runTest(dispatcher) {

@@ -35,12 +35,6 @@ import kotlinx.coroutines.delay
 
 data class ChannelOption(val label: String, val onClick: () -> Unit)
 
-const val OPTION_ADD_FAVOURITE = "Add to favourites"
-const val OPTION_REMOVE_FAVOURITE = "Remove from favourites"
-const val OPTION_MOVE = "Move"
-const val OPTION_RECORD_NOW = "Record now"
-const val OPTION_STOP_RECORDING = "Stop recording"
-
 /** The options panel's title for [channel]: its name, with the number the guide shows when [showNumber]. */
 fun channelOptionsTitle(channel: ChannelEntity, showNumber: Boolean): String =
     numberedName(channel.guideNumber, channel.displayName, showNumber)

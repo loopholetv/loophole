@@ -9,19 +9,19 @@ import java.io.IOException
 import java.io.OutputStream
 
 /** The storage has no room left (local disk or a share). Not an [IOException], so a read loop never swallows it. */
-class StorageFullException(cause: Throwable? = null) : RuntimeException("Storage is full", cause)
+class StorageFullException(cause: Throwable? = null) : RuntimeException("Storage is full", cause) // not UI text
 
 /** A write to the storage failed for a reason other than space; it may come back (a network blip). */
-class StorageWriteException(cause: Throwable? = null) : RuntimeException("Couldn't write to the storage", cause)
+class StorageWriteException(cause: Throwable? = null) : RuntimeException("Couldn't write to the storage", cause) // not UI text
 
 /** The storage stayed unreachable for the whole retry period. */
-internal class StorageUnreachableException : RuntimeException("The storage stopped responding")
+internal class StorageUnreachableException : RuntimeException("The storage stopped responding") // not UI text
 
 private const val MAX_CAUSE_DEPTH = 8
 
 internal fun isNoSpace(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(MAX_CAUSE_DEPTH).any {
     val m = it.message.orEmpty()
-    m.contains("ENOSPC") || m.contains("No space", ignoreCase = true) ||
+    m.contains("ENOSPC") || m.contains("No space", ignoreCase = true) || // not UI text
         (it is SMBApiException && it.status == NtStatus.STATUS_DISK_FULL) ||
         (it is NfsException && (it.status == NfsStatus.NFS3ERR_NOSPC || it.status == NfsStatus.NFS3ERR_DQUOT))
 }

@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.backup
 
+import io.github.loopholetv.i18n.UiText
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,12 +26,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.EnglishTexts
 
 @RunWith(AndroidJUnit4::class)
 class BackupScreensTest {
     @get:Rule val compose = createComposeRule()
 
-    private val folder = BackupTarget.Folder(File("/storage/emulated/0/Android/data/app/files"), "Loophole folder")
+    private val folder = BackupTarget.Folder(File("/storage/emulated/0/Android/data/app/files"))
 
     @Test fun generalPageHasSystemRowsInOrder() {
         var backUp = 0
@@ -147,7 +150,7 @@ class BackupScreensTest {
 
     @Test fun storedDriveShowsItsNameAndIsChosen() {
         var chosen: BackupTarget? = null
-        val usb = BackupTarget.UsbTree(Uri.parse("content://tree/1"), "Kingston")
+        val usb = BackupTarget.UsbTree(Uri.parse("content://tree/1"), UiText.Raw("Kingston"))
         compose.setContent {
             SaveTargetsList(
                 targets = listOf(usb, BackupTarget.Downloads, folder),
@@ -161,13 +164,13 @@ class BackupScreensTest {
     }
 
     @Test fun onlyTheLoopholeFolderWarnsAboutUninstall() {
-        assertEquals("${folder.dir.path}\nRemoved if Loophole is uninstalled", saveTargetDetail(folder))
-        assertEquals(null, saveTargetDetail(BackupTarget.Downloads))
-        assertEquals(null, saveTargetDetail(BackupTarget.UsbTree(Uri.parse("content://tree/1"), "Kingston")))
+        assertEquals("${folder.dir.path}\nRemoved if Loophole is uninstalled", saveTargetDetail(EnglishTexts, folder))
+        assertEquals(null, saveTargetDetail(EnglishTexts, BackupTarget.Downloads))
+        assertEquals(null, saveTargetDetail(EnglishTexts, BackupTarget.UsbTree(Uri.parse("content://tree/1"), UiText.Raw("Kingston"))))
     }
 
     @Test fun restoreBrowserPointsToThePhonePage() {
-        assertEquals("Can't see your backup? Use Restore backup on the phone page.", RESTORE_BROWSER_HINT)
+        assertEquals("Can't see your backup? Use Restore backup on the phone page.", EnglishTexts.get(R.string.backup_browser_hint))
     }
 }
 

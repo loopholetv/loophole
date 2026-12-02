@@ -735,7 +735,7 @@ class CastHost(
             if (from == null) {
                 res.start(200, TS_TYPE)
             } else {
-                res.start(206, TS_TYPE, headers = mapOf("Content-Range" to "bytes $from-*/*"))
+                res.start(206, TS_TYPE, headers = mapOf("Content-Range" to "bytes $from-*/*")) // not UI text
             }
             val buf = ByteArray(PUMP_BYTES)
             try {
@@ -843,7 +843,7 @@ class CastHost(
             if (head.isEmpty()) return true
             if (contentType.startsWith("text/") || "json" in contentType || "html" in contentType) return true
             val text = String(head, Charsets.ISO_8859_1).trimStart().lowercase()
-            return text.startsWith("<!doctype html") || text.startsWith("<html") ||
+            return text.startsWith("<!doctype html") || text.startsWith("<html") || // not UI text
                 text.startsWith("{") || text.startsWith("[")
         }
 

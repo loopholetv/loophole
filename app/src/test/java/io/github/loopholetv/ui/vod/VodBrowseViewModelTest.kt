@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.EpisodeEntity
@@ -87,7 +89,7 @@ class VodBrowseViewModelTest {
 
         val rows = browse(VodKind.MOVIE).loaded()
 
-        assertEquals(listOf("Recently added", "Action", "Drama"), rows.map { it.title })
+        assertEquals(listOf("Recently added", "Action", "Drama"), rows.map { it.title.resolve(EnglishTexts) })
         assertTrue(rows[0] is VodRowModel.Recent)
         assertEquals(listOf("f1"), (rows[0] as VodRowModel.Recent).cards.map { it.key })
         assertEquals("Action", (rows[1] as VodRowModel.Paged).category)
@@ -117,7 +119,7 @@ class VodBrowseViewModelTest {
 
         val rows = browse(VodKind.MOVIE).loaded()
 
-        assertEquals(listOf("Action"), rows.map { it.title })
+        assertEquals(listOf("Action"), rows.map { it.title.resolve(EnglishTexts) })
     }
 
     @Test fun seriesUsesGridAboveThreshold() = runTest {
@@ -126,7 +128,7 @@ class VodBrowseViewModelTest {
 
         val rows = browse(VodKind.EPISODE).loaded()
 
-        assertEquals(listOf("All shows"), rows.map { it.title })
+        assertEquals(listOf("All shows"), rows.map { it.title.resolve(EnglishTexts) })
         assertTrue(rows[0] is VodRowModel.Grid)
     }
 
@@ -136,7 +138,7 @@ class VodBrowseViewModelTest {
 
         val rows = browse(VodKind.EPISODE).loaded()
 
-        assertEquals(listOf("All shows", "Crime"), rows.map { it.title })
+        assertEquals(listOf("All shows", "Crime"), rows.map { it.title.resolve(EnglishTexts) })
         assertEquals(null, (rows[0] as VodRowModel.Paged).category)
     }
 
@@ -194,7 +196,7 @@ class VodBrowseViewModelTest {
 
         val rows = browse(VodKind.MOVIE).loaded()
 
-        assertEquals(listOf(CONTINUE_ROW_TITLE, MY_LIST_ROW_TITLE, "Recently added", "Action", "Drama"), rows.map { it.title })
+        assertEquals(listOf("Continue watching", "My list", "Recently added", "Action", "Drama"), rows.map { it.title.resolve(EnglishTexts) })
         assertTrue(rows[0] is VodRowModel.Continue)
         assertTrue(rows[1] is VodRowModel.MyList)
         assertEquals(listOf("f3"), (rows[1] as VodRowModel.MyList).cards.map { it.key })
@@ -206,7 +208,7 @@ class VodBrowseViewModelTest {
 
         val rows = browse(VodKind.MOVIE).loaded()
 
-        assertEquals(listOf("Action"), rows.map { it.title })
+        assertEquals(listOf("Action"), rows.map { it.title.resolve(EnglishTexts) })
     }
 
     @Test fun continueCardCarriesPlayAndCaption() = runTest {
@@ -235,7 +237,7 @@ class VodBrowseViewModelTest {
 
         vm.dismissContinue(card)
 
-        assertEquals(listOf("Action"), vm.rows.first { r -> r.none { it is VodRowModel.Continue } }.map { it.title })
+        assertEquals(listOf("Action"), vm.rows.first { r -> r.none { it is VodRowModel.Continue } }.map { it.title.resolve(EnglishTexts) })
     }
 
     private fun reminder(id: Long, playlist: Long, startMin: Long, lengthMin: Long = 60) = io.github.loopholetv.data.db.ReminderEntity(
@@ -279,7 +281,7 @@ class VodBrowseViewModelTest {
 
         val row = vm.rows.first { r -> r.any { it is VodRowModel.MyList } }.first() as VodRowModel.MyList
 
-        assertEquals(MY_LIST_ROW_TITLE, row.title)
+        assertEquals("My list", row.title.resolve(EnglishTexts))
         assertEquals(listOf("Show 1"), row.cards.map { it.title })
     }
 
@@ -358,7 +360,7 @@ class VodBrowseViewModelTest {
         val rows = filtering(VodKind.MOVIE).loaded()
 
         assertTrue(rows[0] is VodRowModel.FilterButton)
-        assertEquals(listOf("Recently added", "Action", "Drama"), rows.drop(1).map { it.title })
+        assertEquals(listOf("Recently added", "Action", "Drama"), rows.drop(1).map { it.title.resolve(EnglishTexts) })
     }
 
     @Test fun detailsWithoutAKeyStillShowTheButton() = runTest {
@@ -377,7 +379,7 @@ class VodBrowseViewModelTest {
 
         val rows = filtering(VodKind.MOVIE, hasKey = false).loaded()
 
-        assertEquals(listOf("Action"), rows.map { it.title })
+        assertEquals(listOf("Action"), rows.map { it.title.resolve(EnglishTexts) })
         assertTrue(rows.none { it is VodRowModel.FilterButton })
     }
 
@@ -393,7 +395,7 @@ class VodBrowseViewModelTest {
 
         val rows = vm.rows.first { r -> r.any { it is VodRowModel.FilterBar } }
         assertEquals(2, rows.size)
-        assertEquals(VodRowModel.FilterBar("by title", 2), rows[0])
+        assertEquals(VodRowModel.FilterBar(VodFilter(sort = VodSort.TITLE), emptyMap(), 2), rows[0])
         assertTrue(rows[1] is VodRowModel.Grid)
         assertEquals(VodSort.TITLE, vm.filter.value.sort)
     }
@@ -411,7 +413,7 @@ class VodBrowseViewModelTest {
         val again = filtering(VodKind.MOVIE, store)
 
         val rows = again.rows.first { r -> r.any { it is VodRowModel.FilterBar } }
-        assertEquals(VodRowModel.FilterBar("★7+", 0), rows[0])
+        assertEquals(VodRowModel.FilterBar(VodFilter(rating = RatingMin.SEVEN), emptyMap(), 0), rows[0])
         assertEquals(RatingMin.SEVEN, again.filter.first { it.rating == RatingMin.SEVEN }.rating)
     }
 
@@ -427,7 +429,7 @@ class VodBrowseViewModelTest {
         vm.clearFilter()
 
         val rows = vm.rows.first { r -> r.any { it is VodRowModel.FilterButton } }
-        assertEquals(listOf("Action", "Drama"), rows.drop(1).map { it.title })
+        assertEquals(listOf("Action", "Drama"), rows.drop(1).map { it.title.resolve(EnglishTexts) })
         assertEquals(VodFilter(), vm.filter.value)
         assertEquals(VodFilter(), store.vodFilter(TitleKind.FILM).first { it.isDefault })
     }

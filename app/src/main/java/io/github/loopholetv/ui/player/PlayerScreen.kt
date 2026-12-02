@@ -1,6 +1,11 @@
 package io.github.loopholetv.ui.player
 
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.TextStyle
+import io.github.loopholetv.i18n.byLayout
+import io.github.loopholetv.i18n.resolve
 import androidx.annotation.OptIn
+import androidx.compose.ui.res.stringResource
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import android.content.ActivityNotFoundException
@@ -58,19 +63,19 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.LoopholeApp
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.db.ChannelScope
 import io.github.loopholetv.data.db.ref
 import io.github.loopholetv.data.repo.ChannelPlaybackPrefs
+import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.player.ExternalPlayers
 import io.github.loopholetv.player.enterPictureInPicture
 import io.github.loopholetv.player.rememberInPictureInPicture
 import io.github.loopholetv.ui.common.ChannelOption
 import io.github.loopholetv.ui.common.ChannelOptionsDialog
 import io.github.loopholetv.ui.common.KeyPhase
-import io.github.loopholetv.ui.common.OPTION_ADD_FAVOURITE
-import io.github.loopholetv.ui.common.OPTION_REMOVE_FAVOURITE
 import io.github.loopholetv.ui.common.channelOptionsTitle
 import io.github.loopholetv.ui.guide.GuideFormat
 import io.github.loopholetv.ui.guide.rememberGuideFormat
@@ -326,13 +331,13 @@ fun PlayerScreen(
                 ChannelOptionsDialog(
                     title = channelOptionsTitle(c, LocalAppearance.current.showNumbers),
                     options = listOf(
-                        ChannelOption(if (favourite) OPTION_REMOVE_FAVOURITE else OPTION_ADD_FAVOURITE) {
+                        ChannelOption(stringResource(if (favourite) R.string.common_remove_favourite_action else R.string.common_add_favourite_action)) {
                             vm.dismissOptions()
                             vm.toggleFavourite(c)
                         },
                     // The player shows only visible channels, and has no move mode.
                     ) + channelEditOptions(
-                        c, hidden = false, canMove = false, playback = rememberChannelPlayback(c) ?: ChannelPlaybackPrefs.NONE,
+                        rememberTexts(), c, hidden = false, canMove = false, playback = rememberChannelPlayback(c) ?: ChannelPlaybackPrefs.NONE,
                         locked = lockMarks.channel(c.playlistId, c.key), lockAvailable = lockMarks.lockAvailable,
                     ) { edit -> vm.pickEdit(c, edit) },
                     onDismiss = vm::dismissOptions,
@@ -363,12 +368,12 @@ fun PlayerScreen(
                 val place = if (u.overlayVisible || u.bannerVisible) Modifier.align(Alignment.TopCenter).padding(top = 110.dp) else Modifier.align(Alignment.Center)
                 if (archiveFailed) {
                     ErrorCard(
-                        ARCHIVE_FAILED, onRetry = vm::retryArchive, focus = retryFocus, modifier = place,
-                        detail = ARCHIVE_FAILED_DETAIL, onWatchLive = vm::watchLive,
+                        stringResource(R.string.player_archive_failed), onRetry = vm::retryArchive, focus = retryFocus, modifier = place,
+                        detail = stringResource(R.string.player_archive_failed_detail), onWatchLive = vm::watchLive,
                         onWatchLiveFocused = { watchLiveFocused = it },
                     )
                 } else {
-                    u.error?.let { ErrorCard(it, onRetry = vm::retry, focus = retryFocus, modifier = place) }
+                    u.error?.let { ErrorCard(it.resolve(), onRetry = vm::retry, focus = retryFocus, modifier = place) }
                 }
             }
             // Below the clock while the top bar shows; a number being typed goes under it.
@@ -377,7 +382,7 @@ fun PlayerScreen(
             // Top right, first; the casting label and a typed number sit under it.
             if (recording) {
                 Text(
-                    text = REC_BADGE,
+                    text = stringResource(R.string.player_recording_badge),
                     style = MaterialTheme.typography.labelLarge,
                     color = Tokens.Error,
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = labelTop, end = 48.dp),
@@ -393,9 +398,11 @@ fun PlayerScreen(
             }
             val castingLabelSpace = if (castingMarkerExpanded) CASTING_LABEL_SPACE else CASTING_DOT_SPACE
             u.numberEntry?.let {
+                // Digits are typed left to right in every language.
                 Text(
                     text = it,
                     fontSize = 64.sp,
+                    style = TextStyle(textDirection = TextDirection.Ltr),
                     color = Tokens.OnBackground,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -409,7 +416,7 @@ fun PlayerScreen(
             }
             u.message?.let {
                 Text(
-                    text = it,
+                    text = it.resolve(),
                     style = MaterialTheme.typography.titleLarge,
                     color = Tokens.OnBackground,
                     modifier = Modifier
@@ -480,7 +487,7 @@ internal fun Overlay(
     Box(Modifier.fillMaxSize()) {
         if (info) {
             OverlayTopBar(
-                group = ui.groupLabel,
+                group = ui.groupLabel.resolve(),
                 clock = ui.clock,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -546,15 +553,15 @@ private fun ErrorCard(
             .background(Tokens.SurfaceRaised, RoundedCornerShape(12.dp))
             .padding(28.dp),
     ) {
-        Text(message, style = MaterialTheme.typography.titleMedium, color = Tokens.OnBackground, textAlign = TextAlign.Center)
+        Text(message, style = MaterialTheme.typography.titleMedium.byLayout(), color = Tokens.OnBackground, textAlign = TextAlign.Center)
         detail?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = Tokens.Muted, textAlign = TextAlign.Center)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(onClick = onRetry, modifier = Modifier.focusRequester(focus)) { Text("Try again") }
+            Button(onClick = onRetry, modifier = Modifier.focusRequester(focus)) { Text(stringResource(R.string.common_try_again_action)) }
             onWatchLive?.let {
                 Button(onClick = it, modifier = Modifier.onFocusChanged { f -> onWatchLiveFocused(f.isFocused) }) {
-                    Text("Watch live")
+                    Text(stringResource(R.string.player_watch_live_action))
                 }
             }
         }

@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.loopholetv.data.db.AppDatabase
@@ -102,21 +104,21 @@ class ShowViewModelTest {
         insertShow("s", listOf(ep("a", 1, 1)))
         insertShow("t", (1..24).map { ep("t$it", 1 + it / 9, it, show = "t", position = it) })
 
-        assertEquals("1 season · 1 episode", vm("s").loaded().summary)
-        assertEquals("3 seasons · 24 episodes", vm("t").loaded().summary)
+        assertEquals("1 season · 1 episode", vm("s").loaded().summary.resolve(EnglishTexts))
+        assertEquals("3 seasons · 24 episodes", vm("t").loaded().summary.resolve(EnglishTexts))
     }
 
     @Test fun summaryLeavesOutSeasonsWhenThereAreNoneNumbered() = runTest {
         insertShow("s", listOf(ep("a", null, null), ep("b", null, null, position = 1)))
 
-        assertEquals("2 episodes", vm().loaded().summary)
+        assertEquals("2 episodes", vm().loaded().summary.resolve(EnglishTexts))
     }
 
     @Test fun tabsSortedOtherLast() = runTest {
         insertShow("s", listOf(ep("x", null, null), ep("b", 2, 1), ep("a", 1, 1)))
         val ui = vm().loaded()
 
-        assertEquals(listOf("Season 1", "Season 2", "Other"), ui.tabs)
+        assertEquals(listOf("Season 1", "Season 2", "Other"), ui.tabs.map { it.resolve(EnglishTexts) })
     }
 
     @Test fun opensOnContinueSeason() = runTest {
@@ -141,27 +143,27 @@ class ShowViewModelTest {
 
         assertEquals(2, ui.selectedTab)
         assertEquals(listOf("x"), ui.episodes.map { it.key })
-        assertEquals("", ui.episodes.single().label)
+        assertNull(ui.episodes.single().label)
     }
 
     @Test fun continueLabelForStartedAndFresh() = runTest {
         insertShow("s", listOf(ep("a", 1, 1), ep("b", 1, 2, position = 1), ep("n", null, null, position = 2)))
 
-        assertEquals("Play S1 E1", vm().loaded().continueLabel)
+        assertEquals("Play S1 E1", vm().loaded().continueLabel?.resolve(EnglishTexts))
 
         progress("b", positionMs = 120_000)
         val started = vm().ui.first { it?.continueKey == "b" }!!
-        assertEquals("Continue S1 E2", started.continueLabel)
+        assertEquals("Continue S1 E2", started.continueLabel?.resolve(EnglishTexts))
 
         progress("n", positionMs = 60_000, at = 5)
         val unnumbered = vm().ui.first { it?.continueKey == "n" }!!
-        assertEquals("Continue Name n", unnumbered.continueLabel)
+        assertEquals("Continue Name n", unnumbered.continueLabel?.resolve(EnglishTexts))
     }
 
     @Test fun unnumberedFreshEpisodeSaysPlayAndItsName() = runTest {
         insertShow("s", listOf(ep("n", null, null)))
 
-        assertEquals("Play Name n", vm().loaded().continueLabel)
+        assertEquals("Play Name n", vm().loaded().continueLabel?.resolve(EnglishTexts))
     }
 
     @Test fun episodeRowsShowProgress() = runTest {
@@ -170,7 +172,7 @@ class ShowViewModelTest {
         progress("b", positionMs = 250_000, durationMs = 1_000_000, at = 2)
         val rows = vm().ui.first { it?.episodes?.any { r -> r.fraction != null } == true }!!.episodes
 
-        assertEquals(listOf("E1", "E2", "E3"), rows.map { it.label })
+        assertEquals(listOf("E1", "E2", "E3"), rows.map { it.label?.resolve(EnglishTexts) })
         assertTrue(rows[0].watched)
         assertNull(rows[0].fraction)
         assertEquals(0.25f, rows[1].fraction!!, 0.001f)
@@ -239,7 +241,7 @@ class ShowViewModelTest {
 
         assertEquals("The Show (TMDB)", ui.name)
         assertEquals("https://image.tmdb.org/t/p/w342/s.jpg", ui.logo)
-        assertEquals("2008 · 5 seasons · ★ 9.0", formatMeta(ui.details!!))
+        assertEquals("2008 · 5 seasons · ★ 9.0", formatMeta(EnglishTexts, ui.details!!))
         assertEquals(listOf("A", "B"), ui.details!!.cast)
     }
 
@@ -255,13 +257,13 @@ class ShowViewModelTest {
 
         assertEquals("Pilot", rows[0].tmdbTitle)
         assertEquals("It begins.", rows[0].plot)
-        assertEquals("S1 E1 · Pilot", rows[0].heading)
+        assertEquals("S1 E1 · Pilot", rows[0].heading.resolve(EnglishTexts))
         // A blank TMDB title and an episode number TMDB lacks keep the playlist's name.
         assertNull(rows[1].tmdbTitle)
-        assertEquals("Name b", rows[1].heading)
+        assertEquals("Name b", rows[1].heading.resolve(EnglishTexts))
         assertNull(rows[2].tmdbTitle)
         assertNull(rows[2].plot)
-        assertEquals("Name c", rows[2].heading)
+        assertEquals("Name c", rows[2].heading.resolve(EnglishTexts))
     }
 
     @Test fun episodeWithoutTmdbRowKeepsRawName() = runTest {
@@ -271,7 +273,7 @@ class ShowViewModelTest {
 
         assertNull(row.tmdbTitle)
         assertNull(row.plot)
-        assertEquals("Name x", row.heading)
+        assertEquals("Name x", row.heading.resolve(EnglishTexts))
     }
 
     @Test fun showRejectDetailsRevertsToPlaylistData() = runTest {
@@ -284,7 +286,7 @@ class ShowViewModelTest {
         val ui = model.ui.first { it != null && it.details == null }!!
 
         assertEquals("The Show", ui.name)
-        assertEquals("1 season · 1 episode", ui.summary)
+        assertEquals("1 season · 1 episode", ui.summary.resolve(EnglishTexts))
         assertNull(ui.episodes.single().tmdbTitle)
         assertEquals(MatchState.REJECTED, db.tmdbDao().match(playlist, TitleKind.SHOW, "s")!!.state)
     }
@@ -295,7 +297,7 @@ class ShowViewModelTest {
 
         assertNull(ui.details)
         assertEquals("The Show", ui.name)
-        assertEquals("Name a", ui.episodes.single().heading)
+        assertEquals("Name a", ui.episodes.single().heading.resolve(EnglishTexts))
     }
 
     // --- Xtream shows: episodes fetched when the page opens ---
@@ -455,7 +457,7 @@ class ShowViewModelTest {
         val ui = xvm(p).ui.first { it?.details != null }!!
         val d = ui.details!!
 
-        assertEquals("2008 · ★ 8.9 · Drama, Crime", formatMeta(d))
+        assertEquals("2008 · ★ 8.9 · Drama, Crime", formatMeta(EnglishTexts, d))
         assertEquals("A teacher turns.", d.overview)
         assertEquals(listOf("Bryan Cranston", "Aaron Paul"), d.cast)
         assertEquals("https://img.test/bd.jpg", d.backdropUrl)
@@ -480,7 +482,7 @@ class ShowViewModelTest {
 
         val d = vm().ui.first { it?.details?.fromTmdb == true }!!.details!!
 
-        assertEquals("2008 · 5 seasons · ★ 9.0", formatMeta(d))
+        assertEquals("2008 · 5 seasons · ★ 9.0", formatMeta(EnglishTexts, d))
         assertEquals("A teacher turns.", d.overview)
     }
 

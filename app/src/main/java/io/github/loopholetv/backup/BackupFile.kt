@@ -193,15 +193,15 @@ object BackupFile {
             while (r.hasNext()) {
                 when (r.nextName()) {
                     "createdAt" -> {
-                        if (createdAt != null) throw JsonDataException("repeated createdAt")
+                        if (createdAt != null) throw JsonDataException("repeated createdAt") // not UI text
                         createdAt = Instant.parse(r.infoString())
                     }
                     "tvName" -> {
-                        if (tvName != null) throw JsonDataException("repeated tvName")
+                        if (tvName != null) throw JsonDataException("repeated tvName") // not UI text
                         tvName = r.infoString()
                     }
                     "bundle" -> {
-                        if (sawBundle) throw JsonDataException("repeated bundle")
+                        if (sawBundle) throw JsonDataException("repeated bundle") // not UI text
                         sawBundle = true
                         if (stage == null) {
                             inspectBundle(r)?.let { return it }
@@ -216,14 +216,14 @@ object BackupFile {
                             }
                         }
                     }
-                    "format", "version" -> throw JsonDataException("repeated key")
+                    "format", "version" -> throw JsonDataException("repeated key") // not UI text
                     else -> r.skipValue()
                 }
             }
             r.endObject()
             val info = BackupInfo(createdAt ?: return fail(bundle), tvName ?: return fail(bundle), encrypted)
             if (stage == null) return if (sawBundle) BackupRead.Info(info) else BackupRead.NotBackup
-            if (r.peek() != JsonReader.Token.END_DOCUMENT) throw JsonDataException("trailing data")
+            if (r.peek() != JsonReader.Token.END_DOCUMENT) throw JsonDataException("trailing data") // not UI text
             return BackupRead.Contents(info, bundle ?: return BackupRead.NotBackup)
         } catch (e: Exception) {
             // The bundle read so far is dropped, whatever went wrong after it.
@@ -261,13 +261,13 @@ object BackupFile {
      * text, so a crafted file can't make the TV load a huge value.
      */
     private fun JsonReader.infoString(): String {
-        if (peek() != JsonReader.Token.STRING) throw JsonDataException("expected a string")
+        if (peek() != JsonReader.Token.STRING) throw JsonDataException("expected a string") // not UI text
         val raw = nextSource().use { source ->
-            if (source.request(MAX_INFO_RAW_BYTES + 1)) throw JsonDataException("value too long")
+            if (source.request(MAX_INFO_RAW_BYTES + 1)) throw JsonDataException("value too long") // not UI text
             source.readByteString()
         }
         val text = JsonReader.of(Buffer().write(raw)).nextString()
-        if (text.length > MAX_INFO_CHARS) throw JsonDataException("value too long")
+        if (text.length > MAX_INFO_CHARS) throw JsonDataException("value too long") // not UI text
         return text
     }
 

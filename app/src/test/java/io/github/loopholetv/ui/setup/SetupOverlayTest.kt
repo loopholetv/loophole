@@ -115,11 +115,11 @@ class SetupOverlayTest {
         setup.state.value = SetupState.ShowingCode("4821", "Living room", expiresAtMs = 60_000)
         compose.waitForIdle()
         compose.onNodeWithTag(SETUP_OVERLAY_TAG).assertDoesNotExist()
-        compose.onNodeWithText(showCodeText("Living room")).assertDoesNotExist()
+        compose.onNodeWithText("Enter this code on Living room to copy its setup here.").assertDoesNotExist()
 
         inPip.value = false
         compose.waitForIdle()
-        compose.onNodeWithText(showCodeText("Living room")).assertIsDisplayed()
+        compose.onNodeWithText("Enter this code on Living room to copy its setup here.").assertIsDisplayed()
     }
 
     @Test

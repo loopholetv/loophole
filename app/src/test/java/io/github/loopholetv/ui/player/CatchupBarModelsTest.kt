@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.player
 
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.player.catchup.CatchupUi
 import io.github.loopholetv.player.catchup.ProgrammeSpan
 import io.github.loopholetv.ui.guide.GuideFormat
@@ -34,7 +36,7 @@ class CatchupBarModelsTest {
 
     @Test fun barUiFromCatchup() {
         val bar = catchupBarUi(ui(position = start.plusSeconds(754)), format)
-        assertEquals("News", bar.title)
+        assertEquals(UiText.Raw("News"), bar.title)
         assertEquals("20:00–21:00", bar.times)
         assertEquals("12:34", bar.elapsed)
         assertEquals("1:00:00", bar.total)
@@ -63,7 +65,8 @@ class CatchupBarModelsTest {
     }
 
     @Test fun noInformationTitle() {
-        assertEquals("No information", catchupBarUi(ui(title = null), format).title)
+        assertEquals(UiText.Res(R.string.common_no_information), catchupBarUi(ui(title = null), format).title)
+        assertEquals(UiText.Raw("News"), catchupBarUi(ui(), format).title)
     }
 
     @Test fun behindLiveFollowsPositionAndPausedLive() {

@@ -248,7 +248,8 @@ class RecordingRunner(
             // A RECORDING row nobody runs (after a restart) is picked up where it was.
             if (row == null || (row.state != RecordingState.SCHEDULED && row.state != RecordingState.RECORDING)) return
             run = Run(row.state == RecordingState.RECORDING)
-            service.started(id, lockDao.notificationTitle(row))
+            val locked = lockDao.notificationLocked(row)
+            service.started(id, if (locked) "" else row.title, locked)
             announced = true
             end = body(row, run, fromArchive)
         } catch (e: CancellationException) {
@@ -410,10 +411,10 @@ class RecordingRunner(
         val total = Duration.between(span.from, span.until)
         if (recorded.toMillis() >= total.toMillis() - ARCHIVE_END_SLACK_MS) {
             ended.set(true)
-            throw IOException("The archive ended")
+            throw IOException("The archive ended") // not UI text
         }
         val from = if (recorded.toMillis() < OFFSET_IGNORED_MS) span.from else span.from.plus(recorded)
-        return resolver.resolveArchive(channel, ArchiveRequest(from, span.until), now) ?: throw IOException("No archive")
+        return resolver.resolveArchive(channel, ArchiveRequest(from, span.until), now) ?: throw IOException("No archive") // not UI text
     }
 
     private suspend fun openSink(row: RecordingEntity, run: Run, store: RecordingStorage, firstBytes: AtomicBoolean): RecordSink {

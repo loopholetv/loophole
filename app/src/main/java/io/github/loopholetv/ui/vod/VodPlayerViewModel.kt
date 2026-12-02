@@ -1,7 +1,9 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.episodeNameText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.loopholetv.R
 import io.github.loopholetv.data.settings.AspectMode
 import io.github.loopholetv.data.db.failClosed
 import io.github.loopholetv.data.vod.SAVE_INTERVAL_MS
@@ -11,13 +13,14 @@ import io.github.loopholetv.data.vod.VodProgressRepository
 import io.github.loopholetv.data.vod.VodRef
 import io.github.loopholetv.data.vod.WATCHED_FRACTION
 import io.github.loopholetv.data.vod.resumeFrom
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.player.PlayerTracks
 import io.github.loopholetv.player.TrackChoice
 import io.github.loopholetv.player.TrackOption
 import io.github.loopholetv.player.TrackType
-import io.github.loopholetv.player.cantPlayMessage
 import io.github.loopholetv.player.VOD_CHANNEL_ID
 import io.github.loopholetv.player.catchup.PlayMode
 import io.github.loopholetv.player.catchup.SeekBatcher
@@ -59,7 +62,7 @@ class VodPlayerViewModel(
     private val items: suspend (VodRef) -> VodPlayable?,
     private val progress: VodProgressRepository,
     private val next: suspend (VodRef) -> VodRef?,
-    private val label: suspend (VodRef) -> String?,
+    private val label: suspend (VodRef) -> UiText?,
     private val autoPlay: () -> Boolean,
     /** Asked before the stream opens; false when a recording keeps the provider's stream (it may ask first). */
     private val beforePlay: suspend (VodRef) -> Boolean = { true },
@@ -72,8 +75,8 @@ class VodPlayerViewModel(
     private val _bar = MutableStateFlow<VodBarUi?>(null)
     val bar: StateFlow<VodBarUi?> = _bar.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _error = MutableStateFlow<UiText?>(null)
+    val error: StateFlow<UiText?> = _error.asStateFlow()
 
     private val _events = MutableSharedFlow<VodPlayerEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<VodPlayerEvent> = _events.asSharedFlow()
@@ -103,7 +106,7 @@ class VodPlayerViewModel(
 
     private val batcher = SeekBatcher(nowMs)
     private var playable: VodPlayable? = null
-    private var title = ""
+    private var title: UiText = UiText.Raw("")
 
     /** Where a reopen starts: the position last seen playing, or the one this screen opened at. */
     private var lastPositionMs = startMs
@@ -132,11 +135,12 @@ class VodPlayerViewModel(
         // Back may have been pressed while the item loaded: nothing may start without a screen.
         if (finished || r != current) return
         if (item == null) {
-            _error.value = cantPlayMessage("This title")
+            _error.value = UiText.Res(R.string.vod_cant_play_this_title)
             return
         }
         playable = item
-        title = item.title
+        // An episode without a name of its own was stored as "Episode N"; shown in the chosen language.
+        title = if (item.ref.kind == VodKind.EPISODE) episodeNameText(item.title) else UiText.Raw(item.title)
         _error.value = null
         opened = true
         lastSaveAt = nowMs()
@@ -261,7 +265,7 @@ class VodPlayerViewModel(
                 null
             }
             if (finished || leaveOnReturn) return@launch
-            run.countDown(n, text ?: "Next episode")
+            run.countDown(n, text ?: UiText.Res(R.string.vod_next_episode_title))
         }
     }
 
@@ -282,7 +286,7 @@ class VodPlayerViewModel(
         starting = true
         current = n
         playable = null
-        title = ""
+        title = UiText.Raw("")
         hasPlayed = false
         opened = false
         lastPositionMs = 0
@@ -455,25 +459,25 @@ class VodPlayerViewModel(
     }
 
     /** Audio and subtitles (when the stream offers a choice) and the aspect ratio; each entry steps to the next value. */
-    fun options(): List<ChannelOption> = buildList {
+    fun options(t: Texts): List<ChannelOption> = buildList {
         val tracks = playback.tracks.value
         val audio = distinctLabels(tracks.audio)
         if (audio.size > 1) {
             val current = audio.indexOfFirst { it.selected }.coerceAtLeast(0)
-            add(ChannelOption("Audio: ${audio[current].label}") {
+            add(ChannelOption(t.get(R.string.vod_option_audio, audio[current].label)) {
                 playback.selectTrack(TrackType.AUDIO, TrackChoice.Pick(audio[(current + 1) % audio.size].id))
             })
         }
         val text = distinctLabels(tracks.text)
-        if (text.isNotEmpty()) add(subtitleOption(tracks, text))
-        add(ChannelOption("Aspect ratio: ${_aspect.value.label}") { cycleAspect() })
+        if (text.isNotEmpty()) add(subtitleOption(t, tracks, text))
+        add(ChannelOption(t.get(R.string.vod_option_aspect, t.get(_aspect.value.labelRes))) { cycleAspect() })
     }
 
     /** Steps Off, then each subtitle language, then Off again. */
-    private fun subtitleOption(tracks: PlayerTracks, text: List<TrackOption>): ChannelOption {
+    private fun subtitleOption(t: Texts, tracks: PlayerTracks, text: List<TrackOption>): ChannelOption {
         val current = if (tracks.textOff) -1 else text.indexOfFirst { it.selected }
-        val label = if (current < 0) "Off" else text[current].label
-        return ChannelOption("Subtitles: $label") {
+        val label = if (current < 0) t.get(R.string.common_off_value) else text[current].label
+        return ChannelOption(t.get(R.string.vod_option_subtitles, label)) {
             val next = current + 1
             playback.selectTrack(
                 TrackType.TEXT,

@@ -1,5 +1,8 @@
 package io.github.loopholetv.ui.player
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.R
+import androidx.compose.ui.res.stringResource
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -48,16 +52,17 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import io.github.loopholetv.data.settings.audioDelayText
 import io.github.loopholetv.ui.common.HeldKeyGate
 import io.github.loopholetv.ui.common.KeyPhase
 import io.github.loopholetv.ui.common.isOkKey
@@ -79,7 +84,6 @@ private val TileHeight = 112.dp
 private val TileShape = RoundedCornerShape(12.dp)
 private val PanelWidth = 320.dp
 
-const val AUDIO_DELAY_HINT = "Left/Right to change · OK to finish"
 
 /**
  * The quick menu: a row of tiles along the bottom of the picture (icon, name, current value) and,
@@ -135,8 +139,11 @@ fun QuickMenu(
                 val item = (panel as? QuickPanel.Choices)?.item ?: QuickItem.AUDIO_DELAY
                 val panelPx = with(LocalDensity.current) { PanelWidth.roundToPx() }
                 val startPx = with(LocalDensity.current) { 48.dp.roundToPx() }
-                val x = ((tileX[item] ?: startPx) - startPx).coerceIn(0, (width - 2 * startPx - panelPx).coerceAtLeast(0))
-                Box(Modifier.offset { IntOffset(x, 0) }) {
+                // The list's left edge sits over its tile's, inside the row. The column places it at its
+                // start (the right edge in Arabic), so the offset is measured from there.
+                val left = (tileX[item] ?: startPx).coerceIn(startPx, (width - startPx - panelPx).coerceAtLeast(startPx))
+                val natural = if (LocalLayoutDirection.current == LayoutDirection.Rtl) width - startPx - panelPx else startPx
+                Box(Modifier.offset { IntOffset(left - natural, 0) }) {
                     when (panel) {
                         is QuickPanel.Choices -> ChoiceList(panel, onChoice)
                         is QuickPanel.Delay -> DelayStepper(panel.ms, onStep, onClosePanel)
@@ -149,19 +156,20 @@ fun QuickMenu(
 }
 
 @Composable
-private fun Tiles(ui: QuickMenuUi, alphas: PanelAlphas, onPick: (QuickItem) -> Unit, onPosition: (QuickItem, Int) -> Unit) {
+internal fun Tiles(ui: QuickMenuUi, alphas: PanelAlphas, onPick: (QuickItem) -> Unit, onPosition: (QuickItem, Int) -> Unit) {
     val listState = rememberLazyListState()
     val requesters = remember { QuickItem.entries.associateWith { FocusRequester() } }
     val panelOpen = ui.panel != null
     LaunchedEffect(panelOpen, ui.focus) {
         if (panelOpen) return@LaunchedEffect
         val index = ui.entries.indexOfFirst { it.item == ui.focus }.coerceAtLeast(0)
-        if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
+        if (!listState.layoutInfo.isWhole(index)) listState.scrollToItem(index)
         repeat(20) {
             if (requesters.getValue(ui.focus).tryFocus()) return@LaunchedEffect
             delay(30)
         }
     }
+    // The row follows the language's direction: the first tile is at the right in Arabic.
     LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
         itemsIndexed(ui.entries, key = { _, e -> e.item }) { _, entry ->
             QuickTile(
@@ -176,8 +184,12 @@ private fun Tiles(ui: QuickMenuUi, alphas: PanelAlphas, onPick: (QuickItem) -> U
     }
 }
 
+/** Tile [index] is laid out in full inside the row (a partly visible one still counts as out). */
+private fun LazyListLayoutInfo.isWhole(index: Int): Boolean =
+    visibleItemsInfo.any { it.index == index && it.offset >= viewportStartOffset && it.offset + it.size <= viewportEndOffset }
+
 @Composable
-private fun QuickTile(entry: QuickEntry, alphas: PanelAlphas, modifier: Modifier, onClick: () -> Unit) {
+internal fun QuickTile(entry: QuickEntry, alphas: PanelAlphas, modifier: Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val primary = if (focused) Tokens.OnFocus else Tokens.OnBackground
@@ -185,7 +197,7 @@ private fun QuickTile(entry: QuickEntry, alphas: PanelAlphas, modifier: Modifier
     Column(
         verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .size(TileWidth, LocalSizes.current.text(TileHeight))
+            .size(LocalSizes.current.text(TileWidth), LocalSizes.current.text(TileHeight))
             .okPress(onClick, null)
             .focusable(interactionSource = interaction)
             .background(tileFill(focused, LocalLoopholeColors.current, alphas), TileShape)
@@ -193,15 +205,16 @@ private fun QuickTile(entry: QuickEntry, alphas: PanelAlphas, modifier: Modifier
     ) {
         Icon(quickIcon(entry.item), contentDescription = null, tint = primary, modifier = Modifier.size(26.dp))
         Text(
-            text = entry.label,
+            text = entry.label.resolve(),
             style = MaterialTheme.typography.labelLarge,
             color = primary,
-            maxLines = 2,
+            // A tile with no value under it has room for a third line.
+            maxLines = if (entry.value == null) 3 else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp),
         )
         entry.value?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -256,7 +269,7 @@ private fun ChoiceList(panel: QuickPanel.Choices, onChoice: (QuickItem, String) 
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     Text(
-                        text = choice.label,
+                        text = choice.label.resolve(),
                         style = MaterialTheme.typography.titleSmall,
                         color = color,
                         maxLines = 1,
@@ -271,7 +284,7 @@ private fun ChoiceList(panel: QuickPanel.Choices, onChoice: (QuickItem, String) 
 }
 
 @Composable
-private fun DelayStepper(ms: Int, onStep: (Int) -> Unit, onDone: () -> Unit) {
+internal fun DelayStepper(ms: Int, onStep: (Int) -> Unit, onDone: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         repeat(20) {
@@ -286,6 +299,7 @@ private fun DelayStepper(ms: Int, onStep: (Int) -> Unit, onDone: () -> Unit) {
                 .focusRequester(focus)
                 .onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    // A signed number, like the seek bars: Right adds in every language.
                     when (e.key.nativeKeyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> { onStep(-1); true }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> { onStep(+1); true }
@@ -298,8 +312,8 @@ private fun DelayStepper(ms: Int, onStep: (Int) -> Unit, onDone: () -> Unit) {
                 .focusable()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Text("Audio delay  ${audioDelayText(ms)}", style = MaterialTheme.typography.titleMedium, color = Tokens.OnBackground)
-            Text(AUDIO_DELAY_HINT, style = MaterialTheme.typography.bodySmall, color = Tokens.Muted, modifier = Modifier.padding(top = 6.dp))
+            Text(stringResource(R.string.player_audio_delay_title, audioDelayValue(ms).resolve()), style = MaterialTheme.typography.titleMedium, color = Tokens.OnBackground)
+            Text(stringResource(R.string.player_audio_delay_hint), style = MaterialTheme.typography.bodySmall, color = Tokens.Muted, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

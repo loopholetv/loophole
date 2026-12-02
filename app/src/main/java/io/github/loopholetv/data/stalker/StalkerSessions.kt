@@ -78,7 +78,7 @@ class StalkerSessions(
             }
             val epoch = epochs.getOrPut(playlistId) { AtomicLong() }.get()
             val p = load(playlistId)
-            if (p == null || p.type != PlaylistType.STALKER) throw StalkerProtocolException("This playlist isn't a MAC portal")
+            if (p == null || p.type != PlaylistType.STALKER) throw StalkerProtocolException("This playlist isn't a MAC portal") // not UI text
             val cfg = p.portalConfig()
             val saved = p.portalEndpoint?.takeIf { it.isNotBlank() }
             val session = if (saved != null) {

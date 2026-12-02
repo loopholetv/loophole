@@ -3,6 +3,8 @@ package io.github.loopholetv.player
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.Texts
 import java.net.URLEncoder
 
 /** An external video player app that can be chosen to play a channel. */
@@ -26,11 +28,12 @@ object ExternalPlayers {
     private const val KODI = "org.xbmc.kodi"
 
     val KNOWN = listOf(
-        ExternalPlayerApp(MX_FREE, "MX Player"),
-        ExternalPlayerApp(MX_PRO, "MX Player Pro"),
-        ExternalPlayerApp("org.videolan.vlc", "VLC"),
-        ExternalPlayerApp(KODI, "Kodi"),
-        ExternalPlayerApp("com.brouken.player", "Just Player"),
+        // Product names: shown as they are in every language.
+        ExternalPlayerApp(MX_FREE, "MX Player"), // not UI text
+        ExternalPlayerApp(MX_PRO, "MX Player Pro"), // not UI text
+        ExternalPlayerApp("org.videolan.vlc", "VLC"), // not UI text
+        ExternalPlayerApp(KODI, "Kodi"), // not UI text
+        ExternalPlayerApp("com.brouken.player", "Just Player"), // not UI text
     )
 
     /** The [KNOWN] players installed on this device, in [KNOWN] order. */
@@ -44,9 +47,9 @@ object ExternalPlayers {
         }
     }
 
-    fun choiceLabel(choice: String?): String = when (choice) {
-        null -> "Off"
-        ASK_EACH_TIME -> "Ask each time"
+    fun choiceLabel(texts: Texts, choice: String?): String = when (choice) {
+        null -> texts.get(R.string.common_off_value)
+        ASK_EACH_TIME -> texts.get(R.string.player_external_ask_value)
         else -> KNOWN.firstOrNull { it.packageName == choice }?.label ?: choice
     }
 
@@ -75,8 +78,8 @@ object ExternalPlayers {
     }
 
     private fun kodiOptions(stream: ResolvedStream): String {
-        val parts = mutableListOf("User-Agent=" + enc(stream.userAgent))
-        stream.headers["Referer"]?.let { parts += "Referer=" + enc(it) }
+        val parts = mutableListOf("User-Agent=" + enc(stream.userAgent)) // not UI text
+        stream.headers["Referer"]?.let { parts += "Referer=" + enc(it) } // not UI text
         return parts.joinToString("&")
     }
 

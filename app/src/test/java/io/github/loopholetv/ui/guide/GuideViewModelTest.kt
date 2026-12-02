@@ -4,6 +4,10 @@ import androidx.media3.common.Player
 import androidx.paging.testing.asPagingSourceFactory
 import androidx.paging.testing.asSnapshot
 import io.github.loopholetv.cast.CastControls
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.R
 import io.github.loopholetv.cast.CastState
 import io.github.loopholetv.cast.NoCast
 import io.github.loopholetv.cast.StopReason
@@ -75,7 +79,7 @@ class GuideViewModelTest {
             _state.value = PlaybackState.Buffering(channel.id)
         }
         override fun stop() { _state.value = PlaybackState.Idle }
-        fun fail(id: Long) { _state.value = PlaybackState.Error(id, "can't play") }
+        fun fail(id: Long) { _state.value = PlaybackState.Error(id, UiText.Raw("can't play")) }
         val archives = mutableListOf<Pair<Long, ArchiveRequest>>()
         var handOffs = 0
         override fun playArchive(channel: ChannelEntity, request: ArchiveRequest) {
@@ -288,13 +292,13 @@ class GuideViewModelTest {
         val vm = vm()
         runCurrent()
         val groups = vm.groups.value
-        assertEquals(GroupItem(scope = ChannelScope.Favourites, label = "Favourites", count = 2), groups[0])
-        assertEquals(GroupItem(scope = ChannelScope.All, label = "All channels", count = 3), groups[1])
+        assertEquals(GroupItem(scope = ChannelScope.Favourites, label = UiText.Res(R.string.common_favourites), count = 2), groups[0])
+        assertEquals(GroupItem(scope = ChannelScope.All, label = UiText.Res(R.string.common_all_channels), count = 3), groups[1])
         assertEquals(
             listOf(ChannelScope.Group(1, "News"), ChannelScope.Group(1, "Sport")),
             groups.drop(2).map { it.scope },
         )
-        assertEquals(listOf("Headlines", "Sport"), groups.drop(2).map { it.label })
+        assertEquals(listOf("Headlines", "Sport"), groups.drop(2).map { it.label.resolve(EnglishTexts) })
         assertEquals(listOf("P", "P"), groups.drop(2).map { it.playlistName })
         assertEquals(listOf(GroupSort.NAME, GroupSort.PLAYLIST), groups.drop(2).map { it.sortMode })
     }
@@ -720,7 +724,7 @@ class GuideViewModelTest {
         assertTrue(RailItem.MOVIES !in vm.railItems.value)
         assertTrue(RailItem.SERIES !in vm.railItems.value)
         assertTrue(RailItem.TV in vm.railItems.value)
-        assertTrue(vm.railItems.value.none { it.label == "My list" })
+        assertTrue(vm.railItems.value.none { EnglishTexts.get(it.labelRes) == "My list" })
         assertTrue(RailItem.RECORDINGS in vm.railItems.value)
     }
 
@@ -782,13 +786,25 @@ class GuideViewModelTest {
         vm.toggleFavourite(all[0])
         runCurrent()
         assertTrue(all[0].ref in vm.favourites.value)
-        assertEquals("Added to favourites", vm.notice.value)
+        assertEquals("Added to favourites", vm.notice.value?.resolve(EnglishTexts))
         vm.consumeNotice()
         assertNull(vm.notice.value)
         vm.toggleFavourite(all[0])
         runCurrent()
         assertTrue(all[0].ref !in vm.favourites.value)
-        assertEquals("Removed from favourites", vm.notice.value)
+        assertEquals("Removed from favourites", vm.notice.value?.resolve(EnglishTexts))
+    }
+
+    @Test fun noticeIsResolvedWhenDrawn() = runTest {
+        val vm = vm()
+        runCurrent()
+        vm.toggleFavourite(all[0])
+        runCurrent()
+        assertEquals(UiText.Res(R.string.common_favourite_added), vm.notice.value)
+        assertEquals(
+            "Added to favourites",
+            vm.notice.value?.resolve(EnglishTexts),
+        )
     }
 
     @Test fun moveOnlyInFavouritesScope() = runTest {
@@ -933,7 +949,7 @@ class GuideViewModelTest {
     private fun List<GroupEntry>.labels() = map {
         when (it) {
             is GroupEntry.Heading -> "# ${it.name}"
-            is GroupEntry.Item -> it.group.label
+            is GroupEntry.Item -> it.group.label.resolve(EnglishTexts)
         }
     }
 
@@ -954,9 +970,9 @@ class GuideViewModelTest {
             listOf("# A", "a2", "a1", "# B", "b1"),
             withHeadings(
                 listOf(
-                    GroupItem(ChannelScope.Group(1, "a2"), "a2", 1, "A"),
-                    GroupItem(ChannelScope.Group(1, "a1"), "a1", 1, "A"),
-                    GroupItem(ChannelScope.Group(2, "b1"), "b1", 1, "B"),
+                    GroupItem(ChannelScope.Group(1, "a2"), UiText.Raw("a2"), 1, "A"),
+                    GroupItem(ChannelScope.Group(1, "a1"), UiText.Raw("a1"), 1, "A"),
+                    GroupItem(ChannelScope.Group(2, "b1"), UiText.Raw("b1"), 1, "B"),
                 ),
             ).labels(),
         )
@@ -1153,18 +1169,23 @@ class GuideViewModelTest {
         assertTrue(vm.allPlaylistsOff.value)
         assertEquals(
             "All playlists are turned off. Turn one on in Settings → Playlists.",
-            emptyHintFor(allPlaylistsOff = true, scope = ChannelScope.All, listEmpty = true),
+            emptyHintFor(allPlaylistsOff = true, scope = ChannelScope.All, listEmpty = true)?.resolve(EnglishTexts),
         )
-        assertEquals(ALL_PLAYLISTS_OFF, emptyHintFor(allPlaylistsOff = true, scope = ChannelScope.Favourites, listEmpty = true))
-        assertEquals(FAVOURITES_EMPTY_HINT, emptyHintFor(allPlaylistsOff = false, scope = ChannelScope.Favourites, listEmpty = true))
+        assertEquals(
+            "All playlists are turned off. Turn one on in Settings → Playlists.",
+            emptyHintFor(allPlaylistsOff = true, scope = ChannelScope.Favourites, listEmpty = true)?.resolve(EnglishTexts),
+        )
+        assertEquals(
+            "No favourites yet. Hold OK on a channel to add it.",
+            emptyHintFor(allPlaylistsOff = false, scope = ChannelScope.Favourites, listEmpty = true)?.resolve(EnglishTexts),
+        )
         assertNull(emptyHintFor(allPlaylistsOff = false, scope = ChannelScope.Favourites, listEmpty = false))
     }
 
     @Test fun emptyGuideShowsHint() = runTest {
         val expected = "No playlist yet. Add one in Settings \u2192 Playlists, or choose Copy from another TV."
-        assertEquals(expected, NO_PLAYLIST_HINT)
-        assertEquals(expected, emptyHintFor(allPlaylistsOff = false, scope = ChannelScope.All, listEmpty = true, noPlaylists = true))
-        assertEquals(expected, emptyHintFor(allPlaylistsOff = false, scope = ChannelScope.Favourites, listEmpty = true, noPlaylists = true))
+        assertEquals(expected, emptyHintFor(allPlaylistsOff = false, scope = ChannelScope.All, listEmpty = true, noPlaylists = true)?.resolve(EnglishTexts))
+        assertEquals(expected, emptyHintFor(allPlaylistsOff = false, scope = ChannelScope.Favourites, listEmpty = true, noPlaylists = true)?.resolve(EnglishTexts))
         assertNull(emptyHintFor(allPlaylistsOff = false, scope = ChannelScope.All, listEmpty = true, noPlaylists = false))
         val vm = GuideViewModel(
             groupRows = flowOf(emptyList()),
@@ -1294,15 +1315,15 @@ class GuideViewModelTest {
         runCurrent()
         vm.hideChannel(all[0])
         runCurrent()
-        assertEquals(NOTICE_EDIT_FAILED, vm.notice.value)
+        assertEquals("Couldn't save the change", vm.notice.value?.resolve(EnglishTexts))
     }
 
     @Test fun headingsAppearOncePerPlaylistEvenWhenInterleaved() {
         val entries = withHeadings(
             listOf(
-                GroupItem(ChannelScope.Group(1, "a"), "a", 1, "A"),
-                GroupItem(ChannelScope.Group(2, "b"), "b", 1, "B"),
-                GroupItem(ChannelScope.Group(1, "c"), "c", 1, "A"),
+                GroupItem(ChannelScope.Group(1, "a"), UiText.Raw("a"), 1, "A"),
+                GroupItem(ChannelScope.Group(2, "b"), UiText.Raw("b"), 1, "B"),
+                GroupItem(ChannelScope.Group(1, "c"), UiText.Raw("c"), 1, "A"),
             ),
         )
         assertEquals(listOf("# A", "a", "# B", "b", "c"), entries.labels())
@@ -1423,15 +1444,15 @@ class GuideViewModelTest {
     @Test fun dayWordsForMarksAndTheHeader() {
         val format = GuideFormat(is24Hour = true, zone = ZoneOffset.UTC, locale = java.util.Locale.ENGLISH)
         val today = java.time.LocalDate.of(2026, 11, 11)
-        assertEquals("Today", format.dayWord(today, today))
-        assertEquals("Yesterday", format.dayWord(today.minusDays(1), today))
-        assertEquals("Tomorrow", format.dayWord(today.plusDays(1), today))
-        assertEquals("Mon 9 Nov", format.dayWord(java.time.LocalDate.of(2026, 11, 9), today))
+        assertEquals("Today", format.dayWord(EnglishTexts, today, today))
+        assertEquals("Yesterday", format.dayWord(EnglishTexts, today.minusDays(1), today))
+        assertEquals("Tomorrow", format.dayWord(EnglishTexts, today.plusDays(1), today))
+        assertEquals("Mon 9 Nov", format.dayWord(EnglishTexts, java.time.LocalDate.of(2026, 11, 9), today))
         // The header's date: friendly words for yesterday and tomorrow, else the date as before.
-        assertEquals("Wed 11 Nov", format.headerDay(today, today))
-        assertEquals("Yesterday", format.headerDay(today.minusDays(1), today))
-        assertEquals("Tomorrow", format.headerDay(today.plusDays(1), today))
-        assertEquals("Mon 9 Nov", format.headerDay(java.time.LocalDate.of(2026, 11, 9), today))
+        assertEquals("Wed 11 Nov", format.headerDay(EnglishTexts, today, today))
+        assertEquals("Yesterday", format.headerDay(EnglishTexts, today.minusDays(1), today))
+        assertEquals("Tomorrow", format.headerDay(EnglishTexts, today.plusDays(1), today))
+        assertEquals("Mon 9 Nov", format.headerDay(EnglishTexts, java.time.LocalDate.of(2026, 11, 9), today))
     }
 
     @Test fun markLabelsNameTheDayAfterMidnightOnly() {
@@ -1440,12 +1461,12 @@ class GuideViewModelTest {
         val crossing = Instant.parse("2026-11-10T23:00:00Z")
         assertEquals(
             listOf("23:00", "23:30", "Today  0:00", "0:30"),
-            markLabels(TimeWindow(crossing, crossing + WINDOW_LENGTH), format, today).toList(),
+            markLabels(EnglishTexts, TimeWindow(crossing, crossing + WINDOW_LENGTH), format, today).toList(),
         )
         val sameDay = Instant.parse("2026-11-09T20:00:00Z")
         assertEquals(
             listOf("20:00", "20:30", "21:00", "21:30"),
-            markLabels(TimeWindow(sameDay, sameDay + WINDOW_LENGTH), format, today).toList(),
+            markLabels(EnglishTexts, TimeWindow(sameDay, sameDay + WINDOW_LENGTH), format, today).toList(),
         )
     }
 
@@ -1757,13 +1778,13 @@ class GuideViewModelTest {
         val format = GuideFormat(is24Hour = true, zone = ZoneOffset.UTC, locale = java.util.Locale.ENGLISH)
         val clock = Instant.parse("2026-11-11T17:57:00Z")
         val today = initialWindow(clock, ZoneOffset.UTC)
-        assertEquals("Wed 11 Nov  17:57", headerText(today, clock, format))
+        assertEquals("Wed 11 Nov  17:57", headerText(EnglishTexts, today, clock, format))
         val yesterday = TimeWindow(today.start.minusSeconds(86_400), today.end.minusSeconds(86_400))
-        assertEquals("Yesterday", headerText(yesterday, clock, format))
+        assertEquals("Yesterday", headerText(EnglishTexts, yesterday, clock, format))
         val tomorrow = TimeWindow(today.start.plusSeconds(86_400), today.end.plusSeconds(86_400))
-        assertEquals("Tomorrow", headerText(tomorrow, clock, format))
+        assertEquals("Tomorrow", headerText(EnglishTexts, tomorrow, clock, format))
         val older = Instant.parse("2026-11-09T10:00:00Z")
-        assertEquals("Mon 9 Nov", headerText(TimeWindow(older, older + WINDOW_LENGTH), clock, format))
+        assertEquals("Mon 9 Nov", headerText(EnglishTexts, TimeWindow(older, older + WINDOW_LENGTH), clock, format))
     }
 
     @Test fun pageScrollKeepsTheFocusedRowsPlace() {
@@ -1936,7 +1957,7 @@ class GuideViewModelTest {
         assertNull(vm.previewNotice.value)
         previewTaken.value = "Sky Sports"
         runCurrent()
-        assertEquals("Recording on Sky Sports", vm.previewNotice.value)
+        assertEquals("Recording on Sky Sports", vm.previewNotice.value?.resolve(EnglishTexts))
         previewTaken.value = null
         runCurrent()
         assertNull(vm.previewNotice.value)
@@ -1947,7 +1968,7 @@ class GuideViewModelTest {
         runCurrent()
         previewTaken.value = ""
         runCurrent()
-        assertEquals("A recording is using the stream", vm.previewNotice.value)
+        assertEquals("A recording is using the stream", vm.previewNotice.value?.resolve(EnglishTexts))
     }
 
     @Test fun clashShownAfterBooking() = runTest {
@@ -1965,12 +1986,12 @@ class GuideViewModelTest {
         schedule.result = BookResult.Booked(1, clash = other, fallback = null, mayNotFit = false)
         vm.record(all[0], showing())
         runCurrent()
-        assertEquals("Clashes with Derby", vm.bookingWarning.value)
+        assertEquals("Clashes with Derby", vm.bookingWarning.value?.resolve(EnglishTexts))
 
         schedule.result = BookResult.Booked(1, clash = null, fallback = playlist, mayNotFit = true)
         vm.record(all[0], showing(now.plusSeconds(7200)))
         runCurrent()
-        assertEquals("from Backup \u00b7 May not fit", vm.bookingWarning.value)
+        assertEquals("from Backup \u00b7 May not fit", vm.bookingWarning.value?.resolve(EnglishTexts))
 
         schedule.result = BookResult.Booked(1, null, null, false)
         vm.record(all[0], showing(now.plusSeconds(9000)))
@@ -1980,7 +2001,7 @@ class GuideViewModelTest {
         schedule.result = BookResult.Booked(1, null, null, true)
         vm.record(all[0], showing(now.plusSeconds(10000)))
         runCurrent()
-        assertEquals("May not fit", vm.bookingWarning.value)
+        assertEquals("May not fit", vm.bookingWarning.value?.resolve(EnglishTexts))
         vm.clearBookingWarning()
         assertNull(vm.bookingWarning.value)
     }
@@ -1994,7 +2015,7 @@ class GuideViewModelTest {
         runCurrent()
         assertEquals(
             listOf("Cancel reminder", "Remind series", "Cancel recording", "Record series"),
-            detailsButtons(vm.bookingsOf(all[0], p)).map { it.label },
+            detailsButtons(vm.bookingsOf(all[0], p)).map { EnglishTexts.get(it.labelRes) },
         )
         val before = vm.bookingsChanged.value
         val marksBefore = vm.marks.value
@@ -2004,7 +2025,7 @@ class GuideViewModelTest {
         assertEquals(before + 1, vm.bookingsChanged.value)
         assertEquals(
             listOf("Remind me", "Remind series", "Cancel recording", "Record series"),
-            detailsButtons(vm.bookingsOf(all[0], p)).map { it.label },
+            detailsButtons(vm.bookingsOf(all[0], p)).map { EnglishTexts.get(it.labelRes) },
         )
     }
 
@@ -2017,7 +2038,7 @@ class GuideViewModelTest {
         schedule.result = BookResult.AlreadyBooked
         vm.record(all[0], showing())
         runCurrent()
-        assertEquals("May not fit", vm.bookingWarning.value)
+        assertEquals("May not fit", vm.bookingWarning.value?.resolve(EnglishTexts))
     }
 
     @Test fun marksAreGroupedByChannelThenStart() = runTest {

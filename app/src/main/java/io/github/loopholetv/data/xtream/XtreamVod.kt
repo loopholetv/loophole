@@ -22,7 +22,7 @@ enum class XtreamVodKind(val path: String) { MOVIE("movie"), SERIES("series") }
 
 /** Stream URL for a film or episode. It carries the password: never log or store it. */
 fun xtreamVodUrl(c: XtreamCredentials, kind: XtreamVodKind, id: Long, container: String?): String {
-    val base = c.server.toHttpUrlOrNull() ?: throw XtreamProtocolException("Invalid server address")
+    val base = c.server.toHttpUrlOrNull() ?: throw XtreamProtocolException("Invalid server address") // not UI text
     return base.newBuilder()
         .addPathSegment(kind.path)
         .addPathSegment(c.username)

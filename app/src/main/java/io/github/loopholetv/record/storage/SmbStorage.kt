@@ -12,6 +12,8 @@ import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.UiText
 import java.io.Closeable
 import java.io.FilterInputStream
 import java.io.FilterOutputStream
@@ -59,7 +61,7 @@ class SmbStorage(
     private val directory = (folderParts + RECORDINGS_FOLDER).joinToString(SMB_SEPARATOR)
 
     override val id: String = "smb://$host/$share" + folderParts.joinToString("") { "/$it" }
-    override val label: String = "Network folder on $host"
+    override val label: UiText = UiText.Res(R.string.record_nas_label, listOf(host))
 
     override fun toString(): String = "SmbStorage($id)"
 
@@ -70,7 +72,7 @@ class SmbStorage(
     private fun open(): SmbSession {
         // A password without a user name can never sign in; only a fully blank login means guest.
         if (user.isBlank() && password.isNotEmpty()) {
-            throw SMBApiException(NtStatus.STATUS_LOGON_FAILURE.value, SMB2MessageCommandCode.SMB2_SESSION_SETUP, "No user name", null)
+            throw SMBApiException(NtStatus.STATUS_LOGON_FAILURE.value, SMB2MessageCommandCode.SMB2_SESSION_SETUP, "No user name", null) // not UI text
         }
         return connect.connect(host, share, user, password, domain)
     }
@@ -86,7 +88,7 @@ class SmbStorage(
                 try {
                     s.openAppend(probe).use { it.write(PROBE_CONTENT) }
                     val back = s.openRead(probe, 0).use { it.readBytes() }
-                    if (back.contentEquals(PROBE_CONTENT)) StorageResult.Ok else StorageResult.Failed("Could not read back what was written")
+                    if (back.contentEquals(PROBE_CONTENT)) StorageResult.Ok else StorageResult.Failed(READ_BACK_MESSAGE)
                 } finally {
                     runCatching { s.delete(probe) }
                 }
@@ -165,7 +167,7 @@ object RealSmbConnector : SmbConnector {
             connection = client.connect(host)
             val auth = if (user.isBlank() && password.isEmpty()) AuthenticationContext.guest() else AuthenticationContext(user, password.toCharArray(), domain)
             session = connection.authenticate(auth)
-            val disk = session.connectShare(share) as? DiskShare ?: throw IOException("Not a file share")
+            val disk = session.connectShare(share) as? DiskShare ?: throw IOException("Not a file share") // not UI text
             return SmbjSession(client, connection, session, disk)
         } catch (e: Throwable) {
             runCatching { session?.close() }

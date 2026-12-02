@@ -1,5 +1,7 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -68,9 +70,9 @@ class AutoNextTest {
     }
 
     @Test fun countdownLabelFormats() {
-        assertEquals("Next: S2 E5 · Pilot", countdownLabel(2, 5, "Pilot"))
-        assertEquals("Next: Pilot", countdownLabel(null, 5, "Pilot"))
-        assertEquals("Next: Pilot", countdownLabel(2, null, "Pilot"))
+        assertEquals("Next: S2 E5 · Pilot", countdownLabel(2, 5, "Pilot").resolve(EnglishTexts))
+        assertEquals("Next: Pilot", countdownLabel(null, 5, "Pilot").resolve(EnglishTexts))
+        assertEquals("Next: Pilot", countdownLabel(2, null, "Pilot").resolve(EnglishTexts))
     }
 
     @Test fun pillVisibleExactlyAtWindowStart() =

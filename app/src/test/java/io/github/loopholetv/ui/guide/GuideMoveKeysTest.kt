@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.guide
 
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.data.db.ChannelScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,13 +32,13 @@ class GuideMoveKeysTest {
     }
 
     @Test fun hidingAGroupMovesFocusToTheNextGroupThenThePrevious() {
-        val fav = GroupItem(ChannelScope.Favourites, "Favourites", 0)
-        val all = GroupItem(ChannelScope.All, "All channels", 3)
-        val news = GroupItem(ChannelScope.Group(1, "News"), "News", 2, "P")
-        val sport = GroupItem(ChannelScope.Group(1, "Sport"), "Sport", 1, "P")
+        val fav = GroupItem(ChannelScope.Favourites, UiText.Raw("Favourites"), 0)
+        val all = GroupItem(ChannelScope.All, UiText.Raw("All channels"), 3)
+        val news = GroupItem(ChannelScope.Group(1, "News"), UiText.Raw("News"), 2, "P")
+        val sport = GroupItem(ChannelScope.Group(1, "Sport"), UiText.Raw("Sport"), 1, "P")
         val groups = listOf(fav, all, news, sport)
         assertEquals(sport, groupFocusAfterHiding(groups, news))
         assertEquals(news, groupFocusAfterHiding(groups, sport))
-        assertNull(groupFocusAfterHiding(groups, GroupItem(ChannelScope.Group(2, "Gone"), "Gone", 1)))
+        assertNull(groupFocusAfterHiding(groups, GroupItem(ChannelScope.Group(2, "Gone"), UiText.Raw("Gone"), 1)))
     }
 }

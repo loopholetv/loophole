@@ -14,7 +14,9 @@ import io.github.loopholetv.data.db.failClosed
 import io.github.loopholetv.data.db.isChannelLocked
 import io.github.loopholetv.data.parental.LockState
 import io.github.loopholetv.data.db.RecordingState
+import io.github.loopholetv.R
 import io.github.loopholetv.data.settings.AppSettings
+import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.record.RecordingRunner
 import io.github.loopholetv.record.RemoteRecording
 import io.github.loopholetv.record.ScheduleRepository
@@ -59,7 +61,7 @@ data class RecordingsUi(
     val loaded: Boolean = false,
     val sections: List<RecordingsSection> = emptyList(),
     /** "Free: 212 GB (NAS)"; null until the storage has answered, and when none is chosen. */
-    val freeText: String? = null,
+    val freeText: UiText? = null,
     val otherTvs: List<OtherTv> = emptyList(),
     val storageMissing: Boolean = false,
     /** Ids of the rows whose channel's archive can supply the programme now. */
@@ -70,7 +72,7 @@ data class RecordingsUi(
     val removePrompt: Long? = null,
     val peerListing: PeerListing? = null,
     /** A short notice that an action failed; clears itself, or on the next action. */
-    val message: String? = null,
+    val message: UiText? = null,
 )
 
 /** What the screen is asked to do beyond showing. */
@@ -81,11 +83,9 @@ sealed interface RecordingsEvent {
 }
 
 private const val MESSAGE_MS = 4_000L
-private const val TAG = "Loophole"
-const val ACTION_FAILED = "Couldn't change the recording."
-const val PEER_UNREACHABLE = "Couldn't reach that TV."
+private const val TAG = "Loophole" // not UI text
 
-private data class FreeSpace(val known: Boolean, val label: String?, val bytes: Long?)
+private data class FreeSpace(val known: Boolean, val label: UiText?, val bytes: Long?)
 
 private data class Computed(
     val sections: List<RecordingsSection>,
@@ -94,7 +94,7 @@ private data class Computed(
     val now: Instant,
 )
 
-private data class Local(val removePrompt: Long? = null, val peerListing: PeerListing? = null, val message: String? = null)
+private data class Local(val removePrompt: Long? = null, val peerListing: PeerListing? = null, val message: UiText? = null)
 
 /** The Recordings screen: what is booked, running and done on this TV, and what the other TVs have. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -273,7 +273,7 @@ class RecordingsViewModel(
         launchSafely {
             val items = remoteList(peer)
             if (items == null) {
-                showMessage(PEER_UNREACHABLE)
+                showMessage(UiText.Res(R.string.record_tv_unreachable))
                 return@launchSafely
             }
             local.value = local.value.copy(peerListing = PeerListing(peer, items))
@@ -300,14 +300,14 @@ class RecordingsViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "recording action failed: ${e.javaClass.simpleName}")
-                showMessage(ACTION_FAILED)
+                showMessage(UiText.Res(R.string.record_change_failed))
             }
         }
     }
 
     private var messageJob: Job? = null
 
-    private fun showMessage(text: String) {
+    private fun showMessage(text: UiText) {
         local.value = local.value.copy(message = text)
         messageJob?.cancel()
         messageJob = viewModelScope.launch {

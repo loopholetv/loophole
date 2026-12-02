@@ -30,6 +30,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
 
 /** The controller against a real relay and event stream on loopback, in real time. */
 class CastControllerLoopbackTest {
@@ -106,7 +108,7 @@ class CastControllerLoopbackTest {
                 // Loopback stands in for the home network here.
                 reachable = { true }, settleMs = 0,
             ).also { c ->
-                main.launch(start = CoroutineStart.UNDISPATCHED) { c.messages.collect { messages += it } }
+                main.launch(start = CoroutineStart.UNDISPATCHED) { c.messages.collect { messages += it.resolve(EnglishTexts) } }
                 c.onForeground(true)
             }
         }

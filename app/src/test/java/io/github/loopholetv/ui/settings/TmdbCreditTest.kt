@@ -17,7 +17,7 @@ class TmdbCreditTest {
         compose.setContent { TmdbCredit() }
 
         compose.onNodeWithContentDescription("TMDB").assertIsDisplayed()
-        compose.onNodeWithText(TMDB_CREDIT).assertIsDisplayed()
+        compose.onNodeWithText("This product uses the TMDB API but is not endorsed or certified by TMDB.").assertIsDisplayed()
         compose.onNodeWithText("TMDB").assertDoesNotExist()
     }
 }

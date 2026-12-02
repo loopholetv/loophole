@@ -1,6 +1,8 @@
 package io.github.loopholetv.ui.nav
 
 import android.os.Bundle
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.rememberTexts
 import java.net.URLEncoder
 import java.time.Instant
 import android.app.Activity
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +109,7 @@ import io.github.loopholetv.ui.vod.ShowScreen
 import io.github.loopholetv.ui.vod.VOD_LAST_EPISODE
 import io.github.loopholetv.ui.vod.takeLastEpisode
 import io.github.loopholetv.ui.vod.SeriesScreen
+import io.github.loopholetv.i18n.resolve
 
 object Routes {
     const val ONBOARDING = "onboarding"
@@ -459,13 +463,14 @@ private fun AppNavContent(
     }
     LaunchedEffect(container) { container.reminders.watch.collect { openChannel(it) } }
     val toastContext = LocalContext.current
+    val currentTexts by rememberUpdatedState(rememberTexts())
     // The recording took the stream and then could not record: say so, and bring the channel back.
     LaunchedEffect(navController, container, inPip) {
         if (inPip) return@LaunchedEffect
         val coordinator = container.recordingCoordinator
         coordinator.takeFailed.filterNotNull().collect {
             val failed = coordinator.consumeTakeFailed() ?: return@collect
-            Toast.makeText(toastContext, TAKE_FAILED_MESSAGE, Toast.LENGTH_SHORT).show()
+            Toast.makeText(toastContext, currentTexts.get(R.string.common_recording_start_failed), Toast.LENGTH_SHORT).show()
             failed.channelId?.let { id ->
                 navController.navigate(Routes.player(id, ChannelScope.All)) { launchSingleTop = true }
             }
@@ -496,12 +501,12 @@ private fun AppNavContent(
     }
     // Messages about casts (ended, lost, can't play...), wherever the app is.
     LaunchedEffect(cast, toastContext) {
-        cast.messages.collect { Toast.makeText(toastContext, it, Toast.LENGTH_SHORT).show() }
+        cast.messages.collect { Toast.makeText(toastContext, it.resolve(currentTexts), Toast.LENGTH_SHORT).show() }
     }
     // A backup restored from the phone: said wherever the app is, and the first-start screen gives way to the guide.
     LaunchedEffect(navController, container, toastContext) {
         container.backupService.messages.collect {
-            Toast.makeText(toastContext, it, Toast.LENGTH_SHORT).show()
+            Toast.makeText(toastContext, it.resolve(currentTexts), Toast.LENGTH_SHORT).show()
             if (navController.currentDestination?.route == Routes.ONBOARDING) navController.returnToGuide()
         }
     }
@@ -531,13 +536,14 @@ private fun AppNavContent(
     }
     LaunchedEffect(invite?.peer?.castId) { inviteKeys.reset() }
     val inviteShowing by rememberUpdatedState(invite != null)
+    val layoutDirection by rememberUpdatedState(LocalLayoutDirection.current)
     // Whether a control on the screens below has focus, for the setup screens' hand-back.
     val screenFocused = remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().onFocusChanged { screenFocused.value = it.hasFocus }.onPreviewKeyEvent { e ->
             val down = e.type == KeyEventType.KeyDown
             if (!down && e.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
-            inviteKeys.onKey(e.nativeKeyEvent.keyCode, down, e.nativeKeyEvent.repeatCount, inviteShowing)
+            inviteKeys.onKey(e.nativeKeyEvent.keyCode, down, e.nativeKeyEvent.repeatCount, inviteShowing, layoutDirection)
         },
     ) {
         NavHost(
@@ -581,11 +587,12 @@ private fun AppNavContent(
                 // Composed before GuideScreen so the guide's own Back handlers (shifted window, move
                 // mode) win while enabled (guide only).
                 val context = LocalContext.current
+                val texts = rememberTexts()
                 val exit = remember { ExitConfirm(clock = SystemClock::uptimeMillis) }
                 BackHandler(enabled = confirmExit) {
                     when (exit.onBack()) {
                         ExitDecision.SHOW_HINT ->
-                            Toast.makeText(context, "Press Back again to exit", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, texts.get(R.string.common_press_back_again), Toast.LENGTH_SHORT).show()
                         ExitDecision.EXIT -> context.findActivity()?.finish()
                     }
                 }
@@ -884,7 +891,6 @@ private fun AppNavContent(
     PinPromptHost(screenHasFocus = { screenFocused.value })
 }
 
-private const val TAKE_FAILED_MESSAGE = "Couldn't start the recording"
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

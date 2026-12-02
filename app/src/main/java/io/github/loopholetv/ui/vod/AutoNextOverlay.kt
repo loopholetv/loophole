@@ -15,12 +15,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.common.RequestFocusOnOpen
 import io.github.loopholetv.ui.theme.Tokens
 
@@ -59,15 +62,15 @@ fun AutoNextOverlay(
             AutoNextUi.Hidden -> Unit
             AutoNextUi.Pill -> NextPill(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = PILL_BOTTOM))
             is AutoNextUi.Countdown -> AutoNextCard(
-                lines = listOf(ui.label, "Starting in ${ui.secondsLeft} s"),
-                primary = "Play now" to onPlayNow,
-                secondary = "Cancel" to onCancel,
+                lines = listOf(ui.label.resolve(), stringResource(R.string.vod_starting_in, ui.secondsLeft)),
+                primary = stringResource(R.string.vod_play_now_action) to onPlayNow,
+                secondary = stringResource(R.string.common_cancel_action) to onCancel,
                 modifier = Modifier.align(Alignment.Center),
             )
             AutoNextUi.StillWatching -> AutoNextCard(
-                lines = listOf("Still watching?"),
-                primary = "Keep watching" to onKeepWatching,
-                secondary = "Stop" to onStop,
+                lines = listOf(stringResource(R.string.vod_still_watching)),
+                primary = stringResource(R.string.vod_keep_watching_action) to onKeepWatching,
+                secondary = stringResource(R.string.vod_stop_action) to onStop,
                 modifier = Modifier.align(Alignment.Center),
             )
         }
@@ -80,7 +83,7 @@ private val PILL_BOTTOM = 140.dp
 @Composable
 private fun NextPill(modifier: Modifier) {
     Text(
-        "Next episode ›",
+        stringResource(R.string.vod_next_episode_action),
         style = MaterialTheme.typography.titleMedium,
         color = Tokens.OnFocus,
         modifier = modifier

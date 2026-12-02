@@ -1,5 +1,7 @@
 package io.github.loopholetv.player
 
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.i18n.EnglishTexts
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -89,13 +91,13 @@ class SleepTimerTest {
     }
 
     @Test fun presetTexts() {
-        assertEquals("15 min", sleepPresetText(15))
-        assertEquals("1 hour", sleepPresetText(60))
-        assertEquals("1 hour 30 min", sleepPresetText(90))
-        assertEquals("2 hours", sleepPresetText(120))
-        assertEquals("1 min left", sleepRemainingText(30_000))
-        assertEquals("25 min left", sleepRemainingText(1_500_000))
-        assertEquals("2 min left", sleepRemainingText(60_001))
+        assertEquals("15 min", sleepPresetText(15).resolve(EnglishTexts))
+        assertEquals("1 hour", sleepPresetText(60).resolve(EnglishTexts))
+        assertEquals("1 hour 30 min", sleepPresetText(90).resolve(EnglishTexts))
+        assertEquals("2 hours", sleepPresetText(120).resolve(EnglishTexts))
+        assertEquals("1 min left", sleepRemainingText(30_000).resolve(EnglishTexts))
+        assertEquals("25 min left", sleepRemainingText(1_500_000).resolve(EnglishTexts))
+        assertEquals("2 min left", sleepRemainingText(60_001).resolve(EnglishTexts))
     }
 
     @Test fun startRejectsUnknownPreset() = runTest {

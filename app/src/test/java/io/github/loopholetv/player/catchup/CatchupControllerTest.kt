@@ -1,5 +1,6 @@
 package io.github.loopholetv.player.catchup
 
+import io.github.loopholetv.i18n.UiText
 import androidx.media3.common.Player
 import io.github.loopholetv.data.catchup.CatchupMode
 import io.github.loopholetv.data.catchup.CatchupSpec
@@ -73,7 +74,7 @@ class CatchupControllerTest {
             _mode.value = m.copy(ended = true)
         }
 
-        fun fail(id: Long) { _state.value = PlaybackState.Error(id, "Stream unavailable") }
+        fun fail(id: Long) { _state.value = PlaybackState.Error(id, UiText.Raw("Stream unavailable")) }
         fun playing(id: Long) { _state.value = PlaybackState.Playing(id, StreamTags.NONE) }
         fun buffering(id: Long) { _state.value = PlaybackState.Buffering(id) }
     }

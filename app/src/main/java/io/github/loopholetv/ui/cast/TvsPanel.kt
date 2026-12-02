@@ -38,6 +38,9 @@ import io.github.loopholetv.cast.CastStatus
 import io.github.loopholetv.ui.theme.Tokens
 import io.github.loopholetv.ui.settings.focusSoon
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.resolve
 
 /**
  * The TVs panel (right side, opened from the side menu): this TV first, then the other TVs by
@@ -82,7 +85,7 @@ fun TvsPanel(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp)) {
         Text(
-            menu?.name ?: "TVs",
+            menu?.name ?: stringResource(R.string.cast_tvs_title),
             style = MaterialTheme.typography.headlineSmall,
             color = Tokens.OnBackground,
             maxLines = 1,
@@ -122,7 +125,7 @@ fun TvsPanel(
             }
             ui.emptyText?.let { text ->
                 Text(
-                    text,
+                    text.resolve(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Tokens.Muted,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -154,10 +157,10 @@ private fun TvMenuList(menu: TvMenu, onAction: (TvAction) -> Unit) {
                     selected = false,
                     onClick = { onAction(action) },
                     headlineContent = {
-                        Text(actionLabel(action), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Text(stringResource(actionLabel(action)), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     },
                     supportingContent = older?.let {
-                        { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
+                        { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -189,7 +192,7 @@ private fun TvMenuList(menu: TvMenu, onAction: (TvAction) -> Unit) {
 @Composable
 private fun TvRowItem(row: TvRow, modifier: Modifier, onClick: () -> Unit) {
     val (title, status) = when (row) {
-        is TvRow.ThisTv -> THIS_TV_LABEL to row.status
+        is TvRow.ThisTv -> stringResource(R.string.cast_this_tv) to row.status
         is TvRow.Peer -> row.name to row.status
     }
     val stop = row is TvRow.ThisTv && row.canStop
@@ -201,7 +204,7 @@ private fun TvRowItem(row: TvRow, modifier: Modifier, onClick: () -> Unit) {
         },
         // While this TV casts, OK on its row stops the cast.
         supportingContent = if (stop) {
-            { Pill(STOP_CASTING_LABEL, Tokens.Accent, Tokens.OnFocus, Modifier.padding(top = 6.dp)) }
+            { Pill(stringResource(R.string.player_cast_stop_action), Tokens.Accent, Tokens.OnFocus, Modifier.padding(top = 6.dp)) }
         } else {
             null
         },
@@ -219,9 +222,9 @@ private fun TvRowItem(row: TvRow, modifier: Modifier, onClick: () -> Unit) {
 
 @Composable
 private fun StatusPill(status: CastStatus) = when (status) {
-    CastStatus.CASTING -> Pill(statusLabel(status), Tokens.Accent, Tokens.OnFocus)
-    CastStatus.WATCHING -> Pill(statusLabel(status), Tokens.Outline, Tokens.OnBackground)
-    CastStatus.IDLE -> Pill(statusLabel(status), Tokens.Surface, Tokens.Muted)
+    CastStatus.CASTING -> Pill(stringResource(statusLabel(status)), Tokens.Accent, Tokens.OnFocus)
+    CastStatus.WATCHING -> Pill(stringResource(statusLabel(status)), Tokens.Outline, Tokens.OnBackground)
+    CastStatus.IDLE -> Pill(stringResource(statusLabel(status)), Tokens.Surface, Tokens.Muted)
 }
 
 @Composable

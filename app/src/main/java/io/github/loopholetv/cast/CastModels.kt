@@ -42,9 +42,9 @@ data class CastAnnounce(
     val locked: Boolean = false,
 ) {
     override fun toString() =
-        "CastAnnounce(id=$id, name=$name, port=$port, status=$status, accepts=$accepts, castId=$castId, " +
-            "token=${if (token == null) "null" else "***"}, startedAt=$castStartedAtMs, seq=$seq, v=$v, setup=$setup, " +
-            "rec=${if (rec == null) "null" else "***"}, locked=$locked)"
+        "CastAnnounce(id=$id, name=$name, port=$port, status=$status, accepts=$accepts, castId=$castId, " + // not UI text
+            "token=${if (token == null) "null" else "***"}, startedAt=$castStartedAtMs, seq=$seq, v=$v, setup=$setup, " + // not UI text
+            "rec=${if (rec == null) "null" else "***"}, locked=$locked)" // not UI text
 
     companion object {
         /** The setup-copy protocol this build speaks. */
@@ -71,9 +71,9 @@ data class CastPeer(
     val locked: Boolean = false,
 ) {
     override fun toString() =
-        "CastPeer(id=$id, name=$name, host=$host, port=$port, status=$status, accepts=$accepts, castId=$castId, " +
-            "token=${if (token == null) "null" else "***"}, startedAt=$castStartedAtMs, lastSeenMs=$lastSeenMs, " +
-            "setup=$setup, rec=${if (rec == null) "null" else "***"}, locked=$locked)"
+        "CastPeer(id=$id, name=$name, host=$host, port=$port, status=$status, accepts=$accepts, castId=$castId, " + // not UI text
+            "token=${if (token == null) "null" else "***"}, startedAt=$castStartedAtMs, lastSeenMs=$lastSeenMs, " + // not UI text
+            "setup=$setup, rec=${if (rec == null) "null" else "***"}, locked=$locked)" // not UI text
 }
 
 /** Why a cast ended. Only [STOPPED] re-opens what played; the others leave playback to whoever ended it. */

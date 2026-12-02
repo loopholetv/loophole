@@ -20,16 +20,22 @@ import io.github.loopholetv.ui.theme.Tokens
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.loopholetv.BuildConfig
+import io.github.loopholetv.R
 import io.github.loopholetv.LoopholeApp
 import io.github.loopholetv.data.settings.AppSettings
 import io.github.loopholetv.data.settings.MAX_TV_NAME_LENGTH
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.ui.manage.TextEntryDialog
 import io.github.loopholetv.update.AboutCheck
 import io.github.loopholetv.update.aboutCheckText
+import io.github.loopholetv.update.cardFor
 
 private const val LAST_CHANNEL_KEY = "lastChannel"
 private const val UA_KEY = "userAgent"
@@ -62,7 +68,7 @@ fun GeneralPage(
         if (dialog == null && key != null) { focusSoon(host.requester(key)); refocus = null }
     }
     ReadPermissionsOnResume(vm)
-    var screenMessage by remember { mutableStateOf<String?>(null) }
+    var screenMessage by remember { mutableStateOf<UiText?>(null) }
     // The message is about the toggle just pressed; it goes after a few seconds rather than staying.
     LaunchedEffect(screenMessage) {
         if (screenMessage != null) {
@@ -72,6 +78,7 @@ fun GeneralPage(
     }
     val close: () -> Unit = { refocus = dialog; dialog = null }
     val o = ui.options
+    val t = rememberTexts()
     val context = LocalContext.current
     val updater = remember(context) { (context.applicationContext as LoopholeApp).container.updater }
     val check by updater.about.collectAsStateWithLifecycle()
@@ -80,38 +87,38 @@ fun GeneralPage(
     val askForOverlay = { screenMessage = openScreen(context, Settings.ACTION_MANAGE_OVERLAY_PERMISSION) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ToggleRow(
-            "Turn on last channel on app start",
+            stringResource(R.string.settings_general_last_channel),
             o.lastChannelOnStart,
             { vm.setOption { it.copy(lastChannelOnStart = !it.lastChannelOnStart) } },
             Modifier.focusRequester(host.requester(LAST_CHANNEL_KEY)),
         )
-        ToggleRow("Confirm exit", o.confirmExit, { vm.setOption { it.copy(confirmExit = !it.confirmExit) } })
+        ToggleRow(stringResource(R.string.settings_general_confirm_exit), o.confirmExit, { vm.setOption { it.copy(confirmExit = !it.confirmExit) } })
         ValueRow(
-            "TV name",
+            stringResource(R.string.settings_general_tv_name),
             ui.tvName,
             onClick = { dialog = TV_NAME_KEY },
             modifier = Modifier.focusRequester(host.requester(TV_NAME_KEY)),
         )
         ToggleRow(
-            "Allow other TVs to cast to this TV",
+            stringResource(R.string.settings_general_cast_join),
             o.castAllowJoin,
             { vm.setOption { it.copy(castAllowJoin = !it.castAllowJoin) } },
-            supporting = "Join a cast automatically when nothing is playing",
+            supporting = stringResource(R.string.settings_general_cast_join_hint),
         )
         ToggleRow(
-            "Check for updates automatically",
+            stringResource(R.string.settings_general_updates_auto),
             o.checkForUpdates,
             { vm.setOption { it.copy(checkForUpdates = !it.checkForUpdates) } },
-            supporting = "Once a day, when Loophole starts",
+            supporting = stringResource(R.string.settings_general_updates_auto_hint),
         )
         ActionRow(
-            "Check for updates",
+            stringResource(R.string.settings_about_check_updates),
             onClick = vm::checkForUpdatesNow,
-            supporting = aboutCheckText(check),
+            supporting = aboutCheckText(t, check),
             supportingIsError = check == AboutCheck.Failed,
         )
         // The offered update's next step (Update, Install, ...), as in About.
-        ui.updateCard?.let { card ->
+        cardFor(t, ui.updateStatus)?.let { card ->
             val action = card.buttons.firstOrNull()
             ActionRow(
                 action?.first ?: card.message,
@@ -120,15 +127,16 @@ fun GeneralPage(
             )
         }
         ValueRow(
-            "User agent",
-            generalUserAgentText(o.userAgent, BuildConfig.VERSION_NAME),
+            stringResource(R.string.common_user_agent),
+            generalUserAgentText(t, o.userAgent, BuildConfig.VERSION_NAME),
             onClick = { dialog = UA_KEY },
             modifier = Modifier.focusRequester(host.requester(UA_KEY)),
         )
         ValueRow(
-            "UDP proxy",
+            stringResource(R.string.settings_general_udp_proxy),
             // After an invalid entry: what is still in force, then the hint.
-            listOfNotNull(o.udpProxy ?: "Off", ui.udpProxyError).joinToString(" · "),
+            listOfNotNull(o.udpProxy ?: stringResource(R.string.common_off_value), ui.udpProxyError?.resolve())
+                .reduce { shown, hint -> t.get(R.string.common_dot_join, shown, hint) },
             onClick = { vm.clearUdpProxyError(); dialog = PROXY_KEY },
             modifier = Modifier.focusRequester(host.requester(PROXY_KEY)),
             valueIsError = ui.udpProxyError != null,
@@ -147,12 +155,12 @@ fun GeneralPage(
             onBackUp = onBackUp,
             onRestore = onRestore,
         )
-        screenMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Tokens.Error) }
+        screenMessage?.let { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, color = Tokens.Error) }
     }
     when (dialog) {
         TV_NAME_KEY -> TextEntryDialog(
-            title = "TV name",
-            label = "TV name",
+            title = stringResource(R.string.settings_general_tv_name),
+            label = stringResource(R.string.settings_general_tv_name),
             initial = ui.tvName,
             keyboardType = KeyboardType.Text,
             onSave = { vm.setTvName(it); close() },
@@ -160,18 +168,19 @@ fun GeneralPage(
             maxLength = MAX_TV_NAME_LENGTH,
         )
         UA_KEY -> TextEntryDialog(
-            title = "User agent",
-            label = "User agent",
+            title = stringResource(R.string.common_user_agent),
+            label = stringResource(R.string.common_user_agent),
             initial = o.userAgent.orEmpty(),
             keyboardType = KeyboardType.Text,
+            ltr = true,
             onSave = { vm.setGeneralUserAgent(it); close() },
             onDismiss = close,
             accept = io.github.loopholetv.data.net.UserAgents::isAcceptable,
             maxLength = MAX_VALUE_LENGTH,
         )
         PROXY_KEY -> TextEntryDialog(
-            title = "UDP proxy",
-            label = UDP_PROXY_LABEL,
+            title = stringResource(R.string.settings_general_udp_proxy),
+            label = stringResource(R.string.settings_general_udp_proxy_label),
             initial = o.udpProxy.orEmpty(),
             keyboardType = KeyboardType.Uri,
             onSave = { vm.setUdpProxy(it); close() },
@@ -191,18 +200,19 @@ internal fun SystemRows(
     onBackUp: () -> Unit,
     onRestore: () -> Unit,
 ) {
+    val t = rememberTexts()
     ToggleRow(
-        GN_OPEN_ON_BOOT,
+        stringResource(R.string.settings_general_open_on_boot),
         options.openOnBoot,
         onToggleOpenOnBoot,
-        supporting = openOnSupporting(options.openOnBoot, needsOverlay, null),
+        supporting = openOnSupporting(t, options.openOnBoot, needsOverlay, null),
     )
     ToggleRow(
-        GN_OPEN_ON_WAKE,
+        stringResource(R.string.settings_general_open_on_wake),
         options.openOnWake,
         onToggleOpenOnWake,
-        supporting = openOnSupporting(options.openOnWake, needsOverlay, GN_OPEN_ON_WAKE_HINT),
+        supporting = openOnSupporting(t, options.openOnWake, needsOverlay, stringResource(R.string.settings_general_open_on_wake_hint)),
     )
-    ActionRow(GN_BACK_UP, onBackUp)
-    ActionRow(GN_RESTORE, onRestore)
+    ActionRow(stringResource(R.string.settings_general_back_up), onBackUp)
+    ActionRow(stringResource(R.string.settings_general_restore), onRestore)
 }

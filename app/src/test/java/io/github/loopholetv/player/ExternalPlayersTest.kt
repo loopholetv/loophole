@@ -1,5 +1,6 @@
 package io.github.loopholetv.player
 
+import io.github.loopholetv.i18n.EnglishTexts
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -90,10 +91,10 @@ class ExternalPlayersTest {
     }
 
     @Test fun choiceLabels() {
-        assertEquals("Off", ExternalPlayers.choiceLabel(null))
-        assertEquals("Ask each time", ExternalPlayers.choiceLabel(ASK_EACH_TIME))
-        assertEquals("VLC", ExternalPlayers.choiceLabel("org.videolan.vlc"))
-        assertEquals("com.other.app", ExternalPlayers.choiceLabel("com.other.app"))
+        assertEquals("Off", ExternalPlayers.choiceLabel(EnglishTexts, null))
+        assertEquals("Ask each time", ExternalPlayers.choiceLabel(EnglishTexts, ASK_EACH_TIME))
+        assertEquals("VLC", ExternalPlayers.choiceLabel(EnglishTexts, "org.videolan.vlc"))
+        assertEquals("com.other.app", ExternalPlayers.choiceLabel(EnglishTexts, "com.other.app"))
     }
 
     @Test fun handoffToStringHidesUrl() {

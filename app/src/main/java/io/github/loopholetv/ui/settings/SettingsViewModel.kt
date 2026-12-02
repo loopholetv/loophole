@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import io.github.loopholetv.LoopholeApp
 import io.github.loopholetv.data.db.EpgSourceEntity
 import io.github.loopholetv.data.net.UserAgents
+import io.github.loopholetv.R
 import io.github.loopholetv.data.db.EpgStatusEntity
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.repo.ImportError
@@ -57,13 +58,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import io.github.loopholetv.update.UpdateAction
-import io.github.loopholetv.update.UpdateCardUi
+import io.github.loopholetv.i18n.Texts
+import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.i18n.knownMessage
 import io.github.loopholetv.update.UpdateStatus
-import io.github.loopholetv.update.cardFor
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.time.ZoneId
-import java.util.Locale
 
 /** Result of the last "Update playlist" for one playlist (this session). */
 sealed interface PlaylistOp {
@@ -71,7 +72,7 @@ sealed interface PlaylistOp {
     data class Updating(val count: Int) : PlaylistOp
     data class Updated(val count: Int) : PlaylistOp
     /** [message] is fixed copy for the failure, never the raw (URL-bearing) import message. */
-    data class Failed(val message: String) : PlaylistOp
+    data class Failed(val message: UiText) : PlaylistOp
 }
 
 data class PlaylistRowUi(
@@ -84,11 +85,11 @@ data class PlaylistRowUi(
     val updateHours: Int? = null,
     val updateOnStart: Boolean? = null,
     /** "Updated 9 Nov 14:05", "Updating… 250 channels", an error, … (never a raw import message). */
-    val statusText: String = "",
+    val statusText: UiText = UiText.Raw(""),
     /** [statusText] reports a failure (this session's or a stored one). */
     val statusIsError: Boolean = false,
     /** "1,360 channels · On · Updated 9 Nov 14:05". */
-    val secondaryText: String = "",
+    val secondaryText: UiText = UiText.Raw(""),
     /** The streams this TV may open at once on the provider; null = Auto. */
     val connectionsAllowed: Int? = null,
     /** What Auto means for this playlist: the account's limit, or one. */
@@ -99,11 +100,11 @@ data class PlaylistRowUi(
     /** Xtream playlists only: the "Films and series" setting. */
     val xtreamVod: Boolean = true,
     /** The extra muted line under [statusText] when only the films and series failed to update; null otherwise. */
-    val vodStatusText: String? = null,
+    val vodStatusText: UiText? = null,
     /** Offer "Update now" under "Films and series": an Xtream playlist with it on but no films or shows yet. */
     val offerVodUpdate: Boolean = false,
     /** Read-only "Account" / "Expires" / "Connections" label and value pairs, only for what the provider told us. */
-    val accountRows: List<Pair<String, String>> = emptyList(),
+    val accountRows: List<Pair<UiText, UiText>> = emptyList(),
 ) {
     val busy: Boolean get() = op is PlaylistOp.Updating
 }
@@ -123,9 +124,9 @@ data class SettingsUi(
     val epgCleared: Boolean = false,
     val updatingAll: Boolean = false,
     /** "Updating <name>… N channels" while "Update all playlists" runs. */
-    val updateAllText: String? = null,
+    val updateAllText: UiText? = null,
     /** Shown under "UDP proxy" after an invalid entry (nothing was saved). */
-    val udpProxyError: String? = null,
+    val udpProxyError: UiText? = null,
     /** Added guide link awaiting the "Remove this guide link?" confirmation. */
     val confirmRemoveSource: EpgSourceUi? = null,
     /** Days the "Automatic" past-guide setting resolves to (the longest archive on offer, at most a week). */
@@ -134,12 +135,12 @@ data class SettingsUi(
     val loaded: Boolean = false,
     /** This TV's name for casting: the stored name, or the device default. */
     val tvName: String = "",
-    /** The update found by "Check for updates" and its next step; null when none is on offer. */
-    val updateCard: UpdateCardUi? = null,
+    /** The update found by "Check for updates"; its card is drawn from this, in the chosen language. */
+    val updateStatus: UpdateStatus = UpdateStatus.None,
     /** Phones paired with the phone page. */
     val pairedPhones: Int = 0,
     /** Shown on "Forget paired phones" after forgetting them failed; null otherwise. */
-    val forgetPhonesError: String? = null,
+    val forgetPhonesError: UiText? = null,
     /** "Test" on the Recordings page. */
     val storageTest: StorageTestUi = StorageTestUi(),
     /** Free space of the chosen storage; null when unknown or none is chosen. */
@@ -152,7 +153,7 @@ data class SettingsUi(
 )
 
 /** The last "Test" of the chosen storage: [text] is "Works" or the storage's own plain-words message. */
-data class StorageTestUi(val running: Boolean = false, val text: String? = null, val failed: Boolean = false)
+data class StorageTestUi(val running: Boolean = false, val text: UiText? = null, val failed: Boolean = false)
 
 /** What the two system permissions are now. */
 data class PermissionStates(val overlay: Boolean = false, val batteryUnrestricted: Boolean = false)
@@ -168,21 +169,16 @@ fun AppSettings.smbForm() = SmbForm(smbHost, smbShare, smbFolder, smbUser, smbPa
 
 fun AppSettings.nfsForm() = NfsForm(nfsHost, nfsExport, nfsFolder)
 
-const val FORGET_PHONES_FAILED = "Couldn't forget paired phones. Try again."
-
 /** "2 phones paired", "1 phone paired", "No phones paired". */
-fun pairedPhonesText(count: Int): String = when (count) {
-    0 -> "No phones paired"
-    1 -> "1 phone paired"
-    else -> "$count phones paired"
-}
+fun pairedPhonesText(t: Texts, count: Int): String =
+    if (count == 0) t.get(R.string.settings_no_phones_paired) else t.plural(R.plurals.settings_paired_phones, count)
 
 private data class PhoneState(val job: PhoneJob? = null, val paired: Int = 0)
 
 private data class UpdateAll(val playlistId: Long? = null, val count: Int = 0)
 
 private data class Ops(
-    val updateCard: UpdateCardUi? = null,
+    val updateStatus: UpdateStatus = UpdateStatus.None,
     val playlist: Map<Long, PlaylistOp> = emptyMap(),
     val epgUpdating: Set<Long> = emptySet(),
     val confirmDelete: Long? = null,
@@ -190,7 +186,7 @@ private data class Ops(
     val confirmTurnOff: Boolean = false,
     val epgCleared: Boolean = false,
     val updateAll: UpdateAll? = null,
-    val udpProxyError: String? = null,
+    val udpProxyError: UiText? = null,
     val confirmRemoveSource: Long? = null,
     val maxCatchupDays: Int? = null,
     val forgetPhonesFailed: Boolean = false,
@@ -218,7 +214,6 @@ class SettingsViewModel(
     private val stopPlayback: () -> Unit,
     xtreamEpgUrl: (XtreamCredentials) -> String,
     zone: ZoneId = ZoneId.systemDefault(),
-    private val locale: Locale = Locale.getDefault(),
     /**
      * Where updates, deletes and saves run. The app scope in production, so closing the panel (which
      * clears this ViewModel) doesn't cancel a running update; defaults to [viewModelScope].
@@ -249,7 +244,7 @@ class SettingsViewModel(
     /** The longest archive any channel offers, in days; null when none does. */
     private val maxCatchupDays: suspend () -> Int? = { null },
     /** The name used when none is set. */
-    private val defaultTvName: String = "Loophole TV",
+    private val defaultTvName: String = "Loophole TV", // not UI text
     /** The playlist load started from the phone (running, or just finished); its row shows it. */
     phoneJob: Flow<PhoneJob?> = flowOf(null),
     pairedPhones: Flow<Int> = flowOf(0),
@@ -281,8 +276,8 @@ class SettingsViewModel(
     /** The free-space read running, if any. */
     private var infoJob: Job? = null
     private val ops = MutableStateFlow(Ops())
-    private val epgBuilder = EpgUiBuilder(xtreamEpgUrl, zone, locale)
-    private val rowText = PlaylistRowText(zone, locale)
+    private val epgBuilder = EpgUiBuilder(xtreamEpgUrl, zone)
+    private val rowText = PlaylistRowText(zone)
     private val playing = playingPlaylistId.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val entities = playlists.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -316,15 +311,20 @@ class SettingsViewModel(
             lockCounts = locks,
             epgCleared = o.epgCleared,
             updatingAll = o.updateAll != null,
-            updateAllText = o.updateAll?.playlistId?.let { "Updating ${names[it].orEmpty()}… ${contentCounts(o.updateAll.count, vod[it]?.films ?: 0, vod[it]?.shows ?: 0, locale)}" },
+            updateAllText = o.updateAll?.playlistId?.let {
+                UiText.Res(
+                    R.string.playlist_updating_all,
+                    listOf(UiText.Raw(names[it].orEmpty()), contentCountsText(o.updateAll.count, vod[it]?.films ?: 0, vod[it]?.shows ?: 0)),
+                )
+            },
             udpProxyError = o.udpProxyError,
             confirmRemoveSource = o.confirmRemoveSource?.let { sid -> epgUi.flatMap { it.sources }.firstOrNull { it.id == sid } },
             automaticPastDays = effectivePastDays(AUTO_PAST_DAYS, o.maxCatchupDays),
             loaded = true,
             tvName = opts.castTvName ?: defaultTvName,
-            updateCard = o.updateCard,
+            updateStatus = o.updateStatus,
             pairedPhones = phoneNow.paired,
-            forgetPhonesError = if (o.forgetPhonesFailed) FORGET_PHONES_FAILED else null,
+            forgetPhonesError = if (o.forgetPhonesFailed) UiText.Res(R.string.settings_forget_phones_failed) else null,
             storageTest = o.storageTest,
             freeBytes = o.freeBytes,
             internalFreeBytes = o.internalFreeBytes,
@@ -346,7 +346,7 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch {
-            updateStatus.collect { st -> ops.update { it.copy(updateCard = cardFor(st)) } }
+            updateStatus.collect { st -> ops.update { it.copy(updateStatus = st) } }
         }
         viewModelScope.launch {
             tmdbStatus.collect { st -> ops.update { it.copy(tmdbStatus = st) } }
@@ -406,17 +406,17 @@ class SettingsViewModel(
                 val tested = settingsFlow.first()
                 val storage = storageFor(tested)
                 val result = when {
-                    storage == null -> StorageTestUi(text = RC_NOT_SET_HINT, failed = true)
+                    storage == null -> StorageTestUi(text = UiText.Res(R.string.record_not_set_hint), failed = true)
                     else -> try {
                         when (val r = storage.test()) {
-                            StorageResult.Ok -> StorageTestUi(text = RC_TEST_WORKS)
-                            is StorageResult.Failed -> StorageTestUi(text = r.message, failed = true)
+                            StorageResult.Ok -> StorageTestUi(text = UiText.Res(R.string.record_test_works))
+                            is StorageResult.Failed -> StorageTestUi(text = knownMessage(r.message), failed = true)
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         // Never the exception's own text: it may carry a user name.
-                        StorageTestUi(text = RC_TEST_FAILED, failed = true)
+                        StorageTestUi(text = UiText.Res(R.string.record_test_failed), failed = true)
                     }
                 }
                 val free = storage?.let { s -> safeBytes { s.freeBytes() } }
@@ -530,7 +530,7 @@ class SettingsViewModel(
     private fun ImportResult.toOp(): PlaylistOp = when (this) {
         is ImportResult.Success -> PlaylistOp.Updated(channelCount)
         // A portal's failures carry fixed copy of their own; everything else gets errorCopy.
-        is ImportResult.Failure -> PlaylistOp.Failed(message.trim().takeIf { it in PORTAL_ERROR_COPY } ?: errorCopy(error))
+        is ImportResult.Failure -> PlaylistOp.Failed(knownMessage(message.trim().takeIf { it in PORTAL_ERROR_COPY } ?: errorCopy(error)))
         // A copied setup is replacing the playlists: no error, the row shows what is stored.
         ImportResult.Stopped -> PlaylistOp.Idle
     }
@@ -600,7 +600,7 @@ class SettingsViewModel(
     /** Blank goes back to the device name. */
     fun setTvName(name: String) = setOption { it.copy(castTvName = name.trim().takeIf { n -> n.isNotEmpty() }) }
 
-    /** Blank clears; anything [parseUdpProxy] rejects shows [UDP_PROXY_INVALID] and saves nothing. */
+    /** Blank clears; anything [parseUdpProxy] rejects shows the "Use the form …" hint and saves nothing. */
     fun setUdpProxy(input: String) {
         if (input.isBlank()) {
             ops.update { it.copy(udpProxyError = null) }
@@ -609,7 +609,7 @@ class SettingsViewModel(
         }
         val proxy = parseUdpProxy(input)
         if (proxy == null) {
-            ops.update { it.copy(udpProxyError = UDP_PROXY_INVALID) }
+            ops.update { it.copy(udpProxyError = UiText.Res(R.string.settings_general_udp_proxy_invalid)) }
             return
         }
         ops.update { it.copy(udpProxyError = null) }

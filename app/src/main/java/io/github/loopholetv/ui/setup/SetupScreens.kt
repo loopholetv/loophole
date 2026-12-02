@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.setup
 
+import io.github.loopholetv.i18n.LeftToRight
 import android.os.SystemClock
 import android.view.View
 import androidx.compose.foundation.background
@@ -44,34 +45,34 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.R
+import io.github.loopholetv.i18n.waitPinText
+import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.setup.SetupController
 import io.github.loopholetv.setup.SetupState
 import io.github.loopholetv.setup.SetupView
 import io.github.loopholetv.ui.settings.focusSoon
 import io.github.loopholetv.ui.theme.LoopholeDialog
 import io.github.loopholetv.ui.theme.OverlayTheme
+import io.github.loopholetv.ui.theme.LocalSizes
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal fun showCodeText(name: String) = "Enter this code on $name to copy its setup here."
 /** The setup screens' window, for tests. */
 internal const val SETUP_OVERLAY_TAG = "setup-overlay"
 /** A pad key's test tag, by its pad index. */
 internal fun padKeyTag(index: Int) = "pad-key-$index"
-internal const val REPLACES_WARNING = "This replaces this TV's playlists, guide, favourites and settings."
-internal fun enterCodeText(name: String) = "Enter the code shown on $name"
-internal fun askedCodeText(name: String) = "$name wants to copy your setup. Enter the code shown on $name."
-internal const val ASK_PIN_TITLE = "Enter PIN"
-internal fun askPinText(name: String) = "Copying $name's setup here replaces this TV's playlists, locks and PIN."
-internal fun askPinSendText(name: String) = "$name wants to copy this TV's setup, with its locks and PIN."
 /** What a PIN entry shows in place of each digit. */
 internal const val PIN_DOT = "•"
 
@@ -185,8 +186,8 @@ fun SetupContent(state: SetupState, pad: CodePad, now: () -> Long) {
                 is SetupState.ShowingCode -> ShowCode(state, now)
                 is SetupState.EnterCode -> EnterCode(state, pad)
                 is SetupState.AskPin -> AskPin(state, pad)
-                is SetupState.Working -> Working(state.text)
-                is SetupState.Done -> Done(state.message)
+                is SetupState.Working -> Working(state.text.resolve())
+                is SetupState.Done -> Done(state.message.resolve())
                 SetupState.Idle -> Unit
             }
         }
@@ -209,7 +210,7 @@ private fun ShowCode(state: SetupState.ShowingCode, now: () -> Long) {
         verticalArrangement = Arrangement.spacedBy(24.dp),
         modifier = Modifier.widthIn(max = 760.dp),
     ) {
-        Title(showCodeText(state.fromName))
+        Title(stringResource(R.string.setup_show_code, state.fromName))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             for (digit in state.code) {
                 Box(
@@ -224,7 +225,7 @@ private fun ShowCode(state: SetupState.ShowingCode, now: () -> Long) {
             }
         }
         Text(
-            REPLACES_WARNING,
+            stringResource(R.string.setup_replaces_warning),
             style = MaterialTheme.typography.titleMedium,
             color = Tokens.OnBackground,
             textAlign = TextAlign.Center,
@@ -237,16 +238,16 @@ private fun ShowCode(state: SetupState.ShowingCode, now: () -> Long) {
             }
             Text(remainingText(leftMs), style = MaterialTheme.typography.labelLarge, color = Tokens.Muted)
         }
-        PadButton(CANCEL_LABEL, highlighted = true)
+        PadButton(stringResource(R.string.common_cancel_action), highlighted = true)
     }
 }
 
 @Composable
 private fun EnterCode(state: SetupState.EnterCode, pad: CodePad) {
     CodeEntry(
-        title = if (state.asked) askedCodeText(state.peerName) else enterCodeText(state.peerName),
+        title = stringResource(if (state.asked) R.string.setup_asked_code else R.string.setup_enter_code, state.peerName),
         pad = pad,
-        error = state.error,
+        error = state.error?.resolve(),
     )
 }
 
@@ -265,10 +266,10 @@ private fun AskPin(state: SetupState.AskPin, pad: CodePad) {
         }
     }
     CodeEntry(
-        title = ASK_PIN_TITLE,
-        body = if (state.sending) askPinSendText(state.fromName) else askPinText(state.fromName),
+        title = stringResource(R.string.parental_enter_pin_title),
+        body = stringResource(if (state.sending) R.string.setup_ask_pin_send else R.string.setup_ask_pin_receive, state.fromName),
         pad = pad,
-        error = if (state.waitSeconds > 0) (if (left > 0) SetupController.waitPin(left) else null) else state.error,
+        error = (if (state.waitSeconds > 0) (if (left > 0) waitPinText(left) else null) else state.error)?.resolve(),
         mask = true,
     )
 }
@@ -282,7 +283,7 @@ private fun AskPin(state: SetupState.AskPin, pad: CodePad) {
 private fun CodeEntry(title: String, pad: CodePad, error: String?, body: String? = null, mask: Boolean = false) {
     Row(horizontalArrangement = Arrangement.spacedBy(64.dp), verticalAlignment = Alignment.Top) {
         Column(
-            Modifier.weight(1f, fill = false).widthIn(max = 520.dp).height(PAD_GRID_HEIGHT),
+            Modifier.weight(1f, fill = false).widthIn(max = 520.dp).height(padGridHeight()),
             verticalArrangement = Arrangement.Center,
         ) {
             Title(title, TextAlign.Start)
@@ -291,7 +292,7 @@ private fun CodeEntry(title: String, pad: CodePad, error: String?, body: String?
                 Text(body, style = MaterialTheme.typography.titleMedium, color = Tokens.Muted)
             }
             Spacer(Modifier.height(24.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            LeftToRight { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (i in 0 until CODE_LENGTH) {
                     val digit = pad.digits.getOrNull(i)
                     val next = i == pad.digits.length
@@ -312,7 +313,7 @@ private fun CodeEntry(title: String, pad: CodePad, error: String?, body: String?
                         }
                     }
                 }
-            }
+            } }
             // Right under the boxes; the space is kept so nothing moves when it shows.
             Spacer(Modifier.height(12.dp))
             Text(
@@ -333,23 +334,28 @@ private fun CodeEntry(title: String, pad: CodePad, error: String?, body: String?
  */
 @Composable
 internal fun PadKeys(pad: CodePad, cancelHighlighted: Boolean = true, extra: @Composable () -> Unit = {}) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(PAD_GAP)) {
-        for (row in 0 until PAD_KEY_ROWS) {
-            Row(horizontalArrangement = Arrangement.spacedBy(PAD_GAP)) {
-                for (col in 0 until PAD_COLUMNS) {
-                    val index = row * PAD_COLUMNS + col
-                    val on = cancelHighlighted && pad.focused == index
-                    PadButton(padLabel(index), highlighted = on, width = PAD_KEY_WIDTH, tag = padKeyTag(index))
+    val texts = rememberTexts()
+    // The digits sit 1-2-3 from the left in every language, like the remote's.
+    LeftToRight {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(PAD_GAP)) {
+            for (row in 0 until PAD_KEY_ROWS) {
+                Row(horizontalArrangement = Arrangement.spacedBy(PAD_GAP)) {
+                    for (col in 0 until PAD_COLUMNS) {
+                        val index = row * PAD_COLUMNS + col
+                        val on = cancelHighlighted && pad.focused == index
+                        PadButton(padLabel(texts, index), highlighted = on, width = PAD_KEY_WIDTH, tag = padKeyTag(index))
+                    }
                 }
             }
+            PadButton(
+                padLabel(texts, PAD_CANCEL),
+                highlighted = cancelHighlighted && pad.focused == PAD_CANCEL,
+                // As wide as a digit key, wider when the word needs it: Cancel is alone in its row.
+                minWidth = PAD_KEY_WIDTH,
+                tag = padKeyTag(PAD_CANCEL),
+            )
+            extra()
         }
-        PadButton(
-            CANCEL_LABEL,
-            highlighted = cancelHighlighted && pad.focused == PAD_CANCEL,
-            width = PAD_KEY_WIDTH,
-            tag = padKeyTag(PAD_CANCEL),
-        )
-        extra()
     }
 }
 
@@ -369,7 +375,7 @@ private fun Done(message: String) {
         modifier = Modifier.widthIn(max = 760.dp),
     ) {
         Title(message)
-        PadButton(OK_LABEL, highlighted = true)
+        PadButton(stringResource(R.string.common_ok_action), highlighted = true)
     }
 }
 
@@ -387,22 +393,24 @@ internal fun Title(text: String, align: TextAlign = TextAlign.Center) {
 
 /** Drawn like a focused or unfocused pill button; the screens move the highlight themselves. */
 @Composable
-internal fun PadButton(label: String, highlighted: Boolean, width: androidx.compose.ui.unit.Dp? = null, tag: String? = null) {
+internal fun PadButton(label: String, highlighted: Boolean, width: Dp? = null, tag: String? = null, minWidth: Dp = 120.dp) {
     Box(
         Modifier
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .scale(if (highlighted) 1.08f else 1f)
-            .then(if (width != null) Modifier.width(width) else Modifier.widthIn(min = 120.dp))
-            .height(PAD_KEY_HEIGHT)
+            .then(if (width != null) Modifier.width(width) else Modifier.widthIn(min = minWidth))
+            .height(padKeyHeight())
+            // The digit-sized keys give their label more room; a longer label wraps to a second line.
             .background(if (highlighted) Tokens.FocusFill else Tokens.SurfaceRaised, RoundedCornerShape(50))
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = if (width != null && width <= PAD_KEY_WIDTH) 8.dp else 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             style = MaterialTheme.typography.titleMedium,
             color = if (highlighted) Tokens.OnFocus else Tokens.OnBackground,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
         )
     }
 }
@@ -417,4 +425,11 @@ internal val PAD_KEY_HEIGHT = 56.dp
 internal val PAD_GAP = 10.dp
 /** The digit keys' full width: for a key that sits under the grid and needs more room than one column. */
 internal val PAD_GRID_WIDTH = PAD_KEY_WIDTH * PAD_COLUMNS + PAD_GAP * (PAD_COLUMNS - 1)
-internal val PAD_GRID_HEIGHT = PAD_KEY_HEIGHT * PAD_KEY_ROWS + PAD_GAP * (PAD_KEY_ROWS - 1)
+
+/** A key's height: it holds a line of text, so it grows with the text size. */
+@Composable
+internal fun padKeyHeight(): Dp = LocalSizes.current.text(PAD_KEY_HEIGHT)
+
+/** The digit keys' full height. */
+@Composable
+internal fun padGridHeight(): Dp = padKeyHeight() * PAD_KEY_ROWS + PAD_GAP * (PAD_KEY_ROWS - 1)

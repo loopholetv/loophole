@@ -1,5 +1,6 @@
 package io.github.loopholetv.update
 
+import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.update.UpdateEvent as E
 import io.github.loopholetv.update.UpdateStatus as S
 import org.junit.Assert.assertEquals
@@ -71,18 +72,18 @@ class UpdateStatusTest {
 
     @Test
     fun cardTextAndButtons() {
-        assertNull(cardFor(S.None))
+        assertNull(cardFor(EnglishTexts, S.None))
         assertEquals(
             UpdateCardUi("Loophole 0.4.2 is available", listOf("Update" to UpdateAction.UPDATE, "Later" to UpdateAction.LATER)),
-            cardFor(S.Available(r)),
+            cardFor(EnglishTexts, S.Available(r)),
         )
-        assertEquals(UpdateCardUi("Downloading… 42%", listOf("Cancel" to UpdateAction.CANCEL)), cardFor(S.Downloading(r, 42)))
-        assertEquals("Ready to install", cardFor(S.Ready(r))!!.message)
-        assertEquals(UpdateAction.INSTALL, cardFor(S.Ready(r))!!.buttons.first().second)
-        assertEquals("Allow Loophole to install updates", cardFor(S.NeedsPermission(r))!!.message)
-        assertEquals("Open settings", cardFor(S.NeedsPermission(r))!!.buttons.first().first)
-        assertEquals("Update failed", cardFor(S.Failed(r))!!.message)
-        assertEquals("Not enough free space for the update", cardFor(S.Failed(r, noSpace = true))!!.message)
+        assertEquals(UpdateCardUi("Downloading… 42%", listOf("Cancel" to UpdateAction.CANCEL)), cardFor(EnglishTexts, S.Downloading(r, 42)))
+        assertEquals("Ready to install", cardFor(EnglishTexts, S.Ready(r))!!.message)
+        assertEquals(UpdateAction.INSTALL, cardFor(EnglishTexts, S.Ready(r))!!.buttons.first().second)
+        assertEquals("Allow Loophole to install updates", cardFor(EnglishTexts, S.NeedsPermission(r))!!.message)
+        assertEquals("Open settings", cardFor(EnglishTexts, S.NeedsPermission(r))!!.buttons.first().first)
+        assertEquals("Update failed", cardFor(EnglishTexts, S.Failed(r))!!.message)
+        assertEquals("Not enough free space for the update", cardFor(EnglishTexts, S.Failed(r, noSpace = true))!!.message)
         assertEquals(S.Failed(r, noSpace = true), run(E.NotEnoughSpace, from = S.Downloading(r, 0)))
         assertEquals(S.Downloading(r, 0), run(E.StartDownload, from = S.Failed(r, noSpace = true)))
     }
@@ -98,10 +99,10 @@ class UpdateStatusTest {
 
     @Test
     fun aboutTexts() {
-        assertNull(aboutCheckText(AboutCheck.Idle))
-        assertEquals("You're up to date", aboutCheckText(AboutCheck.UpToDate))
-        assertEquals("Loophole 0.4.2 is available", aboutCheckText(AboutCheck.Available(r)))
-        assertEquals("Couldn't check for updates", aboutCheckText(AboutCheck.Failed))
-        assertEquals("Checking…", aboutCheckText(AboutCheck.Checking))
+        assertNull(aboutCheckText(EnglishTexts, AboutCheck.Idle))
+        assertEquals("You're up to date", aboutCheckText(EnglishTexts, AboutCheck.UpToDate))
+        assertEquals("Loophole 0.4.2 is available", aboutCheckText(EnglishTexts, AboutCheck.Available(r)))
+        assertEquals("Couldn't check for updates", aboutCheckText(EnglishTexts, AboutCheck.Failed))
+        assertEquals("Checking…", aboutCheckText(EnglishTexts, AboutCheck.Checking))
     }
 }

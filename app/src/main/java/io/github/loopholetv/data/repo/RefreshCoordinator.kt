@@ -35,7 +35,7 @@ class RefreshCoordinator(
     private val settings: suspend () -> AppSettings,
     private val clock: () -> Instant = Instant::now,
     private val updateSourceFn: suspend (Long, SourceEdit, (Int) -> Unit) -> ImportResult =
-        { _, _, _ -> throw UnsupportedOperationException("No source editing") },
+        { _, _, _ -> throw UnsupportedOperationException("No source editing") }, // not UI text
     /** Told the playlist id after each successful playlist import; a failure in it is ignored. */
     private val onPlaylistRefreshed: suspend (Long) -> Unit = {},
 ) {
@@ -70,7 +70,7 @@ class RefreshCoordinator(
             if (chainEpg) {
                 refreshPlaylistLocked(id, progress)
             } else {
-                (guarded { refreshPlaylistFn(id, progress) } ?: ImportResult.Failure(ImportError.Unexpected, "Playlist update failed"))
+                (guarded { refreshPlaylistFn(id, progress) } ?: ImportResult.Failure(ImportError.Unexpected, "Playlist update failed")) // not UI text
                     .also { notifyIfSuccess(id, it) }
             }
         }
@@ -83,7 +83,7 @@ class RefreshCoordinator(
     suspend fun updateSource(id: Long, edit: SourceEdit, progress: (Int) -> Unit = {}): ImportResult =
         lock.withLock {
             val result = guarded { updateSourceFn(id, edit, progress) }
-                ?: return@withLock ImportResult.Failure(ImportError.Unexpected, "Playlist update failed")
+                ?: return@withLock ImportResult.Failure(ImportError.Unexpected, "Playlist update failed") // not UI text
             notifyIfSuccess(id, result)
             if (result is ImportResult.Success) chainEpg(id, skipIfRecent = false)
             result
@@ -151,7 +151,7 @@ class RefreshCoordinator(
     /** A manual update of a turned-off playlist works, but doesn't chain its EPG. */
     private suspend fun refreshPlaylistLocked(id: Long, progress: (Int) -> Unit): ImportResult {
         val result = guarded { refreshPlaylistFn(id, progress) }
-            ?: return ImportResult.Failure(ImportError.Unexpected, "Playlist update failed")
+            ?: return ImportResult.Failure(ImportError.Unexpected, "Playlist update failed") // not UI text
         notifyIfSuccess(id, result)
         if (result is ImportResult.Success) chainEpg(id, skipIfRecent = true)
         return result

@@ -1,10 +1,12 @@
 package io.github.loopholetv.ui.backup
 
+import io.github.loopholetv.R
 import io.github.loopholetv.backup.BackupSaved
 import io.github.loopholetv.backup.BackupTarget
 import io.github.loopholetv.backup.backupSavedText
 import io.github.loopholetv.backup.passwordProblem
 import io.github.loopholetv.backup.saveFailedText
+import io.github.loopholetv.i18n.UiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,7 +23,7 @@ sealed interface SaveStep {
     data object AskProtect : SaveStep
 
     /** [error] is why the last password was refused, or null for a first try. */
-    data class EnterPassword(val error: String?) : SaveStep
+    data class EnterPassword(val error: UiText?) : SaveStep
 
     /** [first] is the password just typed; it is kept out of [toString]. */
     data class ConfirmPassword(val first: String) : SaveStep {
@@ -32,7 +34,7 @@ sealed interface SaveStep {
 
     data object Saving : SaveStep
 
-    data class Done(val message: String, val failed: Boolean) : SaveStep
+    data class Done(val message: UiText, val failed: Boolean) : SaveStep
 }
 
 /**
@@ -81,7 +83,7 @@ class SaveBackupFlow(
         if (_closed.value) return
         val first = (_step.value as? SaveStep.ConfirmPassword)?.first ?: return
         if (pw != first) {
-            _step.value = SaveStep.EnterPassword("Passwords don't match")
+            _step.value = SaveStep.EnterPassword(UiText.Res(R.string.backup_passwords_mismatch))
             return
         }
         password = pw
@@ -117,7 +119,7 @@ class SaveBackupFlow(
     fun downloadNotAllowed() {
         if (_closed.value || _step.value !is SaveStep.ChooseTarget) return
         password = null
-        _step.value = SaveStep.Done(saveFailedText("Loophole wasn't allowed to save in Download."), failed = true)
+        _step.value = SaveStep.Done(saveFailedText(UiText.Res(R.string.backup_download_denied)), failed = true)
     }
 
     /** Closes the flow; a save still running is stopped and its partial file removed. */

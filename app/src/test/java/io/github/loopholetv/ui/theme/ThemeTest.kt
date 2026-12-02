@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
-import io.github.loopholetv.ui.recordings.CANT_PLAY_RECORDING
 import io.github.loopholetv.ui.recordings.Unavailable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -117,13 +116,14 @@ class ThemeTest {
     }
 
     @Test fun unavailableRecordingReadsTheOverlayPalette() {
+        val cantPlay = "Can't play this recording right now."
         val red = Color.Red
         val allRed = LoopholeColors(red, red, red, red, red, red, red, red, red, red, red, red)
         compose.setContent { ProvideColors(allRed) { Unavailable(onExit = {}) } }
-        compose.onNodeWithText(CANT_PLAY_RECORDING).assertIsDisplayed()
+        compose.onNodeWithText(cantPlay).assertIsDisplayed()
         // The text's colour is the overlay's: read it back through the semantics' text layout.
         val result = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(CANT_PLAY_RECORDING).fetchSemanticsNode().config
+        compose.onNodeWithText(cantPlay).fetchSemanticsNode().config
             .getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(result)
         assertEquals(OverlayColors.onBackground, result.single().layoutInput.style.color)
     }

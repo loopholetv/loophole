@@ -4,6 +4,7 @@ import io.github.loopholetv.data.vod.COUNTDOWN_SECONDS
 import io.github.loopholetv.data.vod.STILL_WATCHING_TIMEOUT_MS
 import io.github.loopholetv.data.vod.VodRef
 import io.github.loopholetv.data.vod.nextWindowStartMs
+import io.github.loopholetv.i18n.UiText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +27,7 @@ internal class AutoPlayRun(private val nowMs: () -> Long) {
         data object Playing : Phase
         /** The stream ended and stopped; the next episode is being looked up. */
         data object Deciding : Phase
-        data class Counting(val next: VodRef, val label: String, val since: Long) : Phase
+        data class Counting(val next: VodRef, val label: UiText, val since: Long) : Phase
         data class Asking(val next: VodRef, val since: Long) : Phase
         /** The run is over: the player leaves, or will once the screen is back. */
         data object Over : Phase
@@ -69,7 +70,7 @@ internal class AutoPlayRun(private val nowMs: () -> Long) {
     }
 
     /** The next episode is known: count down to it. */
-    fun countDown(next: VodRef, label: String) {
+    fun countDown(next: VodRef, label: UiText) {
         if (phase != Phase.Deciding) return
         phase = Phase.Counting(next, label, nowMs())
         _ui.value = AutoNextUi.Countdown(label, COUNTDOWN_SECONDS)

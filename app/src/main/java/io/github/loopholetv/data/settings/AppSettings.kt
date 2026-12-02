@@ -21,7 +21,7 @@ fun defaultTvName(context: Context): String {
     }
     return configured?.trim()?.takeIf { it.isNotEmpty() }
         ?: Build.MODEL?.trim()?.takeIf { it.isNotEmpty() }
-        ?: "Loophole TV"
+        ?: "Loophole TV" // not UI text
 }
 
 /** Past guide days follow the provider's archive length. */
@@ -49,7 +49,7 @@ data class ParentalSettings(
 
     /** Leaves out the hash and the salt. */
     override fun toString(): String =
-        "ParentalSettings(hasPin=$hasPin, unlockMinutes=$unlockMinutes, settingsLock=$settingsLock)"
+        "ParentalSettings(hasPin=$hasPin, unlockMinutes=$unlockMinutes, settingsLock=$settingsLock)" // not UI text
 }
 
 /** User-tunable settings. Interval value `0` means Off. */
@@ -109,17 +109,17 @@ data class AppSettings(
 ) {
     /** Leaves out the SMB password and the TMDB key; [parental] masks its own hash and salt. */
     override fun toString(): String =
-        "AppSettings(playlistUpdateHours=$playlistUpdateHours, playlistUpdateOnStart=$playlistUpdateOnStart, " +
-            "epgUpdateHours=$epgUpdateHours, epgUpdateOnStart=$epgUpdateOnStart, " +
-            "epgUpdateOnPlaylistChange=$epgUpdateOnPlaylistChange, epgPastDays=$epgPastDays, " +
-            "epgStoreDescriptions=$epgStoreDescriptions, lastChannelOnStart=$lastChannelOnStart, " +
-            "confirmExit=$confirmExit, checkForUpdates=$checkForUpdates, lastGuideScope=$lastGuideScope, " +
-            "userAgent=$userAgent, udpProxy=$udpProxy, castAllowJoin=$castAllowJoin, castTvName=$castTvName, " +
-            "onboardingSkipped=$onboardingSkipped, playback=$playback, remote=$remote, " +
-            "recordStorage=$recordStorage, smbHost=$smbHost, smbShare=$smbShare, smbFolder=$smbFolder, " +
-            "smbUser=$smbUser, smbDomain=$smbDomain, nfsHost=$nfsHost, nfsExport=$nfsExport, nfsFolder=$nfsFolder, " +
-            "usbTreeUri=$usbTreeUri, reminderLeadMin=$reminderLeadMin, reminderAutoSwitch=$reminderAutoSwitch, " +
-            "padBeforeMin=$padBeforeMin, padAfterMin=$padAfterMin, askedNotifications=$askedNotifications, openOnBoot=$openOnBoot, openOnWake=$openOnWake, parental=$parental, appearance=$appearance)"
+        "AppSettings(playlistUpdateHours=$playlistUpdateHours, playlistUpdateOnStart=$playlistUpdateOnStart, " + // not UI text
+            "epgUpdateHours=$epgUpdateHours, epgUpdateOnStart=$epgUpdateOnStart, " + // not UI text
+            "epgUpdateOnPlaylistChange=$epgUpdateOnPlaylistChange, epgPastDays=$epgPastDays, " + // not UI text
+            "epgStoreDescriptions=$epgStoreDescriptions, lastChannelOnStart=$lastChannelOnStart, " + // not UI text
+            "confirmExit=$confirmExit, checkForUpdates=$checkForUpdates, lastGuideScope=$lastGuideScope, " + // not UI text
+            "userAgent=$userAgent, udpProxy=$udpProxy, castAllowJoin=$castAllowJoin, castTvName=$castTvName, " + // not UI text
+            "onboardingSkipped=$onboardingSkipped, playback=$playback, remote=$remote, " + // not UI text
+            "recordStorage=$recordStorage, smbHost=$smbHost, smbShare=$smbShare, smbFolder=$smbFolder, " + // not UI text
+            "smbUser=$smbUser, smbDomain=$smbDomain, nfsHost=$nfsHost, nfsExport=$nfsExport, nfsFolder=$nfsFolder, " + // not UI text
+            "usbTreeUri=$usbTreeUri, reminderLeadMin=$reminderLeadMin, reminderAutoSwitch=$reminderAutoSwitch, " + // not UI text
+            "padBeforeMin=$padBeforeMin, padAfterMin=$padAfterMin, askedNotifications=$askedNotifications, openOnBoot=$openOnBoot, openOnWake=$openOnWake, parental=$parental, appearance=$appearance)" // not UI text
 
     companion object {
         val PAD_CHOICES = listOf(0, 1, 2, 5, 10, 15, 30)
