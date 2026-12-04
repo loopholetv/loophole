@@ -25,6 +25,11 @@ enum class CastStatus { IDLE, WATCHING, CASTING }
  *
  * [locked] says what the TV casts now is locked on the TV that plays it. Only that mark travels,
  * never a name. A TV that predates it doesn't send the field, which reads as false.
+ *
+ * [sync] is the version of the linked-TV protocol the TV speaks ([SYNC_VERSION]); a TV that predates
+ * it doesn't send the field, which reads as 0 and is never contacted over that protocol. [grp] is
+ * the tag of the TV's link group (see `groupTag`), or null when it belongs to none. The tag only
+ * says which TVs belong together; it opens nothing.
  */
 data class CastAnnounce(
     val id: String,
@@ -40,15 +45,25 @@ data class CastAnnounce(
     val setup: Int = 0,
     val rec: String? = null,
     val locked: Boolean = false,
+    val sync: Int = 0,
+    val grp: String? = null,
 ) {
     override fun toString() =
         "CastAnnounce(id=$id, name=$name, port=$port, status=$status, accepts=$accepts, castId=$castId, " + // not UI text
             "token=${if (token == null) "null" else "***"}, startedAt=$castStartedAtMs, seq=$seq, v=$v, setup=$setup, " + // not UI text
-            "rec=${if (rec == null) "null" else "***"}, locked=$locked)" // not UI text
+            "rec=${if (rec == null) "null" else "***"}, locked=$locked, sync=$sync, grp=${if (grp == null) "null" else "***"})" // not UI text
 
     companion object {
         /** The setup-copy protocol this build speaks. */
         const val SETUP_VERSION = 2
+
+        /** The linked-TV protocol this build speaks. */
+        const val SYNC_VERSION = 1
+
+        private val GROUP_TAG = Regex("[0-9a-f]{8}")
+
+        /** [tag] when it has the shape of a group tag, otherwise null; announces are untrusted. */
+        fun validGroupTag(tag: String?): String? = tag?.takeIf { GROUP_TAG.matches(it) }
     }
 }
 
@@ -69,11 +84,16 @@ data class CastPeer(
     val rec: String? = null,
     /** See [CastAnnounce.locked]. */
     val locked: Boolean = false,
+    /** See [CastAnnounce.sync]; 0 for a TV that predates linking. */
+    val sync: Int = 0,
+    /** See [CastAnnounce.grp]. */
+    val grp: String? = null,
 ) {
     override fun toString() =
         "CastPeer(id=$id, name=$name, host=$host, port=$port, status=$status, accepts=$accepts, castId=$castId, " + // not UI text
             "token=${if (token == null) "null" else "***"}, startedAt=$castStartedAtMs, lastSeenMs=$lastSeenMs, " + // not UI text
-            "setup=$setup, rec=${if (rec == null) "null" else "***"}, locked=$locked)" // not UI text
+            "setup=$setup, rec=${if (rec == null) "null" else "***"}, locked=$locked, sync=$sync, " + // not UI text
+            "grp=${if (grp == null) "null" else "***"})" // not UI text
 }
 
 /** Why a cast ended. Only [STOPPED] re-opens what played; the others leave playback to whoever ended it. */
@@ -123,6 +143,8 @@ object CastJson {
         name("setup").value(a.setup.toLong())
         name("rec").value(a.rec)
         name("locked").value(a.locked)
+        name("sync").value(a.sync.toLong())
+        name("grp").value(a.grp)
     }
 
     /**
@@ -145,6 +167,8 @@ object CastJson {
             setup = f.int("setup") ?: 0,
             rec = f.string("rec")?.takeIf { it.isNotEmpty() },
             locked = f.bool("locked") ?: false,
+            sync = f.int("sync") ?: 0,
+            grp = CastAnnounce.validGroupTag(f.string("grp")),
         )
         val castComplete = a.castId != null && a.token != null && a.castStartedAtMs != null
         if (a.status == CastStatus.CASTING && !castComplete) null else a

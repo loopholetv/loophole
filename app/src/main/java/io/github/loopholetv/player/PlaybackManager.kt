@@ -2,6 +2,7 @@ package io.github.loopholetv.player
 
 import android.content.Context
 import android.content.res.Resources
+import android.net.Uri
 import androidx.core.net.toUri
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -17,6 +18,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
@@ -37,6 +40,12 @@ import io.github.loopholetv.data.stalker.StalkerAuthException
 import io.github.loopholetv.data.stalker.StalkerLinkException
 import io.github.loopholetv.data.catchup.catchup
 import io.github.loopholetv.data.vod.VodPlayable
+import io.github.loopholetv.pause.Degraded
+import io.github.loopholetv.pause.HubOpen
+import io.github.loopholetv.pause.NotBufferedReason
+import io.github.loopholetv.pause.PauseHub
+import io.github.loopholetv.pause.PauseSession
+import io.github.loopholetv.pause.PauseState
 import io.github.loopholetv.player.catchup.ArchiveRequest
 import io.github.loopholetv.player.catchup.PlayMode
 import io.github.loopholetv.player.engine.EngineParts
@@ -46,11 +55,14 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -154,6 +166,35 @@ interface Playback {
 
     /** What the player is decoding right now (the stream info card); null when not known. Main thread only. */
     fun streamSnapshot(): StreamSnapshot? = null
+
+    /** Short notices for the viewer from the live buffer (not enough space, buffer off, limit reached); never replayed. */
+    val notices: Flow<UiText> get() = emptyFlow()
+
+    /**
+     * Moves a channel kept for pausing to [msBehindLive] before now (0 is the live edge) by loading the
+     * kept stream from there; nothing happens when the channel is not kept. Main thread only.
+     */
+    fun seekBuffered(msBehindLive: Long) {}
+
+    /** How far behind live the channel kept for pausing plays, in ms; 0 when it is not kept. Main thread only. */
+    fun behindLiveMs(): Long = 0L
+
+    /** True once the buffer stopped (the disk is full or gone) and the channel goes on live from memory. */
+    val pauseOffForNow: StateFlow<Boolean> get() = NOT_PAUSED
+
+    /**
+     * Whether the live channel player screen is showing. Only while it does is a channel kept for pausing; leaving
+     * it ends the buffer, and entering it over a playing channel starts one. Main thread only.
+     */
+    fun setLivePlayerShown(shown: Boolean) {}
+
+    /**
+     * Ends the live buffer, if one is kept, and returns once its read of the provider has been closed: whoever
+     * opens the provider next (a recorder taking this channel's connection) may do so as soon as this returns.
+     * Nothing happens when no channel is kept, which is always so with Pause live TV off. Callers stop what
+     * plays themselves; the player's own address is not touched here. Main thread only.
+     */
+    suspend fun endBuffer() {}
 }
 
 /** The channel id [PlaybackState] carries while following another TV's cast. */
@@ -234,6 +275,15 @@ class PlaybackManager internal constructor(
     castHttp: () -> OkHttpClient = ::defaultCastClient,
     /** The app's resources in the language it is in now; read each time track names are built. */
     private val resources: () -> Resources = { context.resources },
+    /**
+     * Builds the live buffer's hub the first time a channel is kept for pausing; null where the feature is
+     * not offered. Never called while Pause live TV is off or a channel does not qualify (see [pauseApplies]).
+     */
+    private val pauseHub: (() -> PauseHub)? = null,
+    /** Whether this TV is casting what it plays; a cast is never kept. Asked only while Pause live TV is on. */
+    private val isCasting: () -> Boolean = { false },
+    /** Deletes what a live buffer leaves on disk; run once the hub let go, when Pause live TV is turned off. */
+    private val sweepPauseBuffers: suspend () -> Unit = {},
 ) : Playback {
 
     private val castClient by lazy(LazyThreadSafetyMode.NONE, castHttp)
@@ -287,6 +337,9 @@ class PlaybackManager internal constructor(
     private var tunnelingSetting = false
     private var fullScreenAttached = false
 
+    /** The live channel player screen is showing (not the guide's preview, a film, a recording or a cast). */
+    private var livePlayerShown = false
+
     /** Track parameters to carry into the next start, set only by a same-channel restart. */
     private var restartChoices: TrackSelectionParameters? = null
 
@@ -322,6 +375,35 @@ class PlaybackManager internal constructor(
     private var castUrl: String? = null
     private var castHls = false
     private var castLoaded = false
+
+    /** The hub, built on first use; null for as long as no channel has been kept. */
+    private var hub: PauseHub? = null
+
+    /** An open was made on [hub] and not released since: the provider may still be read through it. */
+    private var hubHeld = false
+
+    /** The hub letting go; every open waits for it, so a second provider connection never exists. */
+    private var releasing: Job? = null
+
+    /** The kept channel playing (then [mode] is [PlayMode.Buffered]) and the job following its state. */
+    private var buffer: PauseSession? = null
+    private var bufferJob: Job? = null
+
+    /** How far behind live the loaded buffered item starts, and when ([clock] ms) it was loaded. */
+    private var anchorBehindMs = 0L
+    private var anchorAtMs = 0L
+    private var offNoticeShown = false
+    private val _pauseOff = MutableStateFlow(false)
+    override val pauseOffForNow: StateFlow<Boolean> = _pauseOff.asStateFlow()
+    private var spaceNoticeChannelId: Long? = null
+
+    /** The channel the hub declined on this visit: it plays the usual way and a surface change does not try the hub again. */
+    private var hubDeclinedChannelId: Long? = null
+
+    /** A kept channel failed and the hub is letting go; the failure card shows once it has. */
+    private var bufferFailing = false
+    private val _notices = MutableSharedFlow<UiText>(extraBufferCapacity = 8)
+    override val notices: Flow<UiText> = _notices.asSharedFlow()
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) = refreshState()
@@ -465,6 +547,12 @@ class PlaybackManager internal constructor(
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         cancelJobs()
+        releaseBuffer()
+        if (channel?.id != current?.id) {
+            spaceNoticeChannelId = null
+            hubDeclinedChannelId = null
+        }
+        bufferFailing = false
         val generation = ++playGeneration
         current = channel
         currentVod = null
@@ -533,6 +621,7 @@ class PlaybackManager internal constructor(
         val keepChoices = restartChoices
         restartChoices = null
         resolveJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            awaitHubRelease()
             if (evictFirst && !evictIdle(generation)) return@launch
             val (stream, canRemint) = try {
                 resolver.resolve(channel) to resolver.canRemint(channel)
@@ -553,9 +642,28 @@ class PlaybackManager internal constructor(
             val s = if (settingsLive) latestSettings ?: read else read
             applyEngine(s, p, generation)
             if (newChannel) applyChannelTracks(s, keepChoices)
+            // The hub makes the one provider request when the channel is kept; otherwise it is never touched.
+            val asked = wantsBuffer(channel, s)
+            var kept = if (asked) openBuffered(stream, channel) else null
+            if (generation != playGeneration) return@launch
+            if (asked) hubDeclinedChannelId = channel.id.takeIf { kept !is HubOpen.Playing }
+            if (kept is HubOpen.Playing && !wantsBuffer(channel, if (settingsLive) latestSettings ?: s else s)) {
+                // The player screen went away while the hub was opening: nothing is kept for a preview.
+                releaseHubIfHeld()
+                awaitHubRelease()
+                if (generation != playGeneration) return@launch
+                kept = null
+            }
+            // The hub's probe just closed a provider connection: the usual switch backoff covers a provider that still counts it.
+            if (asked && kept !is HubOpen.Playing && kept !is HubOpen.Busy) openAfterSwitch = true
             remintable = canRemint
             resolved = stream
-            load(channel, stream, asHls = forceHls || isHlsUrl(stream.url.toUri()))
+            when (kept) {
+                is HubOpen.Playing -> loadBuffered(channel, kept)
+                // The provider's refusal goes through the same fixes and retries as a refused direct open, with no second request.
+                is HubOpen.Busy -> refused(channel, stream, kept.code)
+                else -> load(channel, stream, asHls = forceHls || isHlsUrl(stream.url.toUri()))
+            }
             startKeepAlive(channel)
         }
     }
@@ -569,6 +677,7 @@ class PlaybackManager internal constructor(
         val keepChoices = restartChoices
         restartChoices = null
         resolveJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            awaitHubRelease()
             if (!evictIdle(generation)) return@launch
             val stream = try {
                 resolver.resolveArchive(channel, request, wallClock())
@@ -608,6 +717,7 @@ class PlaybackManager internal constructor(
         val keepChoices = restartChoices
         restartChoices = null
         resolveJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            awaitHubRelease()
             if (!evictIdle(generation)) return@launch
             val stream = try {
                 resolver.resolveVod(item)
@@ -637,6 +747,7 @@ class PlaybackManager internal constructor(
         val keepChoices = restartChoices
         restartChoices = null
         resolveJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            awaitHubRelease()
             if (!evictIdle(generation)) return@launch
             val read = readOr(PlaybackSettings()) { awaitSettings() }
             if (generation != playGeneration) return@launch
@@ -696,6 +807,7 @@ class PlaybackManager internal constructor(
     private fun onSettings(s: PlaybackSettings) {
         val previous = latestSettings
         latestSettings = s
+        if (previous?.pauseLive == true && !s.pauseLive) pauseTurnedOff()
         if (previous == null || previous.audioDelayMs != s.audioDelayMs) {
             engine.audioDelay.delayMs = normaliseAudioDelay(s.audioDelayMs)
         }
@@ -813,8 +925,16 @@ class PlaybackManager internal constructor(
     }
 
     override fun setFullScreenSurface(attached: Boolean) {
+        val changed = fullScreenAttached != attached
         fullScreenAttached = attached
         applyTunneling()
+        if (changed) onSurfaceChanged(attached)
+    }
+
+    override fun setLivePlayerShown(shown: Boolean) {
+        if (livePlayerShown == shown) return
+        livePlayerShown = shown
+        onLivePlayerChanged()
     }
 
     override fun setAudioDelay(ms: Int) {
@@ -824,6 +944,7 @@ class PlaybackManager internal constructor(
     override suspend fun handOff(channel: ChannelEntity): Handoff? {
         stop()
         val generation = playGeneration
+        awaitHubRelease()
         evictIdleConnections()
         val stream = try {
             resolver.resolve(channel)
@@ -900,7 +1021,7 @@ class PlaybackManager internal constructor(
     private fun watchForStall(channel: ChannelEntity) {
         stallJob?.cancel()
         stallJob = null
-        if (_mode.value !is PlayMode.Live || stallRetried || firstReadyAtMs != null) return
+        if (!isLiveMode() || stallRetried || firstReadyAtMs != null) return
         val generation = playGeneration
         stallJob = scope.launch {
             delay(STALL_TIMEOUT_MS)
@@ -961,6 +1082,9 @@ class PlaybackManager internal constructor(
         prefsJob?.cancel()
         prefsJob = null
         cancelJobs()
+        releaseBuffer()
+        spaceNoticeChannelId = null
+        hubDeclinedChannelId = null
         playGeneration++
         current = null
         currentVod = null
@@ -979,6 +1103,7 @@ class PlaybackManager internal constructor(
     internal fun release() {
         prefsJob?.cancel()
         cancelJobs()
+        releaseBuffer()
         playGeneration++
         exoPlayer.removeListener(listener)
         exoPlayer.release()
@@ -1000,13 +1125,17 @@ class PlaybackManager internal constructor(
         val stream = resolved ?: return
         val archive = (_mode.value as? PlayMode.Archive)?.also(::refreshArchiveMode)
         val error = exoPlayer.playerError
+        if (error != null && bufferFailing) return
         if (error != null && recover(channel, stream, error)) return
+        if (error != null && buffer != null) return failBuffered(channel, error)
         val ready = exoPlayer.isPlaying || exoPlayer.playbackState == Player.STATE_READY
         // The open succeeded: a later failure is no longer a refused switch.
         if (error == null && ready) {
             openAfterSwitch = false
             if (firstReadyAtMs == null) firstReadyAtMs = clock()
         }
+        // A kept channel's read ends when the buffer moves the player on; the buffer's own state decides what follows.
+        if (error == null && buffer != null && exoPlayer.playbackState == Player.STATE_ENDED) return
         // A live stream that ends as it starts was most likely cut off by the provider: open it again.
         if (error == null && archive == null && exoPlayer.playbackState == Player.STATE_ENDED && shouldRetryStart(null)) {
             retryStart(keepHls = currentIsHls)
@@ -1151,14 +1280,18 @@ class PlaybackManager internal constructor(
             audioFallbackActive = true
             engine.codecPolicy.audio = DecoderChoice.HARDWARE
             val archive = _mode.value as? PlayMode.Archive
+            val kept = buffer
             // An archive is released and reopened from the position it reached, so its old
-            // connection is closed before the new one opens.
-            if (archive == null) load(channel, stream, asHls = currentIsHls)
-            else reopenArchive(channel, resumeRequest(channel, archive))
+            // connection is closed before the new one opens. A kept channel reloads from its buffer.
+            when {
+                kept != null -> behindLiveMs().let { behind -> loadBufferedUrl(kept.seekToMsBehindLive(behind), behind) }
+                archive == null -> load(channel, stream, asHls = currentIsHls)
+                else -> reopenArchive(channel, resumeRequest(channel, archive))
+            }
             true
         }
         // Extension-less HLS that progressive extractors can't recognise: try HLS once, same URL.
-        !currentIsHls && !hlsFallbackTried && error.hasCause<UnrecognizedInputFormatException>() -> {
+        buffer == null && !currentIsHls && !hlsFallbackTried && error.hasCause<UnrecognizedInputFormatException>() -> {
             hlsFallbackTried = true
             load(channel, stream, asHls = true)
             true
@@ -1190,7 +1323,7 @@ class PlaybackManager internal constructor(
      */
     private fun shouldRetryStart(error: PlaybackException?): Boolean {
         val mode = _mode.value
-        if ((mode !is PlayMode.Live && mode !is PlayMode.Vod) || startRetries >= START_RETRY_DELAYS_MS.size) return false
+        if ((!isLiveMode() && mode !is PlayMode.Vod) || startRetries >= START_RETRY_DELAYS_MS.size) return false
         if (switchRetries >= SWITCH_RETRY_DELAYS_MS.size) return false
         val readyAt = firstReadyAtMs
         if (readyAt != null && clock() - readyAt >= START_GRACE_MS) return false
@@ -1224,6 +1357,7 @@ class PlaybackManager internal constructor(
         cancelJobs()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
+        releaseBuffer()
         firstReadyAtMs = null
         hlsFallbackTried = keepHls
         _state.value = PlaybackState.Buffering(channel?.id ?: VOD_CHANNEL_ID)
@@ -1266,6 +1400,7 @@ class PlaybackManager internal constructor(
         cancelJobs()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
+        releaseBuffer()
         hlsFallbackTried = wasHls
         _state.value = PlaybackState.Buffering(channel?.id ?: VOD_CHANNEL_ID)
         resolveJob = scope.launch {
@@ -1286,10 +1421,248 @@ class PlaybackManager internal constructor(
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         cancelJobs()
+        releaseBuffer()
         resolved = null
         hlsFallbackTried = wasHls
         _state.value = PlaybackState.Buffering(channel.id)
         startResolve(channel, playGeneration, forceHls = wasHls, newChannel = false)
+    }
+
+    // ---- Pause live TV: a live channel kept on disk, read back through the loopback address ----
+
+    /** Live from the provider or from the buffer: both are a live channel to the rules that retry and watch for a stall. */
+    private fun isLiveMode(): Boolean = _mode.value.let { it is PlayMode.Live || it is PlayMode.Buffered }
+
+    /** Whether [channel], opened with [s], is kept for pausing. Nothing of the hub is read to know. */
+    private fun wantsBuffer(channel: ChannelEntity, s: PlaybackSettings): Boolean =
+        pauseHub != null && s.pauseLive && pauseApplies(s, channel, fullScreenAttached && livePlayerShown, isCasting(), _mode.value)
+
+    /**
+     * Asks the hub to open [stream]: its one provider read, kept on disk. The session when it plays; null when
+     * the channel is played the usual way (not a transport stream, no room, no storage, or the provider
+     * refused: the usual open then meets the same answer and its retry rules apply). The hub has already
+     * let go of whatever it read in those cases.
+     */
+    private suspend fun openBuffered(stream: ResolvedStream, channel: ChannelEntity): HubOpen? {
+        val h = hub ?: checkNotNull(pauseHub)().also { hub = it }
+        hubHeld = true
+        val result = try {
+            h.open(stream)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            withContext(NonCancellable) { runCatching { h.release() } }
+            hubHeld = false
+            return null
+        }
+        return when (result) {
+            is HubOpen.Playing, is HubOpen.Busy -> result
+            is HubOpen.NotBuffered -> {
+                if (result.reason == NotBufferedReason.NOT_ENOUGH_SPACE && spaceNoticeChannelId != channel.id) {
+                    spaceNoticeChannelId = channel.id
+                    _notices.tryEmit(PAUSE_NOT_ENOUGH_SPACE)
+                }
+                null
+            }
+        }
+    }
+
+    /** The provider refused the hub's one request with [code]: treated as that open failing, the way the player would have seen it. */
+    private fun refused(channel: ChannelEntity, stream: ResolvedStream, code: Int) {
+        _state.value = PlaybackState.Buffering(channel.id)
+        val failure = ExoPlaybackException.createForSource(
+            HttpDataSource.InvalidResponseCodeException(code, null, null, emptyMap(), DataSpec(Uri.EMPTY), ByteArray(0)),
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        )
+        if (!recover(channel, stream, failure)) _state.value = PlaybackState.Error(channel.id, errorMessage(channel.displayName, failure))
+    }
+
+    private fun loadBuffered(channel: ChannelEntity, playing: HubOpen.Playing) {
+        val session = playing.session
+        buffer = session
+        offNoticeShown = false
+        _mode.value = PlayMode.Buffered(session)
+        loadBufferedUrl(playing.url, behindMs = 0L)
+        _state.value = PlaybackState.Buffering(channel.id)
+        watchForStall(channel)
+        bufferJob = scope.launch { session.state.collect { onBufferState(session, it) } }
+    }
+
+    /** Loads the kept stream from [url] as a new item (a transport stream cannot be seeked); [behindMs] is how far behind live it starts. */
+    private fun loadBufferedUrl(url: String, behindMs: Long) {
+        currentIsHls = false
+        val item = MediaItem.Builder()
+            .setUri(url.toUri())
+            .setMediaId(current?.id?.toString() ?: "")
+            .setMimeType(MimeTypes.VIDEO_MP2T)
+            .build()
+        val dataSource = OkHttpDataSource.Factory(http).setUserAgent(castUserAgent)
+        val source = AudioDelayMediaSource(DefaultMediaSourceFactory(dataSource).createMediaSource(item), engine.audioDelay)
+        anchorBehindMs = behindMs.coerceAtLeast(0L)
+        anchorAtMs = clock()
+        exoPlayer.setMediaSource(source)
+        exoPlayer.prepare()
+    }
+
+    private fun onBufferState(session: PauseSession, st: PauseState) {
+        if (buffer !== session) return
+        if (st.ended != null) return onBufferEnded(session)
+        if (st.degraded == Degraded.OFF_FOR_NOW && !offNoticeShown) {
+            // The disk stopped: the channel goes on live from memory, without stopping.
+            // The buffer no longer holds history, so the channel stops offering pause and plays as plain live.
+            offNoticeShown = true
+            _notices.tryEmit(PAUSE_OFF_FOR_NOW)
+            _pauseOff.value = true
+            _mode.value = PlayMode.Live
+            loadBufferedUrl(session.liveUrl(), behindMs = 0L)
+            // Paused or not, plain live plays from here: the pause key now works as on any live channel.
+            resume()
+        }
+        if (_mode.value !is PlayMode.Buffered) return
+        val oldest = st.limitReachedAt ?: return
+        // The pause outlasted the buffer: play on from the oldest point it still holds.
+        _notices.tryEmit(PAUSE_LIMIT_REACHED)
+        session.clearLimitReached()
+        loadBufferedUrl(session.urlAtByte(oldest), behindMs = st.bufferedMs)
+        resume()
+    }
+
+    /**
+     * The session is over (the provider could not be reached again, or it ended the stream). The hub is
+     * released and the player's own read, which ends too, is judged as it always was: a retry, or the failure card.
+     */
+    private fun onBufferEnded(session: PauseSession) {
+        if (buffer !== session) return
+        releaseBuffer()
+        refreshState()
+    }
+
+    /**
+     * A kept channel failed past what the retries heal. The hub lets go of the provider before the failure card
+     * shows, so nothing reads the provider behind a card; trying again opens the channel afresh.
+     */
+    private fun failBuffered(channel: ChannelEntity, error: PlaybackException) {
+        bufferFailing = true
+        val generation = playGeneration
+        releaseBuffer()
+        scope.launch {
+            awaitHubRelease()
+            if (generation == playGeneration && bufferFailing) {
+                _state.value = PlaybackState.Error(channel.id, errorMessage(channel.displayName, error))
+            }
+        }
+    }
+
+    /** Drops the kept channel's state and lets the hub go; every later open waits for that. */
+    private fun releaseBuffer() {
+        dropBuffer()
+        releaseHubIfHeld()
+    }
+
+    override suspend fun endBuffer() {
+        releaseBuffer()
+        awaitHubRelease()
+    }
+
+    private fun dropBuffer() {
+        _pauseOff.value = false
+        bufferJob?.cancel()
+        bufferJob = null
+        buffer = null
+        if (_mode.value is PlayMode.Buffered) _mode.value = PlayMode.Live
+    }
+
+    private fun releaseHubIfHeld() {
+        val h = hub?.takeIf { hubHeld } ?: return
+        hubHeld = false
+        val earlier = releasing
+        releasing = scope.launch {
+            earlier?.join()
+            try {
+                h.release()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The hub failed to let go: it has nothing left to read from, and the next open starts clean.
+            }
+        }
+    }
+
+    /** Waits for the hub to let go; returns at once when it holds nothing (which is always so with Pause live TV off). */
+    private suspend fun awaitHubRelease() {
+        val job = releasing ?: return
+        job.join()
+        if (releasing === job) releasing = null
+    }
+
+    override fun seekBuffered(msBehindLive: Long) {
+        val session = buffer ?: return
+        if (_mode.value !is PlayMode.Buffered) return
+        if (resolved == null) return
+        val behind = msBehindLive.coerceIn(0L, session.state.value.bufferedMs)
+        loadBufferedUrl(session.seekToMsBehindLive(behind), behind)
+    }
+
+    override fun behindLiveMs(): Long {
+        val session = buffer ?: return 0L
+        if (_mode.value !is PlayMode.Buffered) return 0L
+        val behind = anchorBehindMs + (clock() - anchorAtMs) - exoPlayer.currentPosition.coerceAtLeast(0L)
+        return behind.coerceIn(0L, session.state.value.bufferedMs)
+    }
+
+    /**
+     * The surface came or went (picture-in-picture, the small video window, coming back). A kept channel keeps
+     * its session: the same buffer is loaded again where the picture is, with the same play or pause state.
+     */
+    private fun onSurfaceChanged(@Suppress("UNUSED_PARAMETER") attached: Boolean) {
+        if (pauseHub == null) return
+        val session = buffer ?: return onLivePlayerChanged()
+        if (_mode.value !is PlayMode.Buffered || resolved == null) return
+        val behind = behindLiveMs()
+        loadBufferedUrl(session.seekToMsBehindLive(behind), behind)
+    }
+
+    /** The live player screen came or went: entering over a playing channel keeps it, leaving ends the buffer. */
+    private fun onLivePlayerChanged() {
+        if (pauseHub == null) return
+        val s = latestSettings ?: return
+        val channel = current ?: return
+        if (!isLiveMode() || resolved == null) return
+        // A channel the hub declined plays as it always did: coming back to full screen does not reload it.
+        if (buffer == null && hubDeclinedChannelId == channel.id) return
+        val wants = wantsBuffer(channel, s)
+        if (buffer != null && !livePlayerShown || buffer == null && wants) restartLive(channel)
+    }
+
+    /** Opens the live channel again from the provider or the hub as the settings now say, releasing what plays first. */
+    private fun restartLive(channel: ChannelEntity) {
+        restartChoices = exoPlayer.trackSelectionParameters
+        val generation = beginOpen(channel)
+        _mode.value = PlayMode.Live
+        startResolve(channel, generation, evictFirst = true)
+        watchChannelPrefs(channel)
+    }
+
+    /** Pause live TV was turned off: the kept channel goes on live the usual way, and the buffer folder is deleted. */
+    private fun pauseTurnedOff() {
+        hubDeclinedChannelId = null
+        val channel = current
+        if (buffer != null && channel != null) restartLive(channel) else releaseHubIfHeld()
+        // Queued behind the hub's release, and every open waits for it, so a buffer made right after is never swept.
+        val earlier = releasing
+        releasing = scope.launch {
+            earlier?.join()
+            // The hub's release has already deleted the live buffer; only a leftover from a crash can remain, and the
+            // sweep at start-up removes it. Not run while the cast host holds a session.
+            if (isCasting()) return@launch
+            try {
+                sweepPauseBuffers()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Leftovers are swept again at the next start.
+            }
+        }
     }
 
     private fun resolveErrorMessage(channel: ChannelEntity, e: Exception): UiText = channelError(

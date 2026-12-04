@@ -563,6 +563,28 @@ class PlaylistRepositoryTest {
         assertEquals(0, totalChannels())
     }
 
+    @Test fun deletedPlaylistSendsNoRemoval() = runTest {
+        val id = addFive()
+        val tag = io.github.loopholetv.sync.syncTag(db.playlistDao().byId(id)!!)!!
+        val writer = io.github.loopholetv.sync.MarkWriter(
+            db,
+            io.github.loopholetv.sync.SyncClock({ "tv-a" }, { 1_700_000_000_000L }, { db.syncMarkDao().maxStamp() }),
+        )
+        val favourites = io.github.loopholetv.data.repo.FavouritesRepository(db, writer)
+        val library = io.github.loopholetv.data.vod.VodLibraryRepository(db, io.github.loopholetv.data.vod.VodRepository(db) { Instant.EPOCH }, writer) { Instant.EPOCH }
+        val channel = channels(id).first()
+        favourites.toggle(channel)
+        library.setInMyList(io.github.loopholetv.data.vod.TitleKind.FILM, id, "film", true)
+        val before = db.syncMarkDao().above(0, 10)
+        assertEquals(2, before.size)
+
+        repo.delete(id)
+
+        assertEquals("the favourite went with its playlist", 0, db.favouriteDao().refs().first().size)
+        assertEquals(before, db.syncMarkDao().above(0, 10))
+        assertTrue(before.all { it.present && it.tag == tag })
+    }
+
     @Test fun deleteDropsPendingBookingsButKeepsFinishedRecordings() = runTest {
         val id = addFive()
         val now = java.time.Instant.parse("2026-11-22T20:00:00Z")

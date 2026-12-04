@@ -1,9 +1,14 @@
 package io.github.loopholetv.data.vod
 
+import androidx.room.withTransaction
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.ContinueDismissalEntity
 import io.github.loopholetv.data.db.KeyRef
 import io.github.loopholetv.data.db.MyListEntity
+import io.github.loopholetv.data.db.SyncMarkEntity
+import io.github.loopholetv.sync.MarkMerge
+import io.github.loopholetv.sync.MarkWriter
+import io.github.loopholetv.sync.titleKind
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -32,10 +37,14 @@ data class ContinueCard(
     val badge: String? = null,
 )
 
-/** My list and Continue watching for the Movies and Series screens. */
+/**
+ * My list and Continue watching for the Movies and Series screens. Every My list add and remove goes through
+ * here, in one transaction with its sync mark ([marks] writes nothing on a TV that is not linked).
+ */
 class VodLibraryRepository(
     private val db: AppDatabase,
     private val repo: VodRepository,
+    private val marks: MarkWriter? = null,
     private val clock: () -> Instant,
 ) {
     private val dao = db.vodLibraryDao()
@@ -106,8 +115,51 @@ class VodLibraryRepository(
 
     fun myListKeys(kind: TitleKind): Flow<Set<KeyRef>> = dao.observeListKeys(kind).map { it.toSet() }
 
-    suspend fun setInMyList(kind: TitleKind, playlistId: Long, key: String, inList: Boolean) {
+    suspend fun setInMyList(kind: TitleKind, playlistId: Long, key: String, inList: Boolean) = db.withTransaction {
         if (inList) dao.add(MyListEntity(kind, playlistId, key, clock())) else dao.remove(kind, playlistId, key)
+        marks?.stampMyList(kind, playlistId, key, present = inList)
+    }
+
+    /**
+     * Stores a mark that came from another TV, with its own stamp (never stamped again here), and applies it in
+     * the same transaction: a present mark adds the film or show to My list, a removal deletes it. [target] is the
+     * local title it resolved to, null when it matched none (the mark then waits to be retried). [writeRow] false
+     * stores the mark without touching the row. Silent, and nothing is sent on from here. False when the mark was
+     * dropped (older than the stored one, or not admissible at [nowMs]).
+     */
+    suspend fun applyRemote(mark: SyncMarkEntity, target: KeyRef?, writeRow: Boolean, nowMs: Long, alias: SyncMarkEntity? = null): Boolean = db.withTransaction {
+        if (!db.syncMarkDao().putIfNewer(mark.copy(unresolved = target == null), nowMs)) return@withTransaction false
+        if (target != null && writeRow) {
+            writeMarked(mark, target)
+            alias?.let { db.syncMarkDao().putIfNewer(it, nowMs) }
+        }
+        true
+    }
+
+    /**
+     * Applies a stored mark that was waiting for a local title and now resolves to [target]. False when the mark
+     * was replaced meanwhile (the newer one is what counts) or already applied.
+     */
+    suspend fun applyWaiting(mark: SyncMarkEntity, target: KeyRef, writeRow: Boolean, nowMs: Long, alias: SyncMarkEntity? = null): Boolean = db.withTransaction {
+        val markDao = db.syncMarkDao()
+        val current = markDao.get(mark.kind, mark.tag, mark.itemKey)
+        if (current == null || !current.unresolved || MarkMerge.compare(current, mark) != 0) return@withTransaction false
+        if (writeRow) {
+            writeMarked(mark, target)
+            alias?.let { markDao.putIfNewer(it, nowMs) }
+        }
+        markDao.settle(mark.kind, mark.tag, mark.itemKey)
+        true
+    }
+
+    /** An entry already on My list is left alone, so it keeps its place. */
+    private suspend fun writeMarked(mark: SyncMarkEntity, target: KeyRef) {
+        val kind = mark.kind.titleKind()
+        if (!mark.present) {
+            dao.remove(kind, target.playlistId, target.key)
+        } else if (!dao.isInList(kind, target.playlistId, target.key)) {
+            dao.add(MyListEntity(kind, target.playlistId, target.key, clock()))
+        }
     }
 
     suspend fun dismissContinue(kind: TitleKind, playlistId: Long, key: String) {

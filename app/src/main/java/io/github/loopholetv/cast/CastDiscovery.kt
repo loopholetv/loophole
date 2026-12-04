@@ -322,7 +322,7 @@ class CastDiscovery(
         internal fun serviceName(id: String) = "Loophole-" + id.take(8) // not UI text
 
         /** The fields that make a new service registration worthwhile when they change. */
-        private fun registrationKey(a: CastAnnounce) = listOf(a.name, a.status, a.castId, a.port, a.rec)
+        internal fun registrationKey(a: CastAnnounce) = listOf(a.name, a.status, a.castId, a.port, a.rec, a.grp)
 
         /** How long to wait before re-registering: at least 1 s, and 5 s after the last one. */
         internal fun registerDelay(sinceLastMs: Long) =
@@ -346,6 +346,8 @@ class CastDiscovery(
             put("setup", setup.toString())
             rec?.let { put("rec", it) }
             if (locked) put("locked", "true")
+            if (sync > 0) put("sync", sync.toString())
+            grp?.let { put("grp", it) }
             castId?.let { put("castId", it) }
             token?.let { put("token", it) }
             castStartedAtMs?.let { put("startedAt", it.toString()) }
@@ -367,6 +369,8 @@ class CastDiscovery(
                 setup = txt["setup"]?.toIntOrNull()?.takeIf { it >= 0 } ?: 0,
                 rec = txt["rec"]?.takeIf { it.isNotEmpty() },
                 locked = txt["locked"]?.toBooleanStrictOrNull() ?: false,
+                sync = txt["sync"]?.toIntOrNull()?.takeIf { it >= 0 } ?: 0,
+                grp = CastAnnounce.validGroupTag(txt["grp"]),
             )
             val castComplete = a.castId != null && a.token != null && a.castStartedAtMs != null
             return if (a.status == CastStatus.CASTING && !castComplete) null else a

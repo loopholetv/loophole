@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -62,8 +63,12 @@ internal class PlayerCatchup(
 ) {
     val controller = CatchupController(playback, programmes, clock, elapsedMs, format.zone, scope, host::openLive, beforeOpen)
 
+    /** A channel kept for pausing: the same bar, keys and buttons, over the buffer instead of an archive. */
+    private val buffered = BufferedBar(playback, elapsedMs, scope)
+
     val bar: StateFlow<CatchupBarUi?> =
-        controller.ui.map { c -> c?.let { catchupBarUi(it, format) } }.stateIn(scope, SharingStarted.Eagerly, null)
+        combine(controller.ui.map { c -> c?.let { catchupBarUi(it, format) } }, buffered.ui) { archive, kept -> archive ?: kept }
+            .stateIn(scope, SharingStarted.Eagerly, null)
 
     val failed: StateFlow<Boolean> =
         controller.ui.map { it?.failed == true }.stateIn(scope, SharingStarted.Eagerly, false)
@@ -85,10 +90,13 @@ internal class PlayerCatchup(
     /** The key that rewound from live: its repeats are ignored until it is released, so the archive opens once. */
     private var rewindKeyCode: Int? = null
 
-    /** Replaying the archive, or live paused on a catch-up channel. */
-    val active: Boolean get() = controller.ui.value != null
+    /** Replaying the archive, live paused on a catch-up channel, or a kept channel paused or behind live. */
+    val active: Boolean get() = controller.ui.value != null || buffered.active
 
-    val paused: Boolean get() = controller.ui.value?.paused == true
+    val paused: Boolean get() = controller.ui.value?.paused == true || buffered.paused
+
+    /** The player holds a channel kept for pausing, which Rewind, Pause and Live work on like catch-up. */
+    val bufferable: Boolean get() = buffered.available
 
     init {
         scope.launch {
@@ -107,9 +115,22 @@ internal class PlayerCatchup(
             }
         }
         scope.launch {
+            var wasActive = false
+            buffered.ui.collect { kept ->
+                if (kept == null && wasActive) {
+                    hideBar()
+                    if (!buffered.purposelyCleared) host.onBarGone()
+                }
+                wasActive = kept != null
+            }
+        }
+        scope.launch { playback.mode.collect { if (it is PlayMode.Buffered) buffered.refresh() else buffered.clear() } }
+        scope.launch { playback.paused.collect { buffered.refresh() } }
+        scope.launch {
             _barVisible.collectLatest { visible ->
                 while (visible) {
                     controller.tick()
+                    buffered.refresh()
                     delay(CATCHUP_TICK_MS)
                 }
             }
@@ -135,6 +156,7 @@ internal class PlayerCatchup(
     /** Carries out a catch-up key [route] on [channel]; false when [route] is not a catch-up one. */
     fun perform(route: PlayerKeyRoute, channel: ChannelEntity, keyCode: Int, repeatCount: Int): Boolean {
         val spec = channel.catchup()
+        val kept = spec == null && buffered.available
         // A held Rewind from live: the first press opened the archive; its repeats (seen as seeks once
         // the archive shows) would open it a second time, so they are swallowed until key-up.
         if (keyCode == rewindKeyCode && (route is PlayerKeyRoute.Seek || route == PlayerKeyRoute.RewindLive)) return true
@@ -147,13 +169,21 @@ internal class PlayerCatchup(
                 seekKeyCode = keyCode
                 controller.seekKey(channel, spec, route.direction, repeatCount)
                 showBar()
+            } else if (kept) {
+                seekKeyCode = keyCode
+                buffered.seekKey(route.direction, repeatCount)
+                showBar()
             }
             PlayerKeyRoute.RewindLive -> if (spec != null && repeatCount == 0) {
                 rewindKeyCode = keyCode
                 controller.rewindLive(channel, spec)
+            } else if (kept && repeatCount == 0) {
+                rewindKeyCode = keyCode
+                buffered.rewindFromLive()
+                showBar()
             }
             PlayerKeyRoute.TogglePause -> {
-                controller.togglePause(channel, spec)
+                if (kept) buffered.togglePause() else controller.togglePause(channel, spec)
                 showBar()
                 host.onUserInput()
             }
@@ -172,11 +202,12 @@ internal class PlayerCatchup(
         if (keyCode != seekKeyCode) return
         seekKeyCode = null
         controller.seekKeyUp()
+        buffered.seekKeyUp()
     }
 
     /** A catch-up bar button on [channel]; one press of Rewind or Fast-forward is one seek. */
     fun transport(channel: ChannelEntity, button: TransportButton) {
-        val spec = channel.catchup() ?: return
+        val spec = channel.catchup() ?: return bufferedTransport(channel, button)
         val c = controller
         host.onUserInput()
         when (button) {
@@ -190,9 +221,27 @@ internal class PlayerCatchup(
         showBar()
     }
 
+    /** A bar button on a channel kept for pausing; the programme buttons are not on its bar. */
+    private fun bufferedTransport(channel: ChannelEntity, button: TransportButton) {
+        if (!buffered.available) return
+        host.onUserInput()
+        when (button) {
+            TransportButton.REWIND -> { buffered.seekKey(-1, 0); buffered.seekKeyUp() }
+            TransportButton.PLAY_PAUSE -> buffered.togglePause()
+            TransportButton.FAST_FORWARD -> { buffered.seekKey(1, 0); buffered.seekKeyUp() }
+            TransportButton.LIVE -> goLive(channel)
+            TransportButton.PREVIOUS, TransportButton.NEXT -> Unit
+        }
+        showBar()
+    }
+
     /** Leaves the archive (or a live pause) for live; nothing when already live, so live opens once. */
     fun goLive(channel: ChannelEntity) {
-        if (active) controller.goLive(channel)
+        if (channel.catchup() == null && buffered.available) {
+            if (buffered.active) buffered.goLive()
+        } else if (active) {
+            controller.goLive(channel)
+        }
     }
 
     fun retry(channel: ChannelEntity) {
@@ -244,6 +293,7 @@ internal class PlayerCatchup(
         seekKeyCode = null
         rewindKeyCode = null
         controller.cancelSeek()
+        buffered.clear()
         hideBar()
     }
 
@@ -267,8 +317,9 @@ internal class PlayerCatchup(
 
     /** A channel change or leaving the player: forget the archive, the bar and the resume point. */
     fun clear() {
-        if (active) cleared = true
+        if (controller.ui.value != null) cleared = true
         controller.clear()
+        buffered.clear(purposely = true)
         resumeAt = null
         seekKeyCode = null
         rewindKeyCode = null

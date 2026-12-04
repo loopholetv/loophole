@@ -114,4 +114,41 @@ class FavouritesRepositoryTest {
         assertEquals(30, HISTORY_SIZE)
         assertEquals(2, rows("history"))
     }
+
+    private fun stamping(): FavouritesRepository {
+        val clock = io.github.loopholetv.sync.SyncClock({ "tv-a" }, { 1_700_000_000_000L }, { db.syncMarkDao().maxStamp() })
+        return FavouritesRepository(db, io.github.loopholetv.sync.MarkWriter(db, clock)) { Instant.ofEpochMilli(++t) }
+    }
+
+    private suspend fun markOf(key: String) = db.syncMarkDao().get(
+        io.github.loopholetv.sync.SyncKind.FAVOURITE,
+        io.github.loopholetv.sync.syncTag(db.playlistDao().byId(m3u.id)!!)!!,
+        m3u.channel(key).key,
+    )
+
+    @Test fun addThenRemoveLeavesATombstone() = runTest {
+        m3u.add("A")
+        val repo = stamping()
+        assertTrue(repo.toggle(m3u.channel("A")))
+        val present = markOf("A")!!
+        assertTrue(present.present)
+
+        assertFalse(repo.toggle(m3u.channel("A")))
+        val gone = markOf("A")!!
+        assertFalse(gone.present)
+        assertTrue(gone.stamp > present.stamp)
+        assertEquals(0, rows("favourites"))
+    }
+
+    @Test fun anUnlinkedTvMarksToo() = runTest {
+        m3u.add("A", "B")
+        val repo = stamping()
+        repo.toggle(m3u.channel("A"))
+        repo.toggle(m3u.channel("B"))
+        repo.toggle(m3u.channel("A"))
+
+        assertEquals(listOf("B"), listed())
+        assertFalse(markOf("A")!!.present)
+        assertTrue(markOf("B")!!.present)
+    }
 }

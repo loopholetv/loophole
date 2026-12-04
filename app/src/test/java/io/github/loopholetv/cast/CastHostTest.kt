@@ -247,6 +247,24 @@ class CastHostTest {
         followers.forEach { it.close() }
     }
 
+    @Test fun castStillRelaysOneUpstreamFetch() {
+        provider.enqueue(liveResponse(20_000))
+        provider.enqueue(liveResponse(20_000))
+        val h = newHost()
+        val session = h.start()
+        val first = open(h, stream("/live/1.ts"))
+        val follower = follower("a", session).also { it.next() }
+        get(first.url).use { readExactly(it, PACKET * 300L) }
+        // Switching channel closes the first provider request before the second is made.
+        val second = open(h, stream("/live/2.ts"))
+        get(second.url).use { readExactly(it, PACKET * 300L) }
+        assertEquals(2, provider.requestCount)
+        val log = synchronized(upstreamLog) { upstreamLog.toList() }
+        assertTrue(log.toString(), log.indexOf("end /live/1.ts") in 0 until log.indexOf("start /live/2.ts"))
+        assertOneAtATime()
+        follower.close()
+    }
+
     @Test fun rangedRetryGets206() {
         provider.enqueue(liveResponse())
         val h = newHost()

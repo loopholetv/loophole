@@ -144,6 +144,7 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
             userAgent = this[USER_AGENT]?.trim()?.takeIf { it.isNotEmpty() },
             udpProxy = this[UDP_PROXY]?.trim()?.takeIf { it.isNotEmpty() },
             castAllowJoin = this[CAST_ALLOW_JOIN] ?: d.castAllowJoin,
+            syncEnabled = this[SYNC_ENABLED] ?: d.syncEnabled,
             openOnBoot = this[OPEN_ON_BOOT] ?: d.openOnBoot,
             openOnWake = this[OPEN_ON_WAKE] ?: d.openOnWake,
             castTvName = this[CAST_TV_NAME].cleanTvName(),
@@ -235,6 +236,9 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
             ),
             pipOnHome = this[PIP_ON_HOME] ?: d.pipOnHome,
             autoPlayNext = this[AUTO_PLAY_NEXT] ?: d.autoPlayNext,
+            pauseLive = this[PAUSE_LIVE] ?: d.pauseLive,
+            pauseMinutes = this[PAUSE_MINUTES].validOr(d.pauseMinutes),
+            pauseWhere = this[PAUSE_WHERE].validOr(d.pauseWhere),
         )
     }
 
@@ -254,6 +258,7 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         putOrRemove(USER_AGENT, s.userAgent)
         putOrRemove(UDP_PROXY, s.udpProxy)
         this[CAST_ALLOW_JOIN] = s.castAllowJoin
+        this[SYNC_ENABLED] = s.syncEnabled
         this[OPEN_ON_BOOT] = s.openOnBoot
         this[OPEN_ON_WAKE] = s.openOnWake
         putOrRemove(CAST_TV_NAME, s.castTvName.cleanTvName())
@@ -327,6 +332,9 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         this[SUBTITLE_EDGE] = p.subtitleStyle.edge.name
         this[PIP_ON_HOME] = p.pipOnHome
         this[AUTO_PLAY_NEXT] = p.autoPlayNext
+        this[PAUSE_LIVE] = p.pauseLive
+        this[PAUSE_MINUTES] = p.pauseMinutes.name
+        this[PAUSE_WHERE] = p.pauseWhere.name
     }
 
     /** Blank and null both remove the key. */
@@ -366,6 +374,7 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         val USER_AGENT = stringPreferencesKey("user_agent")
         val UDP_PROXY = stringPreferencesKey("udp_proxy")
         val CAST_ALLOW_JOIN = booleanPreferencesKey("cast_allow_join")
+        val SYNC_ENABLED = booleanPreferencesKey("sync_enabled")
         val OPEN_ON_BOOT = booleanPreferencesKey("open_on_boot")
         val OPEN_ON_WAKE = booleanPreferencesKey("open_on_wake")
         val CAST_TV_NAME = stringPreferencesKey("cast_tv_name")
@@ -388,6 +397,9 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         val SUBTITLE_COLOUR = stringPreferencesKey("subtitle_colour")
         val SUBTITLE_BACKGROUND = stringPreferencesKey("subtitle_background")
         val SUBTITLE_EDGE = stringPreferencesKey("subtitle_edge")
+        val PAUSE_LIVE = booleanPreferencesKey("pause_live")
+        val PAUSE_MINUTES = stringPreferencesKey("pause_minutes")
+        val PAUSE_WHERE = stringPreferencesKey("pause_where")
         val PIP_ON_HOME = booleanPreferencesKey("pip_on_home")
         val CATCHUP_MEDIA_KEYS_SEEK = booleanPreferencesKey("catchup_media_keys_seek")
         val CATCHUP_RW_REWINDS_LIVE = booleanPreferencesKey("catchup_rw_rewinds_live")

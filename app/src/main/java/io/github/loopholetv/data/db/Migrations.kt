@@ -261,9 +261,22 @@ val MIGRATION_12_13: Migration = SqlMigration(
     "INSERT INTO `lock_state` (`id`, `unlocked`) VALUES (1, 0)",
 )
 
+/**
+ * v13 → v14: `sync_marks`, whether each synced item is present or removed, with the stamp of the change.
+ * SQL matches Room's schema 14 export.
+ */
+val MIGRATION_13_14: Migration = SqlMigration(
+    13,
+    14,
+    "CREATE TABLE IF NOT EXISTS `sync_marks` (`kind` TEXT NOT NULL, `tag` TEXT NOT NULL, `itemKey` TEXT NOT NULL, `present` INTEGER NOT NULL, `stamp` INTEGER NOT NULL, `stampNode` TEXT NOT NULL, `name` TEXT, `group` TEXT, `guideId` TEXT, `year` INTEGER, `seq` INTEGER NOT NULL, `unresolved` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`kind`, `tag`, `itemKey`))",
+    "CREATE INDEX IF NOT EXISTS `index_sync_marks_stamp` ON `sync_marks` (`stamp`)",
+    "CREATE INDEX IF NOT EXISTS `index_sync_marks_seq` ON `sync_marks` (`seq`)",
+)
+
 val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
     MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+    MIGRATION_13_14,
 )
 
 /** Runs [statements] in order, via either Room API (support database or driver connection). */

@@ -8,7 +8,7 @@
 <style>
 :root {
   --bg: #0B0C0E; --surface: #16181B; --raised: #24272C; --outline: #3A3E45;
-  --accent: #0ABAB5; --accent-light: #81D8D0; --text: #F4F6F7; --muted: #9AA0A8; --error: #FF6B6B;
+  --accent: #0ABAB5; --accent-light: #81D8D0; --text: #F4F6F7; --muted: #9AA0A8; --error: #FF6B6B; --ok: #3DDC84;
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -70,11 +70,23 @@ button:disabled { cursor: default; opacity: .5; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .bar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
 .brand { color: var(--accent-light); font-size: 20px; }
-#tvName { color: var(--muted); font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabs { display: flex; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--surface); }
+#tvName {
+  color: var(--muted); font-size: 14px; min-width: 0; max-width: 65%; min-height: 36px; padding: 4px 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--outline); border-radius: 999px;
+}
+#tvName::after { content: " \25BE"; }
+#tvMenu { margin-bottom: 10px; max-height: 60vh; overflow-y: auto; }
+.tvitem { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
+.tvitem .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--outline); }
+.dot.on { background: var(--ok); }
+#linkCode { font-size: 28px; letter-spacing: 10px; text-align: center; max-width: 200px; }
+.tabs { display: flex; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--surface); overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
 .tabs button {
-  flex: 1 1 0; min-width: 0; min-height: 44px; padding: 6px 2px; border: 0; border-radius: 10px;
-  background: var(--surface); font-size: 15px;
+  flex: 1 0 auto; min-height: 44px; padding: 6px 14px; border: 0; border-radius: 10px;
+  background: var(--surface); font-size: 15px; white-space: nowrap;
 }
 .tabs button[aria-selected="true"] { background: var(--accent); color: var(--bg); font-weight: 600; }
 
@@ -135,6 +147,11 @@ button:disabled { cursor: default; opacity: .5; }
 .rename .input { flex: 1 1 100%; }
 .rename .btn { min-height: 40px; padding: 6px 12px; }
 .sentinel { height: 1px; }
+.sub { font-size: 16px; margin: 8px 0 0; color: var(--accent-light); }
+.rec { flex-wrap: wrap; }
+.rec .name { flex: 1 1 60%; }
+.rec .actions { padding: 0 6px 8px; }
+.rec .btn { min-height: 40px; padding: 6px 12px; }
 .hint { font-size: 14px; color: var(--muted); }
 .offscreen { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
@@ -159,11 +176,17 @@ button:disabled { cursor: default; opacity: .5; }
     </div>
   </div>
   <div class="wrap" id="appTop" hidden>
-    <header class="bar"><h1 class="brand">Loophole</h1><span id="tvName"></span></header>
+    <header class="bar"><h1 class="brand">Loophole</h1><button type="button" id="tvName" aria-haspopup="true" aria-expanded="false" aria-controls="tvMenu"></button></header>
+    <div class="card" id="tvMenu" hidden>
+      <ul class="cards" id="tvList"></ul>
+      <div class="stack" id="tvAdd" hidden></div>
+      <p id="tvNote" class="small" role="status"></p>
+    </div>
     <nav class="tabs" role="tablist" aria-label="Sections" id="tabs">
       <button type="button" role="tab" id="tab-playlists" aria-controls="panel-playlists" aria-selected="false">Playlists</button>
       <button type="button" role="tab" id="tab-channels" aria-controls="panel-channels" aria-selected="false">Channels</button>
       <button type="button" role="tab" id="tab-groups" aria-controls="panel-groups" aria-selected="false">Groups</button>
+      <button type="button" role="tab" id="tab-recordings" aria-controls="panel-recordings" aria-selected="false">Recordings</button>
       <button type="button" role="tab" id="tab-more" aria-controls="panel-more" aria-selected="false">More</button>
     </nav>
   </div>
@@ -199,6 +222,7 @@ button:disabled { cursor: default; opacity: .5; }
         <p id="plNote" role="status"></p>
         <ul class="cards" id="plList"></ul>
         <button class="btn primary" type="button" id="addBtn">+ Add playlist</button>
+        <input class="offscreen" id="plReplaceFile" type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/x-mpegurl,text/plain,application/octet-stream" tabindex="-1" aria-hidden="true">
       </div>
 
       <div id="plForm" hidden>
@@ -210,11 +234,17 @@ button:disabled { cursor: default; opacity: .5; }
               <label class="pill"><input type="radio" name="mode" value="m3u">M3U link</label>
               <label class="pill"><input type="radio" name="mode" value="xtream">Xtream Codes</label>
               <label class="pill"><input type="radio" name="mode" value="portal">MAC portal</label>
+              <label class="pill"><input type="radio" name="mode" value="file">From a file</label>
             </div>
 
             <div class="group" data-mode="m3u">
               <div class="field"><label for="f-url">Playlist URL</label>
                 <input class="input" id="f-url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></div>
+            </div>
+
+            <div class="group" data-mode="file">
+              <div class="field"><label for="f-file">Playlist file</label>
+                <input class="input" id="f-file" type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/x-mpegurl,text/plain,application/octet-stream"></div>
             </div>
 
             <div class="group" data-mode="xtream">
@@ -287,6 +317,12 @@ button:disabled { cursor: default; opacity: .5; }
       </div>
     </section>
 
+    <section class="panel" id="panel-recordings" role="tabpanel" aria-labelledby="tab-recordings" hidden>
+      <p id="recFree" class="muted small"></p>
+      <div id="recBody" class="stack"></div>
+      <p id="recNote" class="muted" role="status"></p>
+    </section>
+
     <section class="panel" id="panel-more" role="tabpanel" aria-labelledby="tab-more" hidden>
       <div class="card">
         <span class="muted small">This TV</span>
@@ -338,11 +374,84 @@ button:disabled { cursor: default; opacity: .5; }
 <script>
 "use strict";
 (function () {
-  var TABS = ["playlists", "channels", "groups", "more"];
+  /* Every text of the TV switcher and of linking another TV; {tv} is replaced by a TV's name. */
+  const TEXT = {
+    pinFor: "PIN for {tv}",
+    thisTv: "This TV",
+    openIt: "Open Loophole on it",
+    addTv: "+ Add another TV",
+    addTitle: "Add another TV",
+    noneFound: "No other TV found. Open Loophole on it, on the same network.",
+    back: "Back",
+    cancel: "Cancel",
+    unreachableSelf: "Can't reach {tv}. Open Loophole on the TV and try again.",
+    unreachableTv: "Can't reach {tv}. Open Loophole on it and try again.",
+    phoneOff: "Open Loophole on {tv} and try again.",
+    gone: "That TV isn't linked any more.",
+    typeCode: "Type the code shown on {tv}",
+    codeLabel: "Code",
+    link: "Link",
+    working: "Linking with {tv}…",
+    waiting: "Waiting for {tv}. Choose Show code on that TV.",
+    wrong: "That wasn't the right code.",
+    triesLeft: "{n} tries left.",
+    oneTryLeft: "1 try left.",
+    leaves: "{tv} is in another group. Type the code again to move it into this one.",
+    linked: "Linked with {tv}.",
+    busy: "Another link is already running. Finish it on the TV first.",
+    unknownTv: "That TV isn't available any more.",
+    ended: "The link ended.",
+    failedOther: "Couldn't link with {tv}.",
+    failed: {
+      cancelled: "The link was cancelled.",
+      expired: "The code ran out of time.",
+      wrong_codes: "Too many wrong codes.",
+      offline: "Can't reach {tv}.",
+      older_version: "{tv} needs an update first.",
+      busy: "{tv} is busy. Try again in a moment.",
+      declined: "{tv} said not now.",
+      throttled: "Too many tries. Wait a bit and try again."
+    },
+    recNone: "Nothing recorded or booked yet.",
+    recNoStorage: "No place to record is chosen on this TV.",
+    recFree: "Free: {size} ({where})",
+    recUnknownSize: "unknown",
+    recWhere: { tv: "TV", usb: "USB", network: "network" },
+    recSection: { now: "Recording now", reminders: "Reminders", scheduled: "Scheduled", done: "Done", notDone: "Not completed" },
+    recState: {
+      scheduled: "Scheduled", recording: "Recording", done: "Done", stopped: "Stopped", failed: "Failed", skipped: "Skipped", missed: "Missed", cancelled: "Cancelled"
+    },
+    recToday: "Today",
+    recTomorrow: "Tomorrow",
+    recNext: "Next: {when}",
+    recSeries: "Series",
+    recLocked: "Locked",
+    recUnlock: "Unlock with PIN",
+    recStop: "Stop",
+    recCancel: "Cancel",
+    recCancelSeries: "Cancel series",
+    recDelete: "Delete",
+    recCancelReminder: "Cancel reminder",
+    recStopAsk: "Stop recording? What is recorded so far is kept.",
+    recDeleteAsk: "Delete this recording and its file?",
+    recCancelSeriesAsk: "Cancels the future showings. Recordings you already have are kept.",
+    recRemoveAsk: "Couldn't delete the file. Remove it from the list?",
+    fileTooBig: "That file is bigger than 20 MB.",
+    uploadTimeout: "The file took too long to send. Try again.",
+    uploadFailed: "The file couldn't be sent. Try again.",
+    sending: "Sending the file…",
+    replaceFile: "Replace file",
+    rename: "Rename",
+    renameAsk: "New name for this playlist"
+  };
+  var TABS = ["playlists", "channels", "groups", "recordings", "more"];
   var TAB_KEY = "loophole.tab";
   var KINDS = { m3u: "M3U link", file: "Local file", xtream: "Xtream Codes", portal: "MAC portal" };
+  var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
   var MODE_FIELDS = {
+    file: [],
     m3u: ["url"],
     xtream: ["server", "user", "pass"],
     portal: ["portalUrl", "mac", "portalLogin", "portalPass", "serial", "deviceId", "deviceId2", "signature"]
@@ -360,10 +469,11 @@ button:disabled { cursor: default; opacity: .5; }
   };
 
   var state = {
-    tv: "", tab: null, playlists: [], playlistId: null, jobs: [], fails: {}, removed: {}, pollTimer: null, noteIsJob: false, form: null, dragging: false
+    tv: "", selected: null, tvs: [], unlinked: [], tvsKnown: false, epoch: 0, tab: null, playlists: [], playlistId: null, jobs: [], fails: {}, removed: {}, pollTimer: null, noteIsJob: false, form: null, dragging: false
   };
   var cs = { groups: [], group: null, q: "", rows: [], more: false, loading: false, seq: 0, editing: null };
   var gs = { rows: [], seq: 0, editing: null };
+  var rs = { seq: 0, data: null, reminders: [] };
 
   function $(id) { return document.getElementById(id); }
 
@@ -428,11 +538,19 @@ button:disabled { cursor: default; opacity: .5; }
 
   /* The PIN prompt: one at a time, shared by every request waiting for it. */
   var pinPrompt = null;
+  var pinTv = null;
   var pinClose = null;
 
-  /** Asks for the PIN; resolves true once the TV accepted it, false when the prompt is cancelled. */
-  function askPin() {
-    if (pinPrompt) return pinPrompt;
+  /**
+   * Asks for the PIN of [tv] (an id, or null for the TV this phone is paired with); resolves true once
+   * that TV accepted it, false when the prompt is cancelled. A prompt for another TV is answered first.
+   */
+  function askPin(tv) {
+    if (pinPrompt) {
+      if (pinTv === tv) return pinPrompt;
+      return pinPrompt.then(function () { return askPin(tv); });
+    }
+    pinTv = tv;
     pinPrompt = new Promise(function (resolve) {
       var input = $("pinInput"), msg = $("pinMsg"), btn = $("pinBtn"), timer = null;
 
@@ -451,6 +569,7 @@ button:disabled { cursor: default; opacity: .5; }
         input.value = "";
         say(msg, "");
         pinPrompt = null;
+        pinTv = null;
         pinClose = null;
         resolve(ok);
       }
@@ -482,7 +601,7 @@ button:disabled { cursor: default; opacity: .5; }
         }
         btn.disabled = true;
         try {
-          await api("POST", "/api/pin", { pin: pin });
+          await api("POST", "/api/pin", { pin: pin }, tv);
           close(true);
         } catch (e) {
           btn.disabled = false;
@@ -505,14 +624,20 @@ button:disabled { cursor: default; opacity: .5; }
       $("pinForm").onsubmit = submit;
       $("pinCancel").onclick = function () { close(false); };
       say(msg, "");
+      $("pinTitle").textContent = fmt(TEXT.pinFor, nameOf(tv) || TEXT.thisTv);
       $("pinBox").hidden = false;
       input.focus();
     });
     return pinPrompt;
   }
 
-  /** [body] is sent as JSON, or raw when it is a Blob (a file). */
-  async function api(method, path, body) {
+  /**
+   * [body] is sent as JSON, or raw when it is a Blob (a file). The request goes to the TV chosen in the
+   * header, or to [tv] when given (an id, or null for the TV this phone is paired with).
+   */
+  async function api(method, path, body, tv) {
+    var target = tv === undefined ? state.selected : tv;
+    var epoch = state.epoch;
     var init = { method: method, credentials: "same-origin", headers: { "X-Loophole": "1" } };
     if (body instanceof Blob) {
       init.headers["Content-Type"] = "application/octet-stream";
@@ -524,7 +649,7 @@ button:disabled { cursor: default; opacity: .5; }
     for (;;) {
       var res;
       try {
-        res = await fetch(path, init);
+        res = await fetch(tvPath(path, target), init);
       } catch (e) {
         throw new ApiError(0, "offline", "");
       }
@@ -536,9 +661,11 @@ button:disabled { cursor: default; opacity: .5; }
       }
       var code = data && typeof data.error === "string" ? data.error : "";
       var text = data && typeof data.message === "string" ? data.message : "";
-      if (res.status === 401 && data && data.pin === true && path !== "/api/pin") {
-        // The TV wants its PIN first: ask, then send the same request again.
-        if (await askPin()) continue;
+      if (tv === undefined && epoch !== state.epoch) throw new ApiError(-1, "switched", "");
+      if (res.status === 401 && data && data.pin === true) {
+        if (path === "/api/pin") throw new ApiError(401, "pin", "");
+        // A TV wants its PIN first: the one this phone is paired with says so itself; any other is the one asked.
+        if (await askPin(pinTarget(target, res.headers.get("X-Loophole-Own") === "1"))) continue;
         throw new ApiError(401, "pin", "");
       }
       if (res.status === 401) {
@@ -551,16 +678,32 @@ button:disabled { cursor: default; opacity: .5; }
     }
   }
 
+  function showBanner(text) {
+    $("bannerText").textContent = text;
+    $("banner").hidden = false;
+  }
+
   /**
    * A request that failed in a way the caller didn't handle: the TV gone shows the banner; a fixed
    * message goes to [note]; after an edit ([reread]) whatever went away is read again.
    */
   function fail(e, note, reread) {
     if (!(e instanceof ApiError)) throw e;
-    if (e.status === 401) return;
+    if (e.status === 401 || e.status === -1) return;
+    if (state.selected !== null && e.status === 403 && e.code === "phone_off") {
+      showBanner(fmt(TEXT.phoneOff, nameOf(state.selected)));
+      return;
+    }
+    if (state.selected !== null && e.status === 404 && e.code === "unknown_tv") {
+      goneTv();
+      return;
+    }
+    if (state.selected !== null && e.status === 502) {
+      showBanner(fmt(TEXT.unreachableTv, nameOf(state.selected)));
+      return;
+    }
     if (e.status === 0 || e.status === 421 || e.status >= 500) {
-      $("bannerText").textContent = "Can't reach " + (state.tv || "your TV") + ". Open Loophole on the TV and try again.";
-      $("banner").hidden = false;
+      showBanner(fmt(TEXT.unreachableSelf, state.tv || "your TV"));
       return;
     }
     if (note && e.text) {
@@ -578,7 +721,7 @@ button:disabled { cursor: default; opacity: .5; }
   async function boot() {
     var s;
     try {
-      s = await api("GET", "/api/status");
+      s = await api("GET", "/api/status", undefined, PAIRED);
     } catch (e) {
       fail(e);
       return;
@@ -590,13 +733,14 @@ button:disabled { cursor: default; opacity: .5; }
 
   function setTv(name) {
     state.tv = typeof name === "string" ? name : "";
-    $("tvName").textContent = state.tv;
-    $("moreTv").textContent = state.tv;
+    showTv();
   }
 
   /** The code screen; [status] is a fresh /api/status reply, or null to read one. */
   function showPair(status) {
     if (pinClose) pinClose(false);
+    endLink();
+    closeMenu();
     stopJobs();
     state.form = null;
     $("plForm").hidden = true;
@@ -617,7 +761,7 @@ button:disabled { cursor: default; opacity: .5; }
 
   async function refreshPairHint() {
     try {
-      var s = await api("GET", "/api/status");
+      var s = await api("GET", "/api/status", undefined, PAIRED);
       setTv(s.tv);
       if (s.paired) showApp();
       else pairHint(s);
@@ -633,7 +777,7 @@ button:disabled { cursor: default; opacity: .5; }
     if (code.length !== 4 || $("pairBtn").disabled) return;
     $("pairBtn").disabled = true;
     try {
-      await api("POST", "/api/pair", { code: code });
+      await api("POST", "/api/pair", { code: code }, PAIRED);
       input.value = "";
       say($("pairMsg"), "");
       showApp();
@@ -659,6 +803,357 @@ button:disabled { cursor: default; opacity: .5; }
     if (digits.length === 4) pair(null);
   }
 
+  /* ---------- TVs ---------- */
+
+  var TV_KEY = "loophole.tv";
+  /** The target of a call that is always about the TV this phone is paired with. */
+  var PAIRED = null;
+  /** Paths that always go to the TV this phone is paired with, whichever TV is chosen. */
+  var DIRECT = ["/api/status", "/api/pair", "/api/forget", "/api/tvs", "/api/backup"];
+
+  /** [path] as sent for [tv]: an id of another TV, or null for the TV this phone is paired with. */
+  function tvPath(path, tv) {
+    if (tv === null || tv === undefined) return path;
+    for (var i = 0; i < DIRECT.length; i++) {
+      if (path === DIRECT[i] || path.indexOf(DIRECT[i] + "/") === 0 || path.indexOf(DIRECT[i] + "?") === 0) return path;
+    }
+    return "/api/tv/" + encodeURIComponent(tv) + path.slice(4);
+  }
+
+  /**
+   * Which TV a PIN refusal is about: [target] (an id, or null) is who the request was for; [own] says the
+   * refusal came from the TV this phone is paired with itself, which no other TV can claim. Null is that TV.
+   */
+  function pinTarget(target, own) {
+    return target !== null && !own ? target : null;
+  }
+
+  /** [text] with {tv} replaced by [name] (as text, never as markup). */
+  function fmt(text, name) {
+    return text.replace("{tv}", function () { return name; });
+  }
+
+  /** The name of TV [id], or of the TV this phone is paired with for null. */
+  function nameOf(id) {
+    if (id === null || id === undefined) return state.tv;
+    var found = state.tvs.filter(function (t) { return t.id === id; })[0];
+    return found ? found.name : "";
+  }
+
+  function rememberTv(id) {
+    try {
+      if (id === null) localStorage.removeItem(TV_KEY);
+      else localStorage.setItem(TV_KEY, id);
+    } catch (e) {
+      // Not remembered; the paired TV is chosen next time.
+    }
+  }
+
+  function savedTv() {
+    try {
+      return localStorage.getItem(TV_KEY);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** The name and the cards that depend on which TV is chosen. */
+  function showTv() {
+    var name = nameOf(state.selected);
+    $("tvName").textContent = name;
+    $("moreTv").textContent = name;
+    // A backup and the TMDB key belong to the TV this phone is paired with.
+    $("backupCard").hidden = state.selected !== null;
+    $("tmdbCard").hidden = state.selected !== null;
+  }
+
+  /** Reads the TV list. On the first read the TV chosen last time comes back, when it is online. Never rejects. */
+  async function loadTvs(restore) {
+    var r;
+    try {
+      r = await api("GET", "/api/tvs", undefined, PAIRED);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      return;
+    }
+    state.tvs = Array.isArray(r.tvs) ? r.tvs : [];
+    state.unlinked = Array.isArray(r.unlinked) ? r.unlinked : [];
+    state.tvsKnown = true;
+    var saved = restore ? savedTv() : null;
+    if (saved && state.tvs.some(function (t) { return t.id === saved && t.online; })) {
+      state.selected = saved;
+      resetForTv();
+    } else if (state.selected !== null && !state.tvs.some(function (t) { return t.id === state.selected; })) {
+      state.selected = null;
+      rememberTv(null);
+      resetForTv();
+      if (!restore) loadTab();
+    }
+    showTv();
+    renderTvMenu();
+  }
+
+  /** The chosen TV is gone from the group: back to the TV this phone is paired with. */
+  function goneTv() {
+    state.selected = null;
+    rememberTv(null);
+    resetForTv();
+    showTv();
+    loadTvs(false).then(function () {
+      say($("tvNote"), TEXT.gone, "error");
+      loadTab();
+    });
+  }
+
+  /** Forgets what was read from the TV that was chosen before, so nothing of it shows for the next. */
+  function resetForTv() {
+    state.epoch += 1;
+    stopJobs();
+    clearTimeout(searchTimer);
+    state.playlists = [];
+    state.playlistId = null;
+    state.fails = {};
+    state.removed = {};
+    state.noteIsJob = false;
+    state.form = null;
+    state.dragging = false;
+    $("plForm").hidden = true;
+    $("plView").hidden = false;
+    $("plList").replaceChildren();
+    cs.groups = [];
+    cs.group = null;
+    cs.q = "";
+    cs.rows = [];
+    cs.more = false;
+    cs.loading = false;
+    cs.seq += 1;
+    cs.editing = null;
+    gs.rows = [];
+    gs.seq += 1;
+    gs.editing = null;
+    rs.seq += 1;
+    rs.data = null;
+    rs.reminders = [];
+    $("recBody").replaceChildren();
+    say($("recFree"), "");
+    say($("recNote"), "");
+    $("search").value = "";
+    $("chList").replaceChildren();
+    $("grList").replaceChildren();
+    $("chips").replaceChildren();
+    say($("chNote"), "");
+    say($("grNote"), "");
+    say($("plNote"), "");
+    $("banner").hidden = true;
+  }
+
+  function selectTv(id) {
+    closeMenu();
+    if (id === state.selected) return;
+    state.selected = id;
+    rememberTv(id);
+    resetForTv();
+    showTv();
+    loadTab();
+  }
+
+  function tvItem(id, name, online) {
+    var chosen = id === state.selected;
+    var note = id === null ? TEXT.thisTv : online ? "" : TEXT.openIt;
+    return el("li", null, [el("button", {
+      class: "btn tvitem" + (chosen ? " on" : ""), "aria-pressed": chosen ? "true" : "false", disabled: !online,
+      onclick: function () { selectTv(id); }
+    }, [
+      el("span", { class: "dot" + (online ? " on" : "") }),
+      el("span", { class: "label", text: name }),
+      note ? el("small", { text: note }) : null
+    ])]);
+  }
+
+  function renderTvMenu() {
+    var list = $("tvList");
+    var items = [tvItem(null, state.tv, true)].concat(state.tvs.map(function (t) { return tvItem(t.id, t.name, t.online === true); }));
+    items.push(el("li", null, [el("button", { class: "btn tvitem", onclick: openAdd }, [el("span", { class: "label", text: TEXT.addTv })])]));
+    list.replaceChildren.apply(list, items);
+  }
+
+  function toggleMenu() {
+    if (!$("tvMenu").hidden) {
+      closeMenu();
+      return;
+    }
+    say($("tvNote"), "");
+    $("tvMenu").hidden = false;
+    $("tvName").setAttribute("aria-expanded", "true");
+    showList();
+    renderTvMenu();
+    loadTvs(false);
+  }
+
+  function closeMenu() {
+    endLink(true);
+    $("tvMenu").hidden = true;
+    $("tvName").setAttribute("aria-expanded", "false");
+  }
+
+  function showList() {
+    $("tvList").hidden = false;
+    $("tvAdd").hidden = true;
+  }
+
+  /* ---------- Linking another TV ---------- */
+
+  var linking = null;
+
+  function showAdd(children) {
+    $("tvList").hidden = true;
+    $("tvAdd").hidden = false;
+    $("tvAdd").replaceChildren.apply($("tvAdd"), children);
+  }
+
+  /** The TVs on the network that could be linked, to choose from. */
+  async function openAdd() {
+    say($("tvNote"), "");
+    await loadTvs(false);
+    var rows = state.unlinked.map(function (t) {
+      return el("li", null, [el("button", { class: "btn tvitem", onclick: function () { startLink(t.id, t.name); } },
+        [el("span", { class: "label", text: t.name })])]);
+    });
+    showAdd([
+      el("h2", { text: TEXT.addTitle }),
+      rows.length ? el("ul", { class: "cards" }, rows) : el("p", { class: "muted", text: TEXT.noneFound }),
+      el("div", { class: "actions" }, [el("button", { class: "btn", text: TEXT.back, onclick: showList })])
+    ]);
+  }
+
+  async function startLink(id, name) {
+    try {
+      await api("POST", "/api/tvs/link", { id: id }, PAIRED);
+    } catch (e) {
+      showList();
+      if (e instanceof ApiError && e.code === "pin") return;
+      if (e instanceof ApiError && e.status === 409) {
+        say($("tvNote"), TEXT.busy, "error");
+      } else if (e instanceof ApiError && e.status === 404) {
+        say($("tvNote"), TEXT.unknownTv, "error");
+        loadTvs(false);
+      } else {
+        fail(e, $("tvNote"));
+      }
+      return;
+    }
+    var msg = el("p", { role: "status", class: "muted", text: fmt(TEXT.working, name) });
+    var input = el("input", {
+      class: "input", id: "linkCode", inputmode: "numeric", autocomplete: "off", maxlength: "4", pattern: "[0-9]*", "aria-label": TEXT.codeLabel
+    });
+    var form = el("form", { class: "stack", novalidate: true }, [
+      input,
+      el("div", { class: "actions" }, [el("button", { class: "btn primary", type: "submit", text: TEXT.link })])
+    ]);
+    form.hidden = true;
+    var now = { id: id, name: name, msg: msg, form: form, input: input, timer: null };
+    linking = now;
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      sendCode(now);
+    });
+    showAdd([
+      el("h2", { text: TEXT.addTitle }),
+      msg,
+      form,
+      el("div", { class: "actions" }, [el("button", { class: "btn", text: TEXT.cancel, onclick: cancelLink })])
+    ]);
+    pollLink(now);
+  }
+
+  async function sendCode(l) {
+    var code = l.input.value.replace(/\D/g, "");
+    if (code.length !== 4) return;
+    l.input.value = "";
+    l.form.hidden = true;
+    say(l.msg, fmt(TEXT.working, l.name));
+    try {
+      await api("POST", "/api/tvs/link/code", { code: code }, PAIRED);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 409) {
+        endLink();
+        fail(e);
+        return;
+      }
+    }
+    pollLink(l);
+  }
+
+  async function pollLink(l) {
+    clearTimeout(l.timer);
+    var r;
+    try {
+      r = await api("GET", "/api/tvs/link", undefined, PAIRED);
+    } catch (e) {
+      if (linking === l) {
+        endLink();
+        fail(e);
+      }
+      return;
+    }
+    if (linking !== l) return;
+    var s = r.state;
+    if (s === "showing_code" || s === "wrong") {
+      var text = fmt(TEXT.typeCode, l.name);
+      if (r.leaves === true) text = fmt(TEXT.leaves, l.name);
+      if (s === "wrong") text = TEXT.wrong + " " + (r.left === 1 ? TEXT.oneTryLeft : TEXT.triesLeft.replace("{n}", String(r.left))) + " " + text;
+      say(l.msg, text, s === "wrong" ? "error" : "info");
+      if (l.form.hidden) {
+        l.form.hidden = false;
+        l.input.focus();
+      }
+    } else if (s === "working" || s === "waiting") {
+      l.form.hidden = true;
+      say(l.msg, fmt(s === "waiting" ? TEXT.waiting : TEXT.working, l.name), "info");
+    } else {
+      finishLink(l, r);
+      return;
+    }
+    l.timer = setTimeout(function () { pollLink(l); }, 1000);
+  }
+
+  /** The link ended: [r] says how. */
+  function finishLink(l, r) {
+    endLink();
+    showList();
+    if (r.state === "done") {
+      say($("tvNote"), fmt(TEXT.linked, l.name), "info");
+      loadTvs(false);
+      return;
+    }
+    var why;
+    if (r.state === "failed") why = TEXT.failed[r.reason] ? fmt(TEXT.failed[r.reason], l.name) : fmt(TEXT.failedOther, l.name);
+    else if (r.state === "busy") why = TEXT.busy;
+    else why = TEXT.ended;
+    say($("tvNote"), why, "error");
+  }
+
+  async function cancelLink() {
+    var l = linking;
+    endLink();
+    showList();
+    if (!l) return;
+    try {
+      await api("POST", "/api/tvs/link/cancel", undefined, PAIRED);
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  /** Stops following the link; with [tell] the TV is told to stop it too. */
+  function endLink(tell) {
+    var l = linking;
+    if (!l) return;
+    linking = null;
+    clearTimeout(l.timer);
+    if (tell) api("POST", "/api/tvs/link/cancel", undefined, PAIRED).catch(function () { /* the TV ends it by itself in time */ });
+  }
+
   /* ---------- Tabs ---------- */
 
   function savedTab() {
@@ -676,7 +1171,8 @@ button:disabled { cursor: default; opacity: .5; }
     $("app").hidden = false;
     $("appTop").hidden = false;
     if (state.jobs.length) schedulePoll();
-    selectTab(state.tab || savedTab(), false);
+    if (state.tvsKnown) selectTab(state.tab || savedTab(), false);
+    else loadTvs(true).then(function () { selectTab(state.tab || savedTab(), false); });
   }
 
   function selectTab(name, focus) {
@@ -694,6 +1190,9 @@ button:disabled { cursor: default; opacity: .5; }
       $("panel-" + t).hidden = !on;
     });
     if (focus) $("tab-" + name).focus();
+    // On a narrow phone the strip scrolls; keep the chosen tab in view.
+    var chosen = $("tab-" + name);
+    if (chosen.scrollIntoView) chosen.scrollIntoView({ block: "nearest", inline: "nearest" });
     loadTab();
   }
 
@@ -702,6 +1201,7 @@ button:disabled { cursor: default; opacity: .5; }
     if (state.tab === "playlists") loadPlaylists();
     else if (state.tab === "channels") loadChannels(cs.rows.length);
     else if (state.tab === "groups") loadGroups();
+    else if (state.tab === "recordings") loadRecordings();
     else if (state.tab === "more") loadTmdb();
   }
 
@@ -815,6 +1315,8 @@ button:disabled { cursor: default; opacity: .5; }
     ]);
     var actions = el("div", { class: "actions" }, [
       p.kind !== "file" && el("button", { class: "btn", text: "Edit", onclick: function () { openForm(p.id); } }),
+      p.uploaded === true && el("button", { class: "btn", text: TEXT.replaceFile, onclick: function () { chooseReplacement(p); } }),
+      p.uploaded === true && el("button", { class: "btn", text: TEXT.rename, onclick: function () { renamePlaylist(p); } }),
       el("button", { class: "btn", text: "Refresh", onclick: function () { refresh(p); } }),
       el("button", { class: "btn danger", text: "Delete", onclick: function () { remove(p); } })
     ]);
@@ -1001,7 +1503,8 @@ button:disabled { cursor: default; opacity: .5; }
         return;
       }
     }
-    state.form = { id: id, data: data, mode: data ? data.mode : "m3u", jobId: null };
+    state.form = { id: id, data: data, mode: data ? data.mode : "m3u", jobId: null, autoName: "" };
+    field("file").value = "";
     var keys = ["name"].concat(MODE_FIELDS.m3u, MODE_FIELDS.xtream, MODE_FIELDS.portal);
     keys.forEach(function (k) {
       var v = data && typeof data[k] === "string" ? data[k] : "";
@@ -1011,6 +1514,8 @@ button:disabled { cursor: default; opacity: .5; }
     $("formTitle").textContent = editing ? "Change address or login" : "Add playlist";
     $("saveBtn").textContent = editing ? "Save" : "Add playlist";
     $("formNotice").hidden = editing;
+    // A file can only start a new playlist; an edited one gets a new file from its own card.
+    document.querySelector("input[name=mode][value=file]").parentNode.hidden = editing;
     $("nameField").hidden = editing;
     setFormBusy(false);
     say($("formStatus"), "");
@@ -1041,6 +1546,7 @@ button:disabled { cursor: default; opacity: .5; }
       r.parentNode.classList.toggle("on", r.checked);
     });
     document.querySelectorAll(".group[data-mode]").forEach(function (g) { g.hidden = g.dataset.mode !== mode; });
+    field("file").required = mode === "file";
     field("url").required = mode === "m3u";
     field("server").required = mode === "xtream";
     field("user").required = mode === "xtream";
@@ -1120,6 +1626,7 @@ button:disabled { cursor: default; opacity: .5; }
       firstMissing.focus();
       return;
     }
+    if (f.mode === "file") return submitFile(f);
     var body = { mode: f.mode, name: f.data ? f.data.name : field("name").value };
     MODE_FIELDS[f.mode].forEach(function (k) { body[k] = field(k).value; });
     if (body.pass === "" && keepsPass()) delete body.pass;
@@ -1138,6 +1645,101 @@ button:disabled { cursor: default; opacity: .5; }
     if (state.form !== f) return;
     f.jobId = r.job;
     trackJob(r.job, f.id, f.data ? f.data.name : "", true);
+  }
+
+  /** "My list.m3u" → "My list". */
+  function baseName(fileName) {
+    var base = fileName.replace(/\.[^.]*$/, "");
+    return base || fileName;
+  }
+
+  /** A picked file names the playlist, unless a name was typed. */
+  function pickFile() {
+    var f = state.form;
+    var file = field("file").files[0];
+    if (!f || !file) return;
+    var typed = field("name").value;
+    if (!typed.trim() || typed === f.autoName) {
+      f.autoName = baseName(file.name);
+      field("name").value = f.autoName;
+    }
+  }
+
+  /** An upload that failed: the TV's own words when it gave them, else a fixed text. */
+  function uploadError(e, note) {
+    if (!(e instanceof ApiError)) throw e;
+    if (e.status === 413) say(note, TEXT.fileTooBig, "error");
+    else if (e.status === 408) say(note, TEXT.uploadTimeout, "error");
+    else if (e.code === "not_uploaded" || e.code === "not_found") loadPlaylists();
+    else if (e.status === 400 || e.status === 422) say(note, e.text || TEXT.uploadFailed, "error");
+    else fail(e, note);
+  }
+
+  async function submitFile(f) {
+    var file = field("file").files[0];
+    if (!file || f.id != null) return;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      say($("formStatus"), TEXT.fileTooBig, "error");
+      return;
+    }
+    var name = field("name").value.trim() || baseName(file.name);
+    setFormBusy(true);
+    say($("formStatus"), TEXT.sending, "info");
+    var r;
+    try {
+      r = await api("POST", "/api/playlists/upload?name=" + encodeURIComponent(name), file);
+    } catch (e) {
+      setFormBusy(false);
+      say($("formStatus"), "");
+      uploadError(e, $("formStatus"));
+      return;
+    }
+    if (state.form !== f) return;
+    f.jobId = r.job;
+    trackJob(r.job, null, name, true);
+  }
+
+  var replaceTarget = null;
+
+  /** Opens the file picker for the playlist whose file is to be replaced. */
+  function chooseReplacement(p) {
+    replaceTarget = p;
+    var input = $("plReplaceFile");
+    input.value = "";
+    input.click();
+  }
+
+  async function replaceFile(ev) {
+    var p = replaceTarget;
+    var file = ev.target.files[0];
+    replaceTarget = null;
+    if (!p || !file) return;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      say($("plNote"), TEXT.fileTooBig, "error");
+      return;
+    }
+    say($("plNote"), TEXT.sending, "info");
+    try {
+      var r = await api("POST", "/api/playlists/" + p.id + "/file", file);
+      delete state.fails[p.id];
+      say($("plNote"), "");
+      trackJob(r.job, p.id, p.name, false);
+    } catch (e) {
+      say($("plNote"), "");
+      uploadError(e, $("plNote"));
+    }
+  }
+
+  async function renamePlaylist(p) {
+    var typed = window.prompt(TEXT.renameAsk, p.name);
+    if (typed === null || !typed.trim()) return;
+    try {
+      var r = await api("POST", "/api/playlists/" + p.id + "/rename", { name: typed });
+      p.name = r.name;
+      renderPlaylists();
+    } catch (e) {
+      fail(e, $("plNote"), true);
+    }
   }
 
   function formError(e) {
@@ -1672,7 +2274,7 @@ button:disabled { cursor: default; opacity: .5; }
   async function forget() {
     if (!window.confirm("Forget this phone? You'll need a new code from the TV to use this page again.")) return;
     try {
-      await api("POST", "/api/forget");
+      await api("POST", "/api/forget", undefined, PAIRED);
     } catch (e) {
       if (!(e instanceof ApiError) || e.status !== 401) {
         fail(e);
@@ -1731,7 +2333,7 @@ button:disabled { cursor: default; opacity: .5; }
     say(msg, "");
     $("bkDownload").disabled = true;
     try {
-      var r = await api("POST", "/api/backup/prepare", { password: pw || null });
+      var r = await api("POST", "/api/backup/prepare", { password: pw || null }, PAIRED);
       $("bkLink").href = "/api/backup?" + query({ token: r.token });
       $("bkLink").click();
       $("bkPass").value = "";
@@ -1801,8 +2403,8 @@ button:disabled { cursor: default; opacity: .5; }
     say(msg, "");
     setRestoreBusy(true);
     try {
-      if (!bk.token) bk.token = (await api("POST", "/api/backup/upload", bk.file)).token;
-      var info = await api("POST", "/api/backup/inspect", { token: bk.token, password: pw });
+      if (!bk.token) bk.token = (await api("POST", "/api/backup/upload", bk.file, PAIRED)).token;
+      var info = await api("POST", "/api/backup/inspect", { token: bk.token, password: pw }, PAIRED);
       showRestoreConfirm(info);
     } catch (e) {
       restoreFailed(e);
@@ -1843,7 +2445,7 @@ button:disabled { cursor: default; opacity: .5; }
     var msg = $("bkRestoreMsg");
     setRestoreBusy(true);
     try {
-      var r = await api("POST", "/api/backup/restore", { token: bk.token });
+      var r = await api("POST", "/api/backup/restore", { token: bk.token }, PAIRED);
       var n = r.skippedFiles || 0;
       var missing = n === 1 ? ". 1 playlist file wasn't in the backup." : n > 1 ? ". " + n + " playlist files weren't in the backup." : "";
       resetRestore();
@@ -1853,6 +2455,130 @@ button:disabled { cursor: default; opacity: .5; }
     } finally {
       setRestoreBusy(false);
     }
+  }
+
+  /* ---------- Recordings and reminders ---------- */
+
+  /** [text] with each {name} replaced by its value in [vars] (as text, never as markup). */
+  function fill(text, vars) {
+    return text.replace(/\{(\w+)\}/g, function (m, k) {
+      return Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : m;
+    });
+  }
+
+  /** "Today, 20:00", "Tomorrow, 20:00", else "Sun 22 Nov, 20:00". */
+  function whenText(ms) {
+    var d = new Date(ms), now = new Date();
+    var days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+    var day = days === 0 ? TEXT.recToday : days === 1 ? TEXT.recTomorrow : DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
+    return day + ", " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  function sizeText(bytes) {
+    if (bytes === null || bytes === undefined) return TEXT.recUnknownSize;
+    if (bytes >= 1e10) return Math.round(bytes / 1e9) + " GB";
+    if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + " GB";
+    return Math.round(bytes / 1e6) + " MB";
+  }
+
+  async function loadRecordings() {
+    var seq = ++rs.seq;
+    var rec, rem;
+    try {
+      rec = await api("GET", "/api/recordings");
+      rem = await api("GET", "/api/reminders");
+    } catch (e) {
+      fail(e, $("recNote"));
+      return;
+    }
+    if (seq !== rs.seq) return;
+    rs.data = rec;
+    rs.reminders = rem.upcoming;
+    renderRecordings();
+  }
+
+  function renderRecordings() {
+    var d = rs.data;
+    if (d.where) say($("recFree"), fill(TEXT.recFree, { size: sizeText(d.free), where: TEXT.recWhere[d.where] || "" }));
+    else say($("recFree"), TEXT.recNoStorage);
+    var parts = [];
+    [
+      ["now", d.now, "now"], ["reminders", rs.reminders, "reminder"], ["scheduled", d.scheduled, "scheduled"],
+      ["done", d.done, "over"], ["notDone", d.notDone, "over"]
+    ].forEach(function (s) {
+      if (!s[1].length) return;
+      parts.push(el("h2", { class: "sub", text: TEXT.recSection[s[0]] }));
+      parts.push(el("ul", { class: "rows" }, s[1].map(function (r) { return recRow(s[2], r); })));
+    });
+    var body = $("recBody");
+    body.replaceChildren.apply(body, parts);
+    say($("recNote"), parts.length ? "" : TEXT.recNone);
+  }
+
+  function recButton(text, onclick) {
+    return el("button", { class: "btn", text: text, onclick: onclick });
+  }
+
+  /** One line of a section; a locked one shows nothing of itself. */
+  function recRow(kind, r) {
+    if (r.locked) {
+      return el("li", { class: "row rec" }, [
+        el("span", { class: "name", text: TEXT.recLocked }),
+        el("div", { class: "actions" }, [recButton(TEXT.recUnlock, unlockRecordings)])
+      ]);
+    }
+    var detail = [r.channel, r.next != null ? fill(TEXT.recNext, { when: whenText(r.next) }) : whenText(r.start)];
+    if (kind !== "reminder") detail.push(TEXT.recState[r.state] || "");
+    if (r.series != null) detail.push(TEXT.recSeries);
+    var acts = [];
+    if (kind === "now") acts.push(recButton(TEXT.recStop, function () { stopRecording(r); }));
+    if (kind === "scheduled") acts.push(recButton(TEXT.recCancel, function () { recAct("/api/recordings/" + r.id + "/cancel"); }));
+    if (kind === "over") acts.push(recButton(TEXT.recDelete, function () { deleteRecording(r, false); }));
+    if (kind === "reminder") acts.push(recButton(TEXT.recCancelReminder, function () { recAct("/api/reminders/" + r.id + "/cancel"); }));
+    if (r.series != null && (kind === "scheduled" || kind === "reminder")) {
+      var base = kind === "reminder" ? "/api/reminders/series/" : "/api/recordings/series/";
+      acts.push(recButton(TEXT.recCancelSeries, function () {
+        if (window.confirm(TEXT.recCancelSeriesAsk)) recAct(base + r.series + "/cancel");
+      }));
+    }
+    return el("li", { class: "row rec" }, [
+      el("span", { class: "name" }, [el("span", { text: r.title }), el("small", { text: detail.filter(Boolean).join(" · ") })]),
+      el("div", { class: "actions" }, acts)
+    ]);
+  }
+
+  /** Sends [path], then reads the lists again (the TV may have changed them meanwhile either way). */
+  async function recAct(path) {
+    try {
+      await api("POST", path);
+    } catch (e) {
+      fail(e, $("recNote"));
+    }
+    loadRecordings();
+  }
+
+  function stopRecording(r) {
+    if (window.confirm(TEXT.recStopAsk)) recAct("/api/recordings/" + r.id + "/stop");
+  }
+
+  /** Deletes a recording and its file; when the file can't be removed, asks before dropping just the row. */
+  async function deleteRecording(r, force) {
+    if (!force && !window.confirm(TEXT.recDeleteAsk)) return;
+    try {
+      await api("POST", "/api/recordings/" + r.id + "/delete" + (force ? "?force=1" : ""));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.code === "file_not_deleted") {
+        if (window.confirm(TEXT.recRemoveAsk)) deleteRecording(r, true);
+        return;
+      }
+      fail(e, $("recNote"));
+    }
+    loadRecordings();
+  }
+
+  /** Asks for the PIN of the TV being shown, then reads the lists again. */
+  async function unlockRecordings() {
+    if (await askPin(pinTarget(state.selected, false))) loadRecordings();
   }
 
   /* ---------- Wiring ---------- */
@@ -1867,8 +2593,11 @@ button:disabled { cursor: default; opacity: .5; }
     $("tab-" + t).addEventListener("click", function () { selectTab(t, false); });
   });
   $("tabs").addEventListener("keydown", onTabKey);
+  $("tvName").addEventListener("click", toggleMenu);
 
   $("addBtn").addEventListener("click", function () { openForm(null); });
+  $("plReplaceFile").addEventListener("change", replaceFile);
+  field("file").addEventListener("change", pickFile);
   $("cancelBtn").addEventListener("click", function () { closeForm(); });
   $("form").addEventListener("submit", submitForm);
   document.querySelectorAll("input[name=mode]").forEach(function (r) {

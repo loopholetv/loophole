@@ -48,6 +48,16 @@ interface RecordingStorage {
     suspend fun size(name: String): Long?
     suspend fun openRead(name: String, offset: Long): InputStream
     suspend fun delete(name: String): Boolean
+
+    /**
+     * A name may place its file in a folder of the storage's own folder ("folder/name"); the folder is
+     * created by [openAppend]. The names of the files directly inside [folder]; empty when it is missing
+     * or the storage keeps no folders.
+     */
+    suspend fun listNames(folder: String): List<String> = emptyList()
+
+    /** Removes [folder] with everything in it; false when it was missing or could not be removed. */
+    suspend fun deleteFolder(folder: String): Boolean = false
 }
 
 /** How long a free-space read may take before the free space counts as unknown. */

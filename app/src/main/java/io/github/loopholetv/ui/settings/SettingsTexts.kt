@@ -21,6 +21,8 @@ import io.github.loopholetv.data.settings.PlayerAction
 import io.github.loopholetv.data.settings.keyName
 import io.github.loopholetv.data.settings.PLAYBACK_LANGUAGES
 import io.github.loopholetv.record.storage.StorageKind
+import io.github.loopholetv.sync.LinkedTvState
+import io.github.loopholetv.sync.LinkedTvStatus
 import io.github.loopholetv.ui.recordings.formatSize
 import java.util.Locale
 
@@ -126,9 +128,15 @@ internal fun maskedTmdbKey(t: Texts, key: String): String {
     }
 }
 
-/** The Playback page's rows, top to bottom, as the ids of their labels. The picture-in-picture row exists only where the device supports it. */
-internal fun playbackRows(pipSupported: Boolean): List<Int> = listOfNotNull(
+/**
+ * The Playback page's rows, top to bottom, as the ids of their labels. The picture-in-picture row exists only where the device
+ * supports it; "How far back" shows while Pause live TV is on, and "Keep the buffer on" only when the USB drive is a choice.
+ */
+internal fun playbackRows(pipSupported: Boolean, pauseOn: Boolean = false, usbOffered: Boolean = false): List<Int> = listOfNotNull(
     R.string.settings_playback_buffer,
+    R.string.pause_live,
+    R.string.pause_how_far.takeIf { pauseOn },
+    R.string.pause_where.takeIf { pauseOn && usbOffered },
     R.string.settings_playback_video_decoder,
     R.string.settings_playback_colour,
     R.string.settings_playback_audio_decoder,
@@ -269,3 +277,31 @@ enum class AppearanceRow(@StringRes val labelRes: Int) {
 }
 
 internal fun hideAfterText(t: Texts, seconds: Int): String = t.plural(R.plurals.settings_hide_after_seconds, seconds)
+
+/** The words for how a linked TV is doing. */
+internal val LinkedTvState.labelRes: Int
+    @StringRes get() = when (this) {
+        LinkedTvState.IN_STEP -> R.string.sync_state_in_step
+        LinkedTvState.OFFLINE -> R.string.sync_state_offline
+        LinkedTvState.OFF -> R.string.sync_state_off
+        LinkedTvState.CHECKING -> R.string.sync_state_checking
+        LinkedTvState.NEEDS_UPDATE -> R.string.sync_state_needs_update
+    }
+
+/** "Just now" inside a minute (and for a clock that went backwards), then minutes, hours and days ago. */
+internal fun syncedAgoText(nowMs: Long, thenMs: Long): UiText {
+    val minutes = ((nowMs - thenMs) / 60_000L).coerceAtLeast(0L)
+    return when {
+        minutes < 1 -> UiText.Res(R.string.sync_just_now)
+        minutes < 60 -> UiText.Plural(R.plurals.sync_minutes_ago, minutes.toInt())
+        minutes < 24 * 60 -> UiText.Plural(R.plurals.sync_hours_ago, (minutes / 60).toInt())
+        else -> UiText.Plural(R.plurals.sync_days_ago, (minutes / (24 * 60)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    }
+}
+
+/** The second line of a linked TV's row: how it is doing, then when it was last in step if that is known. */
+internal fun linkedTvLine(t: Texts, tv: LinkedTvStatus, nowMs: Long): String {
+    val state = t.get(tv.state.labelRes)
+    val at = tv.lastSyncedMs?.let { syncedAgoText(nowMs, it).resolve(t) } ?: return state
+    return t.get(R.string.common_dot_join, state, at)
+}

@@ -381,6 +381,9 @@ internal object SetupFields {
     /** This TV's identity and personal state, and the USB folder (a device-specific address). */
     val APP_NOT_COPIED = setOf("lastGuideScope", "castAllowJoin", "castTvName", "onboardingSkipped", "usbTreeUri", "askedNotifications", "openOnBoot", "openOnWake")
 
+    /** Whether this TV keeps favourites and My list in step with its linked TVs is each TV's own choice. */
+    val LINK_NOT_COPIED = setOf("syncEnabled")
+
     val APPEARANCE_COPIED = setOf("theme", "showLogos", "showNumbers", "panelOpacity", "panelHideSeconds")
 
     /**
@@ -391,10 +394,10 @@ internal object SetupFields {
 
     val PLAYBACK_COPIED = setOf("bufferPreset", "audioLanguage", "subtitleLanguage", "subtitleStyle", "pipOnHome", "autoPlayNext")
 
-    /** Hardware-specific. */
+    /** Hardware-specific; the pause-live choices depend on this TV's own disk and USB drive. */
     val PLAYBACK_NOT_COPIED = setOf(
         "videoDecoder", "colourMode", "audioDecoder", "autoFrameRate", "preferSurround", "passthrough", "decodeDtsToPcm",
-        "tunneling", "audioDelayMs",
+        "tunneling", "audioDelayMs", "pauseLive", "pauseMinutes", "pauseWhere",
     )
 
     /** Sent field by field; a new one must be added to the wire form too. */

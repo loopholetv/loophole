@@ -45,6 +45,9 @@ enum class QuickItem(@StringRes val labelRes: Int) {
     CAST(R.string.player_quick_cast),
     CHANNELS(R.string.common_channels),
     PREVIOUS(R.string.player_quick_previous),
+
+    /** Pauses a channel kept on disk; says so when this one is not kept. Offered while Pause live TV is on. */
+    PAUSE(R.string.pause_quick_tile),
     START_OVER(R.string.player_quick_start_over),
     VIDEO(R.string.player_video),
     AUDIO(R.string.player_audio),
@@ -76,11 +79,12 @@ fun audioDelayValue(ms: Int): UiText = audioDelayUiText(ms)
 /**
  * The tiles shown; picture-in-picture only where the device supports it, Watch from start only
  * while a channel with catch-up plays live ([startOver]), Previous channel only once there is
- * one to go back to ([previous]).
+ * one to go back to ([previous]), Pause only while Pause live TV is on ([pause]).
  */
-fun quickItems(pipSupported: Boolean, startOver: Boolean = false, previous: Boolean = false): List<QuickItem> =
+fun quickItems(pipSupported: Boolean, startOver: Boolean = false, previous: Boolean = false, pause: Boolean = false): List<QuickItem> =
     QuickItem.entries.filter {
         when (it) {
+            QuickItem.PAUSE -> pause
             QuickItem.PIP -> pipSupported
             QuickItem.START_OVER -> startOver
             QuickItem.PREVIOUS -> previous
@@ -121,6 +125,10 @@ data class QuickValues(
     val casting: Boolean = false,
     /** The channel playing is being recorded. */
     val recording: Boolean = false,
+    /** The channel playing is kept on disk, so it can be paused and rewound. */
+    val pauseAvailable: Boolean = false,
+    /** The buffer stopped (disk full or gone): the channel plays live without pause for now. */
+    val pauseOffForNow: Boolean = false,
 )
 
 private const val KEY_AUTO = "auto"
@@ -153,6 +161,11 @@ fun quickEntries(items: List<QuickItem>, v: QuickValues): List<QuickEntry> = ite
             QuickEntry(item, UiText.Res(if (v.favourite) R.string.common_remove_favourite_action else R.string.common_add_favourite_action), null)
         QuickItem.CAST -> QuickEntry(item, UiText.Res(if (v.casting) R.string.player_cast_stop_action else item.labelRes), null)
         QuickItem.RECORD -> QuickEntry(item, UiText.Res(if (v.recording) R.string.player_recording else item.labelRes), null)
+        QuickItem.PAUSE -> QuickEntry(item, UiText.Res(item.labelRes), when {
+            v.pauseAvailable -> null
+            v.pauseOffForNow -> UiText.Res(R.string.pause_off_value)
+            else -> UiText.Res(R.string.pause_unavailable_value)
+        })
         else -> QuickEntry(item, UiText.Res(item.labelRes), quickValue(item, v))
     }
 }
@@ -245,6 +258,9 @@ internal interface QuickMenuHost {
     fun extendRecording()
     fun openOptions()
 
+    /** Pauses the picture of the channel kept on disk (or says it is not kept) and shows the bar. */
+    fun pauseLive() {}
+
     /** Shows the stream info card over the video. */
     fun showStreamInfo()
     fun saveAspect(mode: AspectMode)
@@ -324,6 +340,7 @@ internal class QuickMenuController(
             QuickItem.CHANNELS -> close(host::showChannels)
             QuickItem.PREVIOUS -> close(host::previousChannel)
             QuickItem.START_OVER -> close(host::watchFromStart)
+            QuickItem.PAUSE -> close(host::pauseLive)
             QuickItem.OPTIONS -> close(host::openOptions)
             QuickItem.STREAM_INFO -> close(host::showStreamInfo)
             // Books at once while idle; while recording it opens the Stop / Extend list.

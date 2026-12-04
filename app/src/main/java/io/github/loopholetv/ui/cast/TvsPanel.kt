@@ -140,7 +140,7 @@ fun TvsPanel(
  * (its TV stopped casting, say).
  */
 @Composable
-private fun TvMenuList(menu: TvMenu, onAction: (TvAction) -> Unit) {
+internal fun TvMenuList(menu: TvMenu, onAction: (TvAction) -> Unit) {
     val first = remember { FocusRequester() }
     var focused by remember { mutableStateOf<TvAction?>(null) }
     LaunchedEffect(menu.peerId, menu.actions) {
@@ -152,12 +152,15 @@ private fun TvMenuList(menu: TvMenu, onAction: (TvAction) -> Unit) {
     ) {
         menu.actions.forEachIndexed { index, action ->
             key(action) {
-                val older = menu.olderVersion?.takeIf { action != TvAction.JOIN }
+                // The copy actions grey out for a TV that can't copy setups; Link for one that can't link or is linked.
+                val linkOff = action == TvAction.LINK && menu.link != LinkOffer.AVAILABLE
+                val older = menu.olderVersion?.takeIf { action == TvAction.COPY_FROM || action == TvAction.SEND_TO }
                 ListItem(
                     selected = false,
                     onClick = { onAction(action) },
                     headlineContent = {
-                        Text(stringResource(actionLabel(action)), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        val label = if (action == TvAction.LINK) linkLabel(menu.link) else actionLabel(action)
+                        Text(stringResource(label), style = MaterialTheme.typography.titleMedium, maxLines = if (action == TvAction.LINK) 4 else 1)
                     },
                     supportingContent = older?.let {
                         { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
@@ -167,7 +170,7 @@ private fun TvMenuList(menu: TvMenu, onAction: (TvAction) -> Unit) {
                         .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
                         .onFocusChanged { if (it.isFocused) focused = action },
                     // An older TV can't copy: still reachable, so its line can be read, but drawn as off.
-                    colors = if (older != null) {
+                    colors = if (older != null || linkOff) {
                         ListItemDefaults.colors(
                             containerColor = Tokens.Surface,
                             contentColor = Tokens.Muted,

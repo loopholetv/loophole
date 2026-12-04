@@ -7,6 +7,7 @@ import io.github.loopholetv.cast.StopReason
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.vod.VodKind
 import io.github.loopholetv.data.vod.VodRef
+import io.github.loopholetv.pause.SessionFixture
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.player.StreamTags
@@ -23,6 +24,15 @@ class StreamUsesTest {
         override val player: Player get() = error("not used")
         override val state: StateFlow<PlaybackState> = MutableStateFlow(PlaybackState.Playing(VOD_CHANNEL_ID, StreamTags.NONE))
         override val mode: StateFlow<PlayMode> = MutableStateFlow(PlayMode.Vod(ref, durationMs = null, ended = false))
+        override fun play(channel: ChannelEntity) = Unit
+        override fun stop() = Unit
+    }
+
+    /** A live channel kept for pausing: the player reads the loopback buffer, the hub reads the provider. */
+    private class Buffered(val channelId: Long, session: io.github.loopholetv.pause.PauseSession) : Playback {
+        override val player: Player get() = error("not used")
+        override val state: StateFlow<PlaybackState> = MutableStateFlow(PlaybackState.Playing(channelId, StreamTags.NONE))
+        override val mode: StateFlow<PlayMode> = MutableStateFlow(PlayMode.Buffered(session))
         override fun play(channel: ChannelEntity) = Unit
         override fun stop() = Unit
     }
@@ -51,5 +61,15 @@ class StreamUsesTest {
 
     @Test fun aRecordingBeingPlayedIsNotCounted() = runTest {
         assertEquals(emptyList<StreamUse>(), uses(VodRef(VodKind.RECORDING, -1, "rec:1")).current())
+    }
+
+    @Test fun bufferedPlayerIsOneUse() = runTest {
+        val fixture = SessionFixture()
+        try {
+            val uses = StreamUses(Buffered(7, fixture.session), cast, noRuns, hostOfChannel = { "provider.example.test" })
+            assertEquals(listOf(StreamUse("provider.example.test", Use.PLAYER, 7)), uses.current())
+        } finally {
+            fixture.close()
+        }
     }
 }

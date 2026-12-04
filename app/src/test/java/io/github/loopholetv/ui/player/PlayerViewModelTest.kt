@@ -1449,6 +1449,47 @@ class PlayerViewModelTest {
         assertFalse(vm.dialogOpen())
     }
 
+    @Test fun pauseTileIsOfferedOnlyWithPauseLiveOn() = runTest {
+        val vm = vm(FakePlayback(), start = 3)
+        runCurrent()
+        vm.onLongOk()
+        assertFalse(vm.menu().entries.any { it.item == QuickItem.PAUSE })
+        vm.dismissQuickMenu()
+        settings.value = settings.value.copy(pauseLive = true)
+        runCurrent()
+        vm.onLongOk()
+        assertEquals("Not on this channel", vm.entry(QuickItem.PAUSE).value.en())
+    }
+
+    @Test fun pickingPauseOnAChannelThatIsNotKeptSaysSo() = runTest {
+        val playback = FakePlayback()
+        settings.value = settings.value.copy(pauseLive = true)
+        val vm = vm(playback, start = 3)
+        runCurrent()
+        vm.onLongOk()
+        vm.pickQuickItem(QuickItem.PAUSE)
+        runCurrent()
+        assertEquals("Pause isn't available on this channel.", vm.state().message.en())
+        assertEquals(0, playback.pauses)
+    }
+
+    @Test fun pickingPauseOnAKeptChannelPausesAndShowsTheBar() = runTest {
+        val playback = FakePlayback()
+        val fixture = io.github.loopholetv.pause.SessionFixture().also { it.fill(10) }
+        settings.value = settings.value.copy(pauseLive = true)
+        val vm = vm(playback, start = 3)
+        runCurrent()
+        playback._mode.value = PlayMode.Buffered(fixture.session)
+        runCurrent()
+        vm.onLongOk()
+        assertNull(vm.entry(QuickItem.PAUSE).value)
+        vm.pickQuickItem(QuickItem.PAUSE)
+        runCurrent()
+        assertEquals(1, playback.pauses)
+        assertNull(vm.state().message)
+        fixture.close()
+    }
+
     @Test fun upDownNeverZap() = runTest {
         val playback = FakePlayback()
         val vm = vm(playback, start = 3)

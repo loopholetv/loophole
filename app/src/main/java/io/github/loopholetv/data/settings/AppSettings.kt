@@ -75,6 +75,8 @@ data class AppSettings(
     val castAllowJoin: Boolean = true,
     /** Name shown to other TVs; null means the device's own name ([defaultTvName]). */
     val castTvName: String? = null,
+    /** Keep favourites and My list in step with the linked TVs. Off: nothing is sent or applied, and marks are still written. */
+    val syncEnabled: Boolean = true,
     /** The first-start screen was skipped: with no playlist the app opens an empty guide. */
     val onboardingSkipped: Boolean = false,
     val playback: PlaybackSettings = PlaybackSettings(),
@@ -114,7 +116,7 @@ data class AppSettings(
             "epgUpdateOnPlaylistChange=$epgUpdateOnPlaylistChange, epgPastDays=$epgPastDays, " + // not UI text
             "epgStoreDescriptions=$epgStoreDescriptions, lastChannelOnStart=$lastChannelOnStart, " + // not UI text
             "confirmExit=$confirmExit, checkForUpdates=$checkForUpdates, lastGuideScope=$lastGuideScope, " + // not UI text
-            "userAgent=$userAgent, udpProxy=$udpProxy, castAllowJoin=$castAllowJoin, castTvName=$castTvName, " + // not UI text
+            "userAgent=$userAgent, udpProxy=$udpProxy, castAllowJoin=$castAllowJoin, castTvName=$castTvName, syncEnabled=$syncEnabled, " + // not UI text
             "onboardingSkipped=$onboardingSkipped, playback=$playback, remote=$remote, " + // not UI text
             "recordStorage=$recordStorage, smbHost=$smbHost, smbShare=$smbShare, smbFolder=$smbFolder, " + // not UI text
             "smbUser=$smbUser, smbDomain=$smbDomain, nfsHost=$nfsHost, nfsExport=$nfsExport, nfsFolder=$nfsFolder, " + // not UI text

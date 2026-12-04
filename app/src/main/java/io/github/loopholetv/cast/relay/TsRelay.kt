@@ -35,6 +35,10 @@ class SlowReaderException : IOException("Reader fell behind the relay and was dr
  * Only whole 188-byte packets enter the ring, so every chunk boundary is a packet boundary. A sync byte (0x47) is
  * trusted as a packet start, at the beginning of the stream or after lost sync, only once sync bytes also sit 188 and
  * 376 bytes later. The latest valid PAT and the PMTs it lists are cached and replayed to each new reader first.
+ *
+ * With a [sink] the relay only finds the packets: every run of whole, in-sync packets goes to the sink (on the
+ * producer's thread, in order) instead of the ring, which then stays empty and holds no memory. A sink
+ * that cannot take the data throws; nothing here keeps readers for such a relay.
  */
 class TsRelay internal constructor(
     capacityBytes: Int,
@@ -42,13 +46,15 @@ class TsRelay internal constructor(
     private val joinBehindMs: Long,
     private val paced: Boolean,
     private val beforeCopy: (() -> Unit)?,
+    private val sink: ((ByteArray, Int, Int) -> Unit)? = null,
 ) {
     constructor(
         capacityBytes: Int = 12 * 1024 * 1024,
         clock: () -> Long = SystemClock::elapsedRealtime,
         joinBehindMs: Long = 2_000,
         paced: Boolean = false,
-    ) : this(capacityBytes, clock, joinBehindMs, paced, null)
+        sink: ((ByteArray, Int, Int) -> Unit)? = null,
+    ) : this(capacityBytes, clock, joinBehindMs, paced, null, sink)
 
     /** Capacity rounded down to whole chunks, with a floor of two (one being written, one readable). */
     internal val chunkCount = maxOf(2, capacityBytes / CHUNK_BYTES)
@@ -131,6 +137,16 @@ class TsRelay internal constructor(
             roomFreed.signalAll()
         }
         reader
+    }
+
+    /**
+     * Forgets a half-read packet and the sync state, so a new body that starts on a packet boundary (a
+     * reconnect to the provider) is not glued to the end of the old one. Producer thread only.
+     */
+    fun resync() {
+        locked = false
+        scanLength = 0
+        partialLength = 0
     }
 
     /** Ends the stream: readers get what was already written, then -1. A blocked paced writer returns; later writes are ignored. */
@@ -216,6 +232,10 @@ class TsRelay internal constructor(
 
     /** [len] is a whole number of sync-aligned packets. */
     private fun appendPackets(src: ByteArray, off: Int, len: Int) {
+        if (sink != null) {
+            if (!closed) sink.invoke(src, off, len)
+            return
+        }
         var p = off
         while (p < off + len) {
             if (src[p + 1].toInt() and PUSI != 0) cacheTable(src, p)

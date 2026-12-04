@@ -284,4 +284,23 @@ class PeerTableTest {
         table.seen(ann("x").copy(seq = 1_700_000_000_001L), "10.0.0.2")
         assertEquals(CastStatus.IDLE, table.peers.value.single().status)
     }
+
+    @Test
+    fun peerKeepsSyncAndGroupTag() {
+        table.seen(ann("old"), "10.0.0.2")
+        table.seen(ann("new").copy(sync = 1, grp = "0a1b2c3d"), "10.0.0.3")
+        val peers = table.peers.value.associateBy { it.id }
+        assertEquals(0, peers.getValue("old").sync)
+        assertEquals(null, peers.getValue("old").grp)
+        assertEquals(1, peers.getValue("new").sync)
+        assertEquals("0a1b2c3d", peers.getValue("new").grp)
+    }
+
+    @Test
+    fun aNewGroupTagReplacesTheOldOne() {
+        table.seen(ann("x").copy(seq = 1, sync = 1, grp = "0a1b2c3d"), "10.0.0.2")
+        now = 100
+        table.seen(ann("x").copy(seq = 2, sync = 1, grp = null), "10.0.0.2")
+        assertEquals(null, table.peers.value.single().grp)
+    }
 }

@@ -32,7 +32,8 @@ import kotlinx.coroutines.sync.withLock
 /**
  * The phone page's playlist routes. Adds and edits go through the TV form's own rules
  * ([checkPlaylistForm]) and run in [jobs]; passwords are never sent back, and an edit without one
- * keeps the stored one. Local files stay TV-only (the phone can't hand over a file).
+ * keeps the stored one. A local file can only be added from the phone through [UploadApi], and only
+ * a file sent that way can be replaced from it.
  *
  * Turning a playlist on or off and deleting one run on [work], as Settings runs them, and the reply
  * goes straight back: either can wait behind a running load, and a request held open that long
@@ -58,6 +59,12 @@ class PlaylistApi(
     /** Runs after a playlist is turned on (it may load the playlist). */
     private val afterEnabled: suspend (playlistId: Long) -> Unit,
     private val delete: suspend (playlistId: Long) -> Unit,
+    /** Renames a playlist (the name arrives trimmed and not blank). */
+    private val rename: suspend (playlistId: Long, name: String) -> Unit = { _, _ -> },
+    /** Receives the files sent from the phone, for adding a playlist and for replacing the file of one. */
+    private val uploads: UploadApi? = null,
+    /** Whether a playlist's address is a file this TV keeps for the phone. */
+    private val isUploaded: (url: String?, playlistId: Long) -> Boolean = { _, _ -> false },
 ) {
     /** Keeps on/off writes in the order the phone sent them. */
     private val enabling = Mutex()
@@ -68,7 +75,9 @@ class PlaylistApi(
     fun register(server: PhoneServer) {
         pinNeeded = server::pinNeeded
         server.api("GET", PLAYLISTS, handler = ::get)
-        server.api("POST", PLAYLISTS, handler = ::post)
+        // The route takes a file for a replace; every other body is JSON and checked against [MAX_JSON_BODY].
+        server.api("POST", PLAYLISTS, UploadApi.MAX_UPLOAD_BYTES, ::post, uploads?.bodyTimeoutMs ?: UploadApi.UPLOAD_TIMEOUT_MS)
+        uploads?.register(server)
         server.api("GET", JOB, handler = ::job)
     }
 
@@ -82,19 +91,47 @@ class PlaylistApi(
     }
 
     private suspend fun post(req: HttpRequest, res: HttpResponse) {
+        val found = if (req.path == PLAYLISTS) null else target(req.path)
+        val action = found?.second
+        if (action != "file" && req.bodyLength > MAX_JSON_BODY) {
+            req.discardBody()
+            return res.sendError(413, "too_large")
+        }
         if (req.path == PLAYLISTS) return save(req, res, null)
-        val (id, action) = target(req.path) ?: return res.sendError(404, NOT_FOUND)
-        if (action != null && action !in ACTIONS) return res.sendError(404, NOT_FOUND)
-        val p = playlist(id) ?: return res.sendError(404, NOT_FOUND)
+        if (found == null || (action != null && action !in ACTIONS)) {
+            req.discardBody()
+            return res.sendError(404, NOT_FOUND)
+        }
+        val p = playlist(found.first)
+        if (p == null) {
+            req.discardBody()
+            return res.sendError(404, NOT_FOUND)
+        }
         when (action) {
             null -> save(req, res, p)
             "refresh" -> res.sendJob(enqueueRefresh(p))
+            "file" -> uploads?.replace(p, req, res) ?: run {
+                req.discardBody()
+                res.sendError(404, NOT_FOUND)
+            }
+            "rename" -> renamed(req, res, p)
             else -> {
                 // Deleting a playlist needs the PIN whenever one is set, whatever the Settings lock says.
                 if (action == "delete" && pinNeeded(req)) return res.sendPinRequired()
                 if (jobs.isBusy(p.id)) return res.sendBusy(p)
                 if (action == "delete") deleteAndReply(p, res) else enable(req, res, p)
             }
+        }
+    }
+
+    /** `{"name":"…"}` → the stored name; a blank one is refused. */
+    private suspend fun renamed(req: HttpRequest, res: HttpResponse, p: PlaylistEntity) {
+        val name = readName(req)?.let(UploadApi::nameText)?.takeIf { it.isNotEmpty() } ?: return res.sendError(400, BAD_REQUEST)
+        rename(p.id, name)
+        res.sendJson(200) {
+            beginObject()
+            name("name").value(name)
+            endObject()
         }
     }
 
@@ -114,6 +151,7 @@ class PlaylistApi(
                 // Only fixed copy, as Settings shows it: the stored message is a raw import error.
                 name("error").value(storedErrorCopy(p.lastError)?.takeIf { it.isError }?.text)
                 name("channels").value(counts[p.id] ?: 0)
+                name("uploaded").value(p.type == PlaylistType.M3U_FILE && isUploaded(p.url, p.id))
                 endObject()
             }
             endArray()
@@ -287,7 +325,10 @@ class PlaylistApi(
         const val NOT_FOUND = "not_found"
         const val BAD_REQUEST = "bad_request"
         const val TV_ONLY = "tv_only"
-        val ACTIONS = setOf("enabled", "refresh", "delete")
+        val ACTIONS = setOf("enabled", "refresh", "delete", "file", "rename")
+
+        /** The most a JSON body may be; a file is only taken for a replace. */
+        const val MAX_JSON_BODY = 16L * 1024
         val MODES = mapOf("m3u" to Mode.M3U, "file" to Mode.FILE, "xtream" to Mode.XTREAM, "portal" to Mode.PORTAL)
     }
 }
@@ -401,6 +442,17 @@ private fun readEnabled(req: HttpRequest): Boolean? = readBody(req) { r ->
     }
     r.endObject()
     on
+}
+
+/** `{"name":"…"}` → the text; null without a string name. */
+private fun readName(req: HttpRequest): String? = readBody(req) { r ->
+    var text: String? = null
+    r.beginObject()
+    while (r.hasNext()) {
+        if (r.nextName() == "name" && r.peek() == JsonReader.Token.STRING) text = r.nextString() else r.skipValue()
+    }
+    r.endObject()
+    text
 }
 
 private fun <T> readBody(req: HttpRequest, read: (JsonReader) -> T?): T? = try {

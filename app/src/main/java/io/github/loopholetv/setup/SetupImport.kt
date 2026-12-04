@@ -9,11 +9,16 @@ import io.github.loopholetv.data.db.GroupPrefsEntity
 import io.github.loopholetv.data.db.HistoryEntity
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.db.PlaylistType
+import io.github.loopholetv.data.db.SetupDao
 import io.github.loopholetv.data.db.ShowPrefsEntity
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.repo.LocalM3uOpener
 import io.github.loopholetv.data.settings.AppSettings
 import io.github.loopholetv.data.settings.SettingsStore
+import io.github.loopholetv.sync.MarkInput
+import io.github.loopholetv.sync.MarkWriter
+import io.github.loopholetv.sync.SyncKind
+import io.github.loopholetv.sync.syncTag
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -67,6 +72,11 @@ data class RemovedPlaylist(val id: Long, val type: PlaylistType, val url: String
  *
  * [serialize] runs the whole import under the caller's refresh lock, so a refresh in flight can't
  * write channels for a playlist being replaced.
+ *
+ * Sync marks: a favourite this import adds (one that was not a favourite here before, by playlist identity and
+ * key) is marked as added now, in the same transaction. A favourite it takes away is not
+ * marked as removed, and neither is a playlist that goes: marks describe what the user chose, not what a restore
+ * or a copy leaves out.
  */
 internal class SetupImporter(
     private val db: AppDatabase,
@@ -88,6 +98,7 @@ internal class SetupImporter(
      * sender's PIN and locks commit. [startLocked] runs afterwards either way, settling the state again.
      */
     private val lockForImport: suspend () -> Unit = {},
+    private val marks: MarkWriter? = null,
 ) {
     /**
      * Once started, an import finishes (or fails cleanly) even if the caller goes away. Imports
@@ -236,6 +247,7 @@ internal class SetupImporter(
         val old = dao.playlists()
         val oldPrefs = dao.channelPrefs().groupBy { it.playlistId }
         val oldHistory = dao.history().groupBy { it.playlistId }
+        val hadFavourite = favouriteIdentities(dao, old)
         val unmatched = HashMap<String, ArrayDeque<PlaylistEntity>>()
         old.forEach { p -> p.identity()?.let { unmatched.getOrPut(it) { ArrayDeque() }.addLast(p) } }
 
@@ -270,10 +282,29 @@ internal class SetupImporter(
             },
         )
         dao.insertHistory(history)
+        markAddedFavourites(b, hadFavourite)
         // The same upkeep as a playlist delete.
         overlay.renumber()
         db.maintenanceDao().deleteUnreferencedProgrammes()
         return Ids(ids, old)
+    }
+
+    /** The (sync tag, key) of every favourite held before the import; empty without a mark writer. */
+    private suspend fun favouriteIdentities(dao: SetupDao, old: List<PlaylistEntity>): Set<Pair<String, String>> {
+        if (marks == null) return emptySet()
+        val tags = old.mapNotNull { p -> syncTag(p)?.let { p.id to it } }.toMap()
+        return dao.favourites().mapNotNull { f -> tags[f.playlistId]?.let { it to f.channelKey } }.toSet()
+    }
+
+    /** Marks the imported favourites that were not favourites before, stamped now. */
+    private suspend fun markAddedFavourites(b: SetupBundle, had: Set<Pair<String, String>>) {
+        if (marks == null) return
+        val tags = b.playlists.map { syncTag(it.toEntity()) }
+        val added = b.favourites.mapNotNull { f ->
+            val tag = tags.getOrNull(f.playlist) ?: return@mapNotNull null
+            if ((tag to f.key) in had) null else MarkInput(SyncKind.FAVOURITE, tag, f.key, present = true)
+        }
+        marks.stampAdded(added.distinct())
     }
 
     /** The copied edits, plus this TV's own decoder and external player choices for the same playlist. */

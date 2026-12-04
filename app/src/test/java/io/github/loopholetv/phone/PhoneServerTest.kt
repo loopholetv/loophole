@@ -232,6 +232,31 @@ class PhoneServerTest {
         get(a, "/api/status/extra").use { assertEquals(404, it.code) }
     }
 
+    @Test fun apiTvRouteIsGuarded() {
+        val a = started()
+        // The host, the POST guard and the cookie are checked before anything else is looked at.
+        get(a, "/api/tv/tv-b/echo") { header("Host", "evil.example:${a.port}") }.use { assertEquals(421, it.code) }
+        post(a, "/api/tv/tv-b/echo") { header("Host", "evil.example:${a.port}") }.use { assertEquals(421, it.code) }
+        client.newCall(
+            Request.Builder().url(url(a, "/api/tv/tv-b/echo")).post("{}".toRequestBody("application/json".toMediaType())).build(),
+        ).execute().use { assertEquals(403, it.code) }
+        post(a, "/api/tv/tv-b/echo") { header("Origin", "http://evil.example") }.use { assertEquals(403, it.code) }
+        get(a, "/api/tv/tv-b/echo").use {
+            assertEquals(401, it.code)
+            assertEquals("""{"error":"not_paired"}""", it.body.string())
+        }
+        post(a, "/api/tv/tv-b/echo").use { assertEquals(401, it.code) }
+        // Paired, with no way to forward: nothing is known.
+        pair(a).close()
+        get(a, "/api/tv/tv-b/echo").use {
+            assertEquals(404, it.code)
+            assertEquals("""{"error":"unknown_tv"}""", it.body.string())
+        }
+        // The route takes GET and POST only.
+        client.newCall(Request.Builder().url(url(a, "/api/tv/tv-b/echo")).delete().header("X-Loophole", "1").build())
+            .execute().use { assertTrue(it.code == 404 || it.code == 405) }
+    }
+
     @Test fun postWithoutHeaderIs403() {
         val a = started()
         pairing.open()

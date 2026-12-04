@@ -20,6 +20,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -467,5 +468,45 @@ class CastDiscoveryTest {
         assertNull(b("192.168.1.1", 31))
         assertNull(b("192.168.1.1", 32))
         assertNull(b("192.168.1.1", 0))
+    }
+
+    @Test
+    fun announceCarriesSyncAndGroupTag() {
+        val a = ann("abc").copy(sync = CastAnnounce.SYNC_VERSION, grp = "0a1b2c3d")
+        val txt = a.toTxt()
+        assertEquals("1", txt["sync"])
+        assertEquals("0a1b2c3d", txt["grp"])
+        assertEquals(a, CastDiscovery.announceFromTxt(txt))
+        assertNull(ann("abc").toTxt()["grp"])
+    }
+
+    @Test
+    fun oldAnnounceWithoutSyncIsVersionZero() {
+        val old = (ann("abc").copy(sync = 1, grp = "0a1b2c3d").toTxt() - "sync" - "grp")
+        val parsed = CastDiscovery.announceFromTxt(old)!!
+        assertEquals(0, parsed.sync)
+        assertNull(parsed.grp)
+        assertEquals(ann("abc"), parsed)
+    }
+
+    @Test
+    fun newAnnounceToOldParserIsIgnored() {
+        // Fields a later version adds are skipped; the record still reads as version 1.
+        val txt = ann("abc").toTxt() + ("future" to "x") + ("sync" to "9")
+        val parsed = CastDiscovery.announceFromTxt(txt)!!
+        assertEquals(1, parsed.v)
+        assertEquals(ann("abc").copy(sync = 9), parsed)
+        assertNull(CastDiscovery.announceFromTxt(ann("abc").toTxt() + ("grp" to "not-a-tag"))!!.grp)
+    }
+
+    @Test
+    fun groupChangeReRegisters() {
+        val a = ann("abc")
+        assertEquals(CastDiscovery.registrationKey(a), CastDiscovery.registrationKey(a.copy(seq = 9)))
+        assertNotEquals(CastDiscovery.registrationKey(a), CastDiscovery.registrationKey(a.copy(grp = "0a1b2c3d")))
+        assertNotEquals(
+            CastDiscovery.registrationKey(a.copy(grp = "0a1b2c3d")),
+            CastDiscovery.registrationKey(a.copy(grp = "0a1b2c3e")),
+        )
     }
 }

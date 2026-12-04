@@ -25,6 +25,7 @@ import io.github.loopholetv.data.xtream.XtreamCredentials
 import io.github.loopholetv.data.xtream.XtreamNetworkException
 import io.github.loopholetv.data.xtream.XtreamProtocolException
 import io.github.loopholetv.util.redact
+import io.github.loopholetv.sync.MarkWriter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -88,6 +89,10 @@ class PlaylistRepository internal constructor(
     private val stops: RefreshStops = RefreshStops(),
     /** Told the new playlist's id after each successful add; a failure in it is ignored. */
     private val onAdded: suspend (Long) -> Unit = {},
+    /** Marks a favourite or My list entry a key carry-over moved, so the new key syncs too. */
+    private val marks: MarkWriter? = null,
+    /** Where files sent from a phone are kept; a deleted playlist's file goes with it. */
+    private val uploads: PlaylistUploads? = null,
 ) {
     private val playlistDao = db.playlistDao()
     private val channelDao = db.channelDao()
@@ -332,6 +337,7 @@ class PlaylistRepository internal constructor(
             sessions?.invalidate(playlistId)
             withContext(Dispatchers.IO) {
                 local?.deleteCopy(playlistId)
+                uploads?.delete(playlistId)
                 if (playlist?.type == PlaylistType.M3U_FILE) playlist.url?.let { releaseIfUnused(it) }
             }
         }
@@ -514,7 +520,10 @@ class PlaylistRepository internal constructor(
         val withData = maintenance.keysWithUserData(id).toHashSet()
         val oldEpg = existing.associate { it.key to it.epgChannelId }
         for ((from, to) in plan) {
-            if (from in withData) maintenance.rekey(id, from, to)
+            if (from in withData) {
+                maintenance.rekey(id, from, to)
+                marks?.stampMovedFavourite(id, to)
+            }
             oldEpg[from]?.let { maintenance.carryEpgMatch(id, to, it) }
         }
     }
@@ -531,6 +540,7 @@ class PlaylistRepository internal constructor(
         for ((from, to) in carryOverPlan(before.films, after.films)) {
             vodProgress.rekey(VodKind.MOVIE, id, from, to)
             vodLibrary.rekeyFilm(id, from, to)
+            marks?.stampMovedFilm(id, to)
             maintenance.rekeyFilmPrefs(id, from, to)
         }
         for ((from, to) in carryOverPlan(before.episodes, after.episodes)) vodProgress.rekey(VodKind.EPISODE, id, from, to)

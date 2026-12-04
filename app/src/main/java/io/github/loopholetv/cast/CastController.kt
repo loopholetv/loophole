@@ -110,6 +110,8 @@ class CastController(
     private val settleMs: Long = SETTLE_MS,
     /** The secret that opens this TV's recordings to other TVs, while it has any; announced as [CastAnnounce.rec]. */
     private val recToken: StateFlow<String?> = MutableStateFlow(null),
+    /** The tag of the link group this TV belongs to, or null; announced as [CastAnnounce.grp]. */
+    private val groupTag: StateFlow<String?> = MutableStateFlow(null),
 ) : CastView {
     /** [lockedNow], with a failure counted as locked. */
     private suspend fun isLockedNow(): Boolean = try {
@@ -283,8 +285,9 @@ class CastController(
             launch {
                 combine(table.peers, latestSettings.filterNotNull(), ::Pair).collect { (list, s) -> onPeers(list, s) }
             }
-            combine(_state, playback.state, host.active, latestSettings.filterNotNull(), recToken) { _, _, _, s, rec ->
-                listOf(selfStatus(host.active.value), host.active.value?.locked, s.castAllowJoin, s.castTvName, rec)
+            val linkState = combine(recToken, groupTag, ::Pair)
+            combine(_state, playback.state, host.active, latestSettings.filterNotNull(), linkState) { _, _, _, s, (rec, grp) ->
+                listOf(selfStatus(host.active.value), host.active.value?.locked, s.castAllowJoin, s.castTvName, rec, grp)
             }.distinctUntilChanged().collect { discovery.refresh() }
         }
     }
@@ -691,6 +694,8 @@ class CastController(
             seq = 0,
             setup = CastAnnounce.SETUP_VERSION,
             rec = recToken.value?.takeIf { s?.castAllowJoin == true },
+            sync = CastAnnounce.SYNC_VERSION,
+            grp = groupTag.value,
         )
         if (now != announced) {
             announced = now

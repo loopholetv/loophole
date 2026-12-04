@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -52,10 +53,13 @@ import io.github.loopholetv.ui.theme.panelAlphas
 private val ButtonShape = RoundedCornerShape(10.dp)
 private val MarkerWidth = 3.dp
 
+/** Test tag of the bar's track. */
+internal const val SEEK_TRACK_TAG = "seekTrack"
+
 /**
  * Seek bar for an archive or paused-live stream: programme title and times, the bar with the
  * played part, the live edge and any pending seek, elapsed / total time, and six transport
- * buttons. [focus] moves focus to that button whenever it changes; Left/Right then walk the row.
+ * buttons (four on a channel kept for pausing). [focus] moves focus to that button whenever it changes; Left/Right then walk the row.
  */
 @Composable
 fun CatchupBar(
@@ -66,6 +70,7 @@ fun CatchupBar(
     alphas: PanelAlphas = panelAlphas(LocalAppearance.current.panelOpacity),
 ) {
     val requesters = remember { TransportButton.entries.associateWith { FocusRequester() } }
+    val buttons = if (ui.buffered) BUFFERED_BUTTONS else TransportButton.entries
     LaunchedEffect(focus) { focus?.let { requesters.getValue(it).requestFocus() } }
     // The time axis and the seek keys read left to right in every language.
     LeftToRight {
@@ -87,7 +92,7 @@ fun CatchupBar(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             ) {
-                TransportButton.entries.forEach { button ->
+                buttons.forEach { button ->
                     TransportTile(button, ui, alphas, onClick = { onButton(button) }, Modifier.focusRequester(requesters.getValue(button)))
                 }
             }
@@ -114,7 +119,7 @@ private fun SeekTrack(ui: CatchupBarUi) {
     val accent = Tokens.Accent
     val accentLight = Tokens.AccentLight
     Box(
-        Modifier.fillMaxWidth().height(8.dp).drawBehind {
+        Modifier.fillMaxWidth().height(8.dp).testTag(SEEK_TRACK_TAG).drawBehind {
             drawRect(outline, size = size)
             drawRect(accent, size = Size(size.width * ui.fraction, size.height))
             val marker = MarkerWidth.toPx()

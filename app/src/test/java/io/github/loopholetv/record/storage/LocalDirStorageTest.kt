@@ -55,4 +55,21 @@ class LocalDirStorageTest {
         assertEquals(42L, LocalDirStorage(tmp.root, UiText.Raw("x"), "x") { 42L }.freeBytes())
         assertNull(LocalDirStorage(tmp.root, UiText.Raw("x"), "x") { null }.freeBytes())
     }
+
+    @Test
+    fun namesInAFolderAreCreatedListedAndRemovedWithIt() = runBlocking {
+        val s = storage()
+        s.openAppend("sub/a.ts").use { it.write(byteArrayOf(1, 2)) }
+        s.openAppend("sub/b.ts").use { it.write(byteArrayOf(3)) }
+        s.openAppend("top.ts").use { it.write(byteArrayOf(4)) }
+        assertEquals(2L, s.size("sub/a.ts"))
+        assertArrayEquals(byteArrayOf(2), s.openRead("sub/a.ts", 1).use { it.readBytes() })
+        assertEquals(listOf("a.ts", "b.ts"), s.listNames("sub").sorted())
+        assertTrue(s.delete("sub/a.ts"))
+        assertTrue(s.deleteFolder("sub"))
+        assertEquals(emptyList<String>(), s.listNames("sub"))
+        assertFalse(File(tmp.root, "Loophole Recordings/sub").exists())
+        assertEquals(1L, s.size("top.ts"))
+        assertFalse(s.deleteFolder("sub"))
+    }
 }

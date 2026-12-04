@@ -563,6 +563,8 @@ class RecordingCoordinator(
             StartDecision.TakePreview -> {
                 previewHold.hold()
                 playback.stop()
+                // A release still in flight completes before the recorder opens.
+                playback.endBuffer()
                 evictIdle()
                 beginRun(r, t, fromArchive)
                 previewTakenBy = r.id
@@ -575,6 +577,8 @@ class RecordingCoordinator(
                 // A cast is ended without reopening playback; the player's own stream is released next.
                 if (cast.state.value is CastState.Casting) cast.stopCasting(StopReason.RECORDING)
                 playback.stop()
+                // A live buffer reads the provider through its own connection: it lets go, completely, before the recorder asks.
+                playback.endBuffer()
                 evictIdle()
                 beginRun(r, t, fromArchive)
                 scope.launch { handOverOnceRecording(r.id, watched) }

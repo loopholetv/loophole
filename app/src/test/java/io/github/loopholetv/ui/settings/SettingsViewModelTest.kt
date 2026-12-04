@@ -121,6 +121,10 @@ class SettingsViewModelTest {
         val phoneJob = MutableStateFlow<PhoneJob?>(null)
         val pairedPhones = MutableStateFlow(0)
         var forgetPhones: suspend () -> Unit = { pairedPhones.value = 0 }
+        val linked = MutableStateFlow(false)
+        val linkedTvs = MutableStateFlow<List<io.github.loopholetv.sync.LinkedTvStatus>>(emptyList())
+        var unlinks = 0
+        var unlink: suspend () -> Unit = { unlinks++; linked.value = false }
         var storage: RecordingStorage? = null
         var internalFree: Long? = null
         val connectionsSet = mutableListOf<Pair<Long, Int?>>()
@@ -171,6 +175,9 @@ class SettingsViewModelTest {
             phoneJob = phoneJob,
             pairedPhones = pairedPhones,
             forgetPairedPhones = { forgetPhones() },
+            linked = linked,
+            linkedTvs = linkedTvs,
+            unlinkThisTv = { unlink() },
             permissions = permissions,
             storageFor = { storage },
             internalFreeBytes = { internalFree },
@@ -182,6 +189,76 @@ class SettingsViewModelTest {
             removeTmdbKey = { tmdbCalls += "remove" },
             recheckTmdbKey = { tmdbCalls += "recheck" },
         )
+    }
+
+    @Test fun linkedTvsSectionPresent() = runTest {
+        val f = Fakes(listOf(playlist(1)))
+        val vm = f.vm()
+        assertFalse(vm.state.value.linked)
+        assertEquals(emptyList<io.github.loopholetv.sync.LinkedTvStatus>(), vm.state.value.linkedTvs)
+
+        val tv = io.github.loopholetv.sync.LinkedTvStatus("tv-1", "Living room", io.github.loopholetv.sync.LinkedTvState.IN_STEP, 5L)
+        f.linked.value = true
+        f.linkedTvs.value = listOf(tv)
+
+        assertTrue(vm.state.value.linked)
+        assertEquals(listOf(tv), vm.state.value.linkedTvs)
+        // The section sits right after Phone in the list.
+        assertEquals(SECTIONS.indexOf(SettingsPage.Phone) + 1, SECTIONS.indexOf(SettingsPage.LinkedTvs))
+    }
+
+    @Test fun syncSwitchWritesTheSetting() = runTest {
+        val f = Fakes(listOf(playlist(1)))
+        val vm = f.vm()
+        assertTrue(vm.state.value.options.syncEnabled)
+
+        vm.setSyncEnabled(false)
+        assertFalse(f.settings.value.syncEnabled)
+        assertFalse(vm.state.value.options.syncEnabled)
+
+        vm.setSyncEnabled(true)
+        assertTrue(f.settings.value.syncEnabled)
+    }
+
+    @Test fun unlinkAsksFirstAndForgetsOnConfirm() = runTest {
+        val f = Fakes(listOf(playlist(1)))
+        f.linked.value = true
+        val vm = f.vm()
+
+        vm.requestUnlink()
+        assertTrue(vm.unlinkPrompt.value)
+        assertEquals(0, f.unlinks)
+        vm.cancelUnlink()
+        assertFalse(vm.unlinkPrompt.value)
+        assertEquals(0, f.unlinks)
+
+        vm.requestUnlink()
+        vm.confirmUnlink()
+        assertFalse(vm.unlinkPrompt.value)
+        assertEquals(1, f.unlinks)
+        // Asking again does nothing without the question open.
+        vm.confirmUnlink()
+        assertEquals(1, f.unlinks)
+    }
+
+    @Test fun unlinkNeedsALinkedTv() = runTest {
+        val f = Fakes(listOf(playlist(1)))
+        val vm = f.vm()
+        vm.requestUnlink()
+        assertFalse(vm.unlinkPrompt.value)
+    }
+
+    @Test fun failedUnlinkSaysSo() = runTest {
+        val f = Fakes(listOf(playlist(1)))
+        f.linked.value = true
+        f.unlink = { throw java.io.IOException("disk") }
+        val vm = f.vm()
+        vm.requestUnlink()
+        vm.confirmUnlink()
+        assertEquals(io.github.loopholetv.i18n.UiText.Res(io.github.loopholetv.R.string.link_unlink_failed), vm.state.value.unlinkError)
+        // Asking again clears the old message.
+        vm.requestUnlink()
+        assertEquals(null, vm.state.value.unlinkError)
     }
 
     @Test fun tmdbKeyStatusAndActionsGoThroughTheService() = runTest {

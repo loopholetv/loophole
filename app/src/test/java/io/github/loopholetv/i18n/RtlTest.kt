@@ -9,6 +9,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -87,6 +88,23 @@ import io.github.loopholetv.ui.player.TransportButton
 import io.github.loopholetv.ui.common.TypingField
 import io.github.loopholetv.ui.common.rememberTypingState
 import io.github.loopholetv.ui.nav.SettingsPanelHost
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import io.github.loopholetv.data.db.LockCounts
+import io.github.loopholetv.data.settings.AppSettings
+import io.github.loopholetv.sync.LinkedTvState
+import io.github.loopholetv.sync.LinkedTvStatus
+import io.github.loopholetv.ui.link.LinkCodeScreen
+import io.github.loopholetv.ui.link.LinkEntryScreen
+import io.github.loopholetv.ui.player.MessageBadge
+import io.github.loopholetv.ui.player.SEEK_TRACK_TAG
+import io.github.loopholetv.ui.player.pauseBarUi
+import io.github.loopholetv.ui.player.toCatchupBar
+import io.github.loopholetv.ui.settings.LinkedTvsPage
+import io.github.loopholetv.ui.settings.SettingsViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import io.github.loopholetv.ui.settings.SectionList
 import io.github.loopholetv.ui.settings.SettingsPage
 import io.github.loopholetv.ui.settings.titleRes
@@ -427,6 +445,173 @@ class RtlTest {
         assertEquals("http://host/list.m3u", text?.text)
         val label = compose.onAllNodesWithText("Address", useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
         assertTrue("the field's label is at the left: $label in $field", label.left < field.left + field.width / 4)
+    }
+
+    // ---- Linked TVs, linking, and Pause live TV ----
+
+    private fun settingsVm(tvs: List<LinkedTvStatus>) = SettingsViewModel(
+        playlists = flowOf(emptyList()),
+        channelCounts = flowOf(emptyMap()),
+        epgStatus = { flowOf(null) },
+        refreshPlaylist = { _, _ -> error("unused") },
+        deletePlaylist = {},
+        refreshEpg = { _, _ -> error("unused") },
+        stopPlayback = {},
+        xtreamEpgUrl = { "" },
+        settings = MutableStateFlow(AppSettings()),
+        updateSettings = {},
+        lockCounts = flowOf(LockCounts(0, 0, 0, 0)),
+        removeAllLocks = {},
+        linked = MutableStateFlow(true),
+        linkedTvs = MutableStateFlow(tvs),
+    )
+
+    private fun textBounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    private fun paragraphDirection(text: String): ResolvedTextDirection {
+        val result = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(result)
+        return result.single().getParagraphDirection(0)
+    }
+
+    @Test fun linkCodePadStaysOneTwoThree() {
+        val pad = CodePad({}, {})
+        compose.setContent {
+            LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                Column {
+                    LinkEntryScreen("Living room Shield", wrongCodes = 0, pad = pad)
+                    LinkCodeScreen("Living room Shield", "Bedroom Fire Stick", "1234", leavesGroup = false)
+                }
+            }
+        }
+        compose.waitForIdle()
+        fun key(i: Int) = compose.onNodeWithTag(padKeyTag(i), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("1 is left of 2, 2 left of 3 on the pad", key(0).right <= key(1).left && key(1).right <= key(2).left)
+        // The pad has its own digits, so the code's are the second of each.
+        val digits = "1234".map { d -> compose.onAllNodesWithText(d.toString(), useUnmergedTree = true).fetchSemanticsNodes().last().boundsInRoot }
+        assertTrue("the code reads 1 2 3 4 from the left: $digits", digits.zipWithNext().all { (a, b) -> a.right <= b.left })
+    }
+
+    private val linkedVm get() = settingsVm(listOf(LinkedTvStatus("a", "Living room Shield", LinkedTvState.IN_STEP, 1_000L)))
+
+    @Test fun linkedTvsSectionMirrors() {
+        compose.setContent {
+            LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                SettingsPanelHost { Box(Modifier.fillMaxSize().testTag("panel")) { SectionList(SettingsPage.LinkedTvs, 0) {} } }
+            }
+        }
+        compose.waitForIdle()
+        val panel = bounds("panel")
+        assertEquals("the panel docks at the other edge", 0f, panel.left, 0.5f)
+        val section = textBounds(arabicText(SettingsPage.LinkedTvs.titleRes()))
+        assertTrue("the section's text is at the panel's right edge: $section of $panel", section.left > panel.left + panel.width / 2)
+    }
+
+    @Test fun linkedTvsPageMirrors() {
+        val vm = linkedVm
+        compose.setContent {
+            LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                Box(Modifier.width(336.dp).testTag("page")) {
+                    val ui by vm.state.collectAsState()
+                    LinkedTvsPage(ui, vm, onLinkAnother = {}, nowMs = { 1_000L }, tickMs = 0)
+                }
+            }
+        }
+        compose.waitForIdle()
+        val page = bounds("page")
+        val label = textBounds(arabicText(R.string.sync_switch_label))
+        val value = textBounds(arabicText(R.string.common_on_value))
+        assertTrue("the switch's label starts at the right: $label in $page", label.right > page.right - 48f)
+        assertTrue("its value sits at the left: $value in $page", value.left < page.left + 48f)
+        val action = textBounds(arabicText(R.string.link_another_action))
+        assertTrue("the actions start at the right: $action in $page", action.right > page.right - 48f)
+    }
+
+    private val pauseBar = pauseBarUi(bufferedMs = 30 * 60_000L, behindLiveMs = 15 * 60_000L).toCatchupBar(paused = true)
+
+    @Test fun pauseBarTimeAxisStaysLeftToRight() {
+        var accent = androidx.compose.ui.graphics.Color.Unspecified
+        var outline = androidx.compose.ui.graphics.Color.Unspecified
+        compose.setContent {
+            LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                accent = io.github.loopholetv.ui.theme.Tokens.Accent
+                outline = io.github.loopholetv.ui.theme.Tokens.Outline
+                CatchupBar(pauseBar, TransportButton.PLAY_PAUSE, {})
+            }
+        }
+        compose.waitForIdle()
+        // The bar fills from the left up to where the picture is, and the live edge is at its right end.
+        val image = compose.onNodeWithTag(SEEK_TRACK_TAG).captureToImage().toPixelMap()
+        val y = image.height / 2
+        assertEquals(accent, image[4, y])
+        assertEquals(outline, image[image.width * 3 / 4, y])
+        // Elapsed time at the left end, the length kept at the right end.
+        val elapsed = textBounds(pauseBar.elapsed)
+        val total = textBounds(pauseBar.total)
+        assertTrue("elapsed $elapsed is left of the total $total", elapsed.right <= total.left)
+        // A seek Left still goes back: Left from play/pause lands on rewind, which sits at its left.
+        val play = compose.onNodeWithContentDescription(arabicText(TransportButton.PLAY_PAUSE.labelRes))
+        play.assertIsFocused()
+        play.performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(arabicText(TransportButton.REWIND.labelRes)).assertIsFocused()
+        val order = listOf(TransportButton.REWIND, TransportButton.PLAY_PAUSE, TransportButton.FAST_FORWARD, TransportButton.LIVE).map {
+            compose.onNodeWithContentDescription(arabicText(it.labelRes)).fetchSemanticsNode().boundsInRoot
+        }
+        assertTrue("rewind, play, fast forward, live from the left: $order", order.zipWithNext().all { (a, b) -> a.right <= b.left })
+    }
+
+    @Test fun pauseMessagesMirror() {
+        val ids = listOf(R.string.pause_not_enough_space, R.string.pause_off_for_now, R.string.pause_limit_reached, R.string.pause_unavailable_here)
+        compose.setContent {
+            LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                Column(Modifier.width(864.dp)) {
+                    ids.forEach { id -> Box(Modifier.fillMaxWidth().testTag("m$id"), contentAlignment = Alignment.TopCenter) { MessageBadge(stringResource(id)) } }
+                }
+            }
+        }
+        compose.waitForIdle()
+        for (id in ids) {
+            val text = arabicText(id)
+            assertEquals("$text reads right to left", ResolvedTextDirection.Rtl, paragraphDirection(text))
+            val box = bounds("m$id")
+            val badge = textBounds(text)
+            assertEquals("the message is centred: $badge in $box", box.left - badge.left, badge.right - box.right, 1f)
+        }
+    }
+
+    @Test fun codeFieldsAndTvNamesUseContentDirection() {
+        val arabicName = "تلفزيون غرفة المعيشة"
+        val vm = settingsVm(listOf(
+            LinkedTvStatus("a", "Living room Shield", LinkedTvState.IN_STEP, 1_000L),
+            LinkedTvStatus("b", arabicName, LinkedTvState.OFFLINE, null),
+        ))
+        language = AppLanguage.ARABIC
+        val pad = CodePad({}, {})
+        compose.setContent {
+            LoopholeTheme(appearance(language)) {
+                Column {
+                    Box(Modifier.width(336.dp)) {
+                        val ui by vm.state.collectAsState()
+                        LinkedTvsPage(ui, vm, onLinkAnother = {}, nowMs = { 1_000L }, tickMs = 0)
+                    }
+                    LinkEntryScreen(arabicName, wrongCodes = 0, pad = pad)
+                }
+            }
+        }
+        for (shown in listOf(AppLanguage.ARABIC, AppLanguage.ENGLISH)) {
+            language = shown
+            compose.waitForIdle()
+            assertEquals("$shown: a Latin name reads left to right", ResolvedTextDirection.Ltr, paragraphDirection("Living room Shield"))
+            assertEquals("$shown: an Arabic name reads right to left", ResolvedTextDirection.Rtl, paragraphDirection(arabicName))
+        }
+        // The sentence that asks for the code reads right to left in Arabic, with the name inside it.
+        language = AppLanguage.ARABIC
+        compose.waitForIdle()
+        val ask = compose.onAllNodes(hasText("أدخل الرمز", substring = true), useUnmergedTree = true).fetchSemanticsNodes().single()
+        val layout = mutableListOf<TextLayoutResult>()
+        ask.config[SemanticsActions.GetTextLayoutResult].action!!(layout)
+        assertEquals(ResolvedTextDirection.Rtl, layout.single().getParagraphDirection(0))
     }
 
     @Test fun reminderOverlayMirrors() {

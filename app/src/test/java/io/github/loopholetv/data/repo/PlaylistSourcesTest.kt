@@ -98,6 +98,13 @@ class PlaylistSourcesTest {
             stalker = client,
             sessions = sessions,
             downloadUa = { p -> p?.userAgent ?: generalUa },
+            marks = marks,
+        )
+    }
+
+    private val marks by lazy {
+        io.github.loopholetv.sync.MarkWriter(
+            db, io.github.loopholetv.sync.SyncClock({ "tv-a" }, { 1_700_000_000_000L }, { db.syncMarkDao().maxStamp() }),
         )
     }
 
@@ -309,6 +316,25 @@ class PlaylistSourcesTest {
         "Dup" to "${server.url("/live/$user/3.ts")}",
         "Dup" to "${server.url("/live/$user/4.ts")}",
     )
+
+    @Test fun aRekeyedFavouriteGetsAPresentMarkForItsNewKeyAndTheOldMarkStays() = runTest {
+        serve("/u1.m3u", loginList("u1/p1"))
+        val id = successOf(repo.addM3u("P", server.url("/u1.m3u").toString()) {}).playlistId
+        val one = channels(id).single { it.name == "One" }
+        FavouritesRepository(db, marks).toggle(one)
+        val oldTag = io.github.loopholetv.sync.syncTag(db.playlistDao().byId(id)!!)!!
+        val before = db.syncMarkDao().get(io.github.loopholetv.sync.SyncKind.FAVOURITE, oldTag, one.key)!!
+
+        serve("/u2.m3u", loginList("u2/p2"))
+        repo.updateSource(id, SourceEdit.M3uUrl(server.url("/u2.m3u").toString())) {}
+
+        val newOne = channels(id).single { it.name == "One" }
+        val newTag = io.github.loopholetv.sync.syncTag(db.playlistDao().byId(id)!!)!!
+        val moved = db.syncMarkDao().get(io.github.loopholetv.sync.SyncKind.FAVOURITE, newTag, newOne.key)!!
+        assertTrue(moved.present)
+        assertEquals("One", moved.name)
+        assertEquals(before, db.syncMarkDao().get(io.github.loopholetv.sync.SyncKind.FAVOURITE, oldTag, one.key))
+    }
 
     @Test fun changingLoginCarriesFavouritesAndEdits() = runTest {
         serve("/u1.m3u", loginList("u1/p1"))

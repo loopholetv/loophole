@@ -40,7 +40,7 @@ class SettingsLockTest {
     private val everyPage = listOf(
         SettingsPage.Sections, SettingsPage.General, SettingsPage.Playlists, SettingsPage.Playlist(1),
         SettingsPage.Editor(1), SettingsPage.Epg, SettingsPage.Playback, SettingsPage.Remote,
-        SettingsPage.Phone, SettingsPage.Appearance, SettingsPage.Recordings, SettingsPage.Details,
+        SettingsPage.Phone, SettingsPage.LinkedTvs, SettingsPage.Appearance, SettingsPage.Recordings, SettingsPage.Details,
         SettingsPage.RemoteButtons(BindingContext.GUIDE), SettingsPage.Parental, SettingsPage.About,
     )
     private val playlistsAndEpg = setOf(

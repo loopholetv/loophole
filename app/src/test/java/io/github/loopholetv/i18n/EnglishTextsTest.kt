@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 class EnglishTextsTest {
     private val res = resourcesFor("en")
     private val real = ResourcesTexts(res)
-    private val file = StringsXml.parse(StringsXml.file())
+    private val file = StringsXml.english()
 
     private fun id(type: String, name: String): Int = res.getIdentifier(name, type, "io.github.loopholetv").also {
         assertTrue("no $type $name", it != 0)
@@ -30,7 +30,7 @@ class EnglishTextsTest {
     }
 
     @Test fun matchesRealResources() {
-        val names = StringsXml.allStrings(StringsXml.file().readText()).keys
+        val names = StringsXml.englishStrings().keys
         assertTrue(names.isNotEmpty())
         for (name in names) {
             val id = id("string", name)

@@ -17,6 +17,8 @@ import io.github.loopholetv.data.settings.GuideRowHeight
 import io.github.loopholetv.data.settings.KeyBindings
 import io.github.loopholetv.data.settings.PanelOpacity
 import io.github.loopholetv.data.settings.ParentalSettings
+import io.github.loopholetv.data.settings.PauseWhere
+import io.github.loopholetv.data.settings.PauseWindow
 import io.github.loopholetv.data.settings.PlaybackSettings
 import io.github.loopholetv.data.settings.PlayerAction
 import io.github.loopholetv.data.settings.RemoteSettings
@@ -322,7 +324,7 @@ class SetupBundleTest {
 
     @Test
     fun everySettingIsClassifiedAsCopiedOrNot() {
-        assertClassified(AppSettings::class.java, SetupFields.APP_COPIED, SetupFields.APP_NOT_COPIED)
+        assertClassified(AppSettings::class.java, SetupFields.APP_COPIED, SetupFields.APP_NOT_COPIED + SetupFields.LINK_NOT_COPIED)
         assertClassified(PlaybackSettings::class.java, SetupFields.PLAYBACK_COPIED, SetupFields.PLAYBACK_NOT_COPIED)
         assertClassified(SubtitleStyle::class.java, SetupFields.SUBTITLE_STYLE_COPIED, emptySet())
         assertClassified(RemoteSettings::class.java, SetupFields.REMOTE_COPIED, emptySet())
@@ -522,6 +524,26 @@ class SetupBundleTest {
             ),
             result,
         )
+    }
+
+    @Test
+    fun pauseSettingsAreNotCopied() {
+        listOf("pauseLive", "pauseMinutes", "pauseWhere").forEach { assertTrue(it in SetupFields.PLAYBACK_NOT_COPIED) }
+        val source = AppSettings(playback = PlaybackSettings(pauseLive = true, pauseMinutes = PauseWindow.TEN, pauseWhere = PauseWhere.USB))
+        val mine = AppSettings(playback = PlaybackSettings(pauseLive = false, pauseMinutes = PauseWindow.TWENTY, pauseWhere = PauseWhere.TV))
+        val result = SetupSettings.from(source).applyTo(mine).playback
+        assertFalse(result.pauseLive)
+        assertEquals(PauseWindow.TWENTY, result.pauseMinutes)
+        assertEquals(PauseWhere.TV, result.pauseWhere)
+    }
+
+    @Test
+    fun syncSwitchIsNotCopied() {
+        assertTrue("syncEnabled" in SetupFields.LINK_NOT_COPIED)
+        val result = SetupSettings.from(AppSettings(syncEnabled = false)).applyTo(AppSettings(syncEnabled = true))
+        assertTrue(result.syncEnabled)
+        val other = SetupSettings.from(AppSettings(syncEnabled = true)).applyTo(AppSettings(syncEnabled = false))
+        assertFalse(other.syncEnabled)
     }
 
     @Test

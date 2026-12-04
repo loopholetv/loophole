@@ -30,6 +30,12 @@ data class PhoneAddress(val host: String, val port: Int) {
     val url get() = "http://$host:$port/"
 }
 
+/** Sends a phone's request on to another linked TV; see [PhoneServer.forwarder]. */
+internal interface PhoneForwarder {
+    /** Answers [req] (a request to `/api/tv/<tvId>/<rest>` from the phone whose token hashes to [tokenHash]) on [res]. */
+    suspend fun forward(tvId: String, rest: String, req: HttpRequest, res: HttpResponse, tokenHash: String)
+}
+
 /**
  * Serves the phone page and its API from this TV while Loophole is in the foreground, on the TV's
  * LAN address and loopback, on a port that stays the same across restarts when it can.
@@ -49,7 +55,15 @@ class PhoneServer(
     private val tvName: suspend () -> String,
     private val parental: PhoneParental = PhoneParental(),
 ) {
+    private class ApiRoute(val method: String, val path: String, val maxBody: Long, val handler: HttpHandler)
+
     private val sessions = PhoneSessions(parental)
+
+    /** Every [api] route as registered, so a request forwarded from another TV can be run without the cookie guards. */
+    private val apiRoutes = CopyOnWriteArrayList<ApiRoute>()
+
+    /** Where `/api/tv/` requests go; none while this TV can't forward. */
+    @Volatile internal var forwarder: PhoneForwarder? = null
 
     private val _address = MutableStateFlow<PhoneAddress?>(null)
 
@@ -72,6 +86,8 @@ class PhoneServer(
         server.route("POST", "/api/pair", PAIR_MAX_BODY, BODY_TIMEOUT_MS, guarded("/api/pair", auth = false, exact = true, ::pair))
         api("POST", "/api/forget", handler = ::forget)
         api("POST", PIN_PATH, PIN_MAX_BODY, ::pin)
+        api("GET", TV_PATH, 0, ::tv, FORWARD_TIMEOUT_MS)
+        api("POST", TV_PATH, FORWARD_MAX_BODY, ::tv, FORWARD_TIMEOUT_MS)
     }
 
     /**
@@ -117,6 +133,8 @@ class PhoneServer(
 
     /** As above, with its own deadline for the whole body (for large uploads). */
     fun api(method: String, path: String, maxBodyBytes: Long, handler: HttpHandler, bodyTimeoutMs: Long) {
+        apiRoutes.removeAll { it.method == method && it.path == path }
+        apiRoutes += ApiRoute(method, path, maxBodyBytes, handler)
         server.route(method, path, maxBodyBytes, bodyTimeoutMs, guarded(path, auth = true, exact = false, handler))
     }
 
@@ -178,6 +196,71 @@ class PhoneServer(
                 }
             }
         }
+    }
+
+    /**
+     * Runs [req], a phone request that another TV (the one the phone is paired with) forwarded here,
+     * for the phone whose token hashes to [tokenHash]. The signed link vouched for the other TV, so
+     * the cookie and CSRF checks are that TV's; everything else is as for a direct phone, with this
+     * TV's own session for that phone: its PIN, its wrong-PIN limits and its Settings lock. The route
+     * is looked up here, so its own body limit holds. Only `GET` and `POST` to an [api] route outside
+     * the refused names are served.
+     */
+    internal suspend fun serveForwarded(req: HttpRequest, response: HttpResponse, tokenHash: String) {
+        // Whatever this TV answers here speaks for this TV, never as the TV the phone is paired with.
+        val res = response.withoutOwnMark()
+        val rest = req.path.removePrefix("/api/")
+        if (!req.path.startsWith("/api/") || !forwardedRestAllowed(rest) || (req.method != "GET" && req.method != "POST")) {
+            req.discardBody()
+            return res.sendError(403, "not_forwarded")
+        }
+        // This TV answers its own phones only while it is serving the page; the same holds for a phone reaching it through another TV.
+        if (hosts.isEmpty()) {
+            req.discardBody()
+            return res.sendError(403, "phone_off")
+        }
+        val route = apiRoutes.filter { it.method == req.method && matchesRoute(it.path, req.path) }.maxByOrNull { it.path.length }
+        if (route == null) {
+            req.discardBody()
+            return res.sendError(404, "not_found")
+        }
+        parental.ready()
+        val key = sessions.forwardedKey(tokenHash)
+        if (route.path != PIN_PATH && sessions.settingsLocked(key)) {
+            req.discardBody()
+            return res.sendPinRequired()
+        }
+        if (req.bodyLength > route.maxBody) {
+            req.discardBody()
+            return res.sendError(413, "too_large")
+        }
+        // The session id travels as the cookie handlers already read; nothing else of the sender's is kept.
+        val headers = req.headers.filterKeys { it == "content-type" } + ("cookie" to "$PHONE_COOKIE=$key")
+        route.handler(req.copy(headers = headers), res)
+    }
+
+    private fun matchesRoute(prefix: String, path: String) = path == prefix || path.startsWith(prefix.trimEnd('/') + "/")
+
+    /** `/api/tv/<tvId>/<rest>`: the request, run on that linked TV for this phone. */
+    private suspend fun tv(req: HttpRequest, res: HttpResponse) {
+        val tail = req.path.removePrefix("$TV_PATH/")
+        val tvId = tail.substringBefore('/')
+        val rest = tail.substringAfter('/', "")
+        val token = token(req)
+        if (!req.path.startsWith("$TV_PATH/") || token == null || rest.isEmpty() || tvId.isEmpty()) {
+            req.discardBody()
+            return res.sendError(404, "unknown_tv")
+        }
+        if (!forwardedRestAllowed(rest)) {
+            req.discardBody()
+            return res.sendError(403, "not_forwarded")
+        }
+        val forwarder = forwarder
+        if (forwarder == null) {
+            req.discardBody()
+            return res.sendError(404, "unknown_tv")
+        }
+        forwarder.forward(tvId, rest, req, res, sha256Hex(token))
     }
 
     private fun token(req: HttpRequest): String? = cookieValue(req.headers["cookie"], PHONE_COOKIE)
@@ -299,6 +382,11 @@ class PhoneServer(
         const val PAIR_MAX_BODY = 256L
         const val PIN_PATH = "/api/pin"
         const val PIN_MAX_BODY = 256L
+        const val TV_PATH = "/api/tv"
+
+        /** The largest upload a phone may send on to another TV. */
+        const val FORWARD_MAX_BODY = 20L * 1024 * 1024
+        const val FORWARD_TIMEOUT_MS = 5 * 60_000L
         const val BODY_TIMEOUT_MS = 10_000L
         const val COOKIE_MAX_AGE = 31_536_000
         val PAGE_HEADERS = mapOf(

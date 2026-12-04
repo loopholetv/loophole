@@ -21,7 +21,9 @@ import io.github.loopholetv.data.db.RecordingState
 import io.github.loopholetv.data.db.ReminderEntity
 import io.github.loopholetv.data.db.SeriesKind
 import io.github.loopholetv.data.db.SeriesRuleEntity
+import io.github.loopholetv.data.db.channel
 import io.github.loopholetv.data.db.inMemoryDb
+import io.github.loopholetv.data.db.insertChannels
 import io.github.loopholetv.data.db.loadAll
 import io.github.loopholetv.data.repo.ImportResult
 import io.github.loopholetv.data.repo.LocalM3uOpener
@@ -618,5 +620,111 @@ class SetupImportTest {
             if (failure == Failure.AFTER_WRITE) real.updateData(transform) else transform(real.data.first())
             throw IOException("disk full")
         }
+    }
+
+    // --- Sync marks ---
+
+    private fun writer() = io.github.loopholetv.sync.MarkWriter(
+        target,
+        io.github.loopholetv.sync.SyncClock({ "tv-b" }, { NOW_MS }, { target.syncMarkDao().maxStamp() }),
+    )
+
+    private suspend fun tagOf(db: AppDatabase, id: Long) = io.github.loopholetv.sync.syncTag(db.playlistDao().byId(id)!!)!!
+
+    private suspend fun favouriteMark(tag: String, key: String) =
+        target.syncMarkDao().get(io.github.loopholetv.sync.SyncKind.FAVOURITE, tag, key)
+
+    /** A target holding the sender's M3U playlist with favourites [keys], each already marked present. */
+    private suspend fun targetWithMarkedFavourites(vararg keys: String): Long {
+        val id = target.playlistDao().insert(playlist("Main", PlaylistType.M3U, "http://m3u.example.test/list.m3u"))
+        val channels = target.insertChannels(*keys.mapIndexed { i, k -> channel(id, k, i + 1) }.toTypedArray())
+        val repo = io.github.loopholetv.data.repo.FavouritesRepository(target, writer()) { Instant.ofEpochMilli(5) }
+        keys.forEach { repo.toggle(channels.getValue(it)) }
+        return id
+    }
+
+    private suspend fun importSource(): SetupImportResult.Ok {
+        val sourceSettings = SettingsStore(dataStore(CoroutineScope(Dispatchers.Unconfined), "source"))
+        val targetSettings = SettingsStore(dataStore(CoroutineScope(Dispatchers.Unconfined), "target"))
+        val bundle = SetupExporter(source, sourceSettings, files("source")).export("Living room").bundle
+        return ok(SetupImporter(target, targetSettings, files("target"), marks = writer()).import(bundle))
+    }
+
+    @Test
+    fun restoreRemovalsAreNotStamped() = runTest {
+        fillSource()
+        val old = targetWithMarkedFavourites("k1", "kX")
+        val tag = tagOf(target, old)
+        val keptBefore = favouriteMark(tag, "k1")!!
+        val goneBefore = favouriteMark(tag, "kX")!!
+
+        importSource()
+
+        // kX is no longer a favourite here, but nothing says the user removed it.
+        assertEquals(listOf("k1"), target.setupDao().favourites().filter { it.channelKey in setOf("k1", "kX") }.map { it.channelKey })
+        assertEquals(goneBefore, favouriteMark(tag, "kX"))
+        assertEquals("a favourite that was already here keeps its mark", keptBefore, favouriteMark(tag, "k1"))
+    }
+
+    @Test
+    fun restoreAdditionsAreStampedNow() = runTest {
+        fillSource()
+
+        importSource()
+
+        val m3u = target.setupDao().playlists().single { it.type == PlaylistType.M3U }
+        val xtream = target.setupDao().playlists().single { it.type == PlaylistType.XTREAM }
+        val added = favouriteMark(tagOf(target, m3u.id), "k1")!!
+        assertTrue(added.present)
+        assertTrue("stamped at the time of the import, not at the favourite's own added time", added.stamp >= NOW_MS shl 16)
+        assertEquals("tv-b", added.stampNode)
+        assertTrue(favouriteMark(tagOf(target, xtream.id), "7")!!.present)
+        assertEquals("a local file never syncs", 2, target.syncMarkDao().count())
+    }
+
+    @Test
+    fun copySetupAdditionsAreStamped() = runTest {
+        fillSource()
+        // The user removed it here earlier; the copied setup has it again, so the addition wins.
+        val old = targetWithMarkedFavourites("k1")
+        val tag = tagOf(target, old)
+        val repo = io.github.loopholetv.data.repo.FavouritesRepository(target, writer()) { Instant.ofEpochMilli(6) }
+        repo.toggle(target.channelDao().byKey(old, "k1")!!)
+        val removed = favouriteMark(tag, "k1")!!
+        assertFalse(removed.present)
+
+        importSource()
+
+        val again = favouriteMark(tag, "k1")!!
+        assertTrue(again.present)
+        assertTrue(again.stamp > removed.stamp)
+    }
+
+    @Test
+    fun importMarksAdditionsWhetherOrNotThisTvIsLinked() = runTest {
+        fillSource()
+
+        importSource()
+
+        assertEquals(3, target.setupDao().favourites().size)
+        assertEquals(2, target.syncMarkDao().count())
+    }
+
+    @Test
+    fun copiedSetupGivesTheSameTag() = runTest {
+        fillSource()
+
+        importSource()
+
+        fun tags(db: AppDatabase) = kotlinx.coroutines.runBlocking { db.setupDao().playlists() }
+            .associate { it.type to io.github.loopholetv.sync.syncTag(it) }
+        val sent = tags(source)
+        assertEquals(sent, tags(target))
+        assertNull(sent.getValue(PlaylistType.M3U_FILE))
+        assertTrue(sent.filterKeys { it != PlaylistType.M3U_FILE }.values.all { it != null })
+    }
+
+    private companion object {
+        const val NOW_MS = 1_700_000_000_000L
     }
 }

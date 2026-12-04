@@ -540,6 +540,39 @@ class TsRelayTest {
         }
     }
 
+    @Test fun aSinkGetsWholePacketsInOrderAndTheRingStaysEmpty() {
+        val got = ByteArrayOutputStream()
+        val relay = TsRelay(capacityBytes = 0, clock = { now }, sink = { b, off, n ->
+            assertEquals(0, n % PACKET)
+            got.write(b, off, n)
+        })
+        val all = ByteArrayOutputStream()
+        repeat(40) { all.write(videoPacket(it)) }
+        val bytes = all.toByteArray()
+        // Arbitrary cuts, a stray byte up front: only packets in sync reach the sink.
+        relay.write(byteArrayOf(0x11, 0x22), 0, 2)
+        var at = 0
+        for (cut in listOf(100, 188, 301, 999, 2_000, bytes.size)) {
+            relay.write(bytes, at, cut - at)
+            at = cut
+        }
+        assertArrayEquals(bytes, got.toByteArray())
+        assertEquals(0, relay.allocatedChunks)
+    }
+
+    @Test fun resyncDropsAHalfPacketBeforeANewBody() {
+        val got = ByteArrayOutputStream()
+        val relay = TsRelay(capacityBytes = 0, clock = { now }, sink = { b, off, n -> got.write(b, off, n) })
+        val first = ByteArrayOutputStream().also { o -> repeat(10) { o.write(videoPacket(it)) } }.toByteArray()
+        relay.write(first, 0, first.size - 60)
+        relay.resync()
+        val second = ByteArrayOutputStream().also { o -> repeat(10) { o.write(videoPacket(100 + it)) } }.toByteArray()
+        relay.write(second, 0, second.size)
+        val out = got.toByteArray()
+        assertEquals(0, out.size % PACKET)
+        assertArrayEquals(first.copyOfRange(0, 9 * PACKET) + second, out)
+    }
+
     private fun junk(size: Int, syncAt: IntArray) = ByteArray(size).also { j -> syncAt.forEach { j[it] = TsRelay.SYNC } }
 
     private fun readExactly(reader: TsReader, count: Int): ByteArray {

@@ -15,6 +15,8 @@ import io.github.loopholetv.cast.CastView
 import io.github.loopholetv.cast.NoCast
 import io.github.loopholetv.data.settings.ParentalSettings
 import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.link.LinkView
+import io.github.loopholetv.link.NoLink
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.setup.NoSetup
 import io.github.loopholetv.setup.SetupController
@@ -49,26 +51,58 @@ sealed interface TvRow {
 data class TvsUi(val rows: List<TvRow>, val emptyText: UiText?)
 
 /** What OK on another TV offers. */
-enum class TvAction { JOIN, COPY_FROM, SEND_TO }
+enum class TvAction { JOIN, COPY_FROM, SEND_TO, LINK }
+
+/** What "Link this TV" does for one TV: it is offered, the TV is too old for it, or the two are linked already. */
+enum class LinkOffer { AVAILABLE, OLDER_VERSION, LINKED }
 
 @StringRes
 fun actionLabel(action: TvAction): Int = when (action) {
     TvAction.JOIN -> R.string.cast_join_action
     TvAction.COPY_FROM -> R.string.cast_copy_setup_action
     TvAction.SEND_TO -> R.string.cast_send_setup_action
+    TvAction.LINK -> R.string.link_this_tv_action
+}
+
+/** The words of [TvAction.LINK] for one TV: the greyed ones say why it can't be used. */
+@StringRes
+fun linkLabel(offer: LinkOffer): Int = when (offer) {
+    LinkOffer.AVAILABLE -> R.string.link_this_tv_action
+    LinkOffer.OLDER_VERSION -> R.string.link_update_other_tv
+    LinkOffer.LINKED -> R.string.link_linked_value
 }
 
 /**
  * The menu for one TV: [actions] in order, the first focused ([TvAction.JOIN] only while that TV
  * casts). [olderVersion] is set when that TV can't copy setups; the copy actions then do nothing.
+ * [link] says what [TvAction.LINK] does for that TV.
  */
-data class TvMenu(val peerId: String, val name: String, val actions: List<TvAction>, val olderVersion: UiText?)
+data class TvMenu(
+    val peerId: String,
+    val name: String,
+    val actions: List<TvAction>,
+    val olderVersion: UiText?,
+    val link: LinkOffer = LinkOffer.AVAILABLE,
+)
 
-internal fun tvMenu(peer: CastPeer): TvMenu = TvMenu(
+/** [ownTag] is the tag of this TV's group, if it has one. */
+internal fun linkOffer(peer: CastPeer, ownTag: String?): LinkOffer = when {
+    peer.sync < CastAnnounce.SYNC_VERSION -> LinkOffer.OLDER_VERSION
+    ownTag != null && peer.grp == ownTag -> LinkOffer.LINKED
+    else -> LinkOffer.AVAILABLE
+}
+
+internal fun tvMenu(peer: CastPeer, ownTag: String? = null): TvMenu = TvMenu(
     peerId = peer.id,
     name = peer.name,
-    actions = listOfNotNull(TvAction.JOIN.takeIf { peer.status == CastStatus.CASTING }, TvAction.COPY_FROM, TvAction.SEND_TO),
+    actions = listOfNotNull(
+        TvAction.JOIN.takeIf { peer.status == CastStatus.CASTING },
+        TvAction.COPY_FROM,
+        TvAction.SEND_TO,
+        TvAction.LINK,
+    ),
     olderVersion = if (peer.setup < CastAnnounce.SETUP_VERSION) SetupController.olderVersion(peer.name) else null,
+    link = linkOffer(peer, ownTag),
 )
 
 @StringRes
@@ -105,6 +139,7 @@ class TvsViewModel(
     private val setup: SetupView = NoSetup,
     /** The PIN: with one, sending a setup asks for it. */
     parental: Flow<ParentalSettings> = flowOf(ParentalSettings()),
+    private val link: LinkView = NoLink,
 ) : ViewModel() {
     // Null until the settings are read: asking then is harmless (nothing to unlock without a PIN).
     private val guard = parental.stateIn<ParentalSettings?>(viewModelScope, SharingStarted.Eagerly, null)
@@ -115,11 +150,11 @@ class TvsViewModel(
     private val menuFor = MutableStateFlow<String?>(null)
 
     /** The open menu, kept up to date with what that TV does; null when closed or the TV left. */
-    val menu: StateFlow<TvMenu?> = combine(menuFor, cast.peers, ::currentMenu)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, currentMenu(menuFor.value, cast.peers.value))
+    val menu: StateFlow<TvMenu?> = combine(menuFor, cast.peers, link.groupTag, ::currentMenu)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, currentMenu(menuFor.value, cast.peers.value, link.groupTag.value))
 
-    private fun currentMenu(id: String?, peers: List<CastPeer>): TvMenu? =
-        id?.let { peers.firstOrNull { p -> p.id == it } }?.let(::tvMenu)
+    private fun currentMenu(id: String?, peers: List<CastPeer>, ownTag: String?): TvMenu? =
+        id?.let { peers.firstOrNull { p -> p.id == it } }?.let { tvMenu(it, ownTag) }
 
     /** OK on [row]; true when the panel should close. Another TV's row opens its [menu]. */
     fun onOk(row: TvRow): Boolean = when (row) {
@@ -135,7 +170,7 @@ class TvsViewModel(
 
     /**
      * OK on [action] in the open menu; true when the panel should close (a cast was joined or a
-     * copy started). Decided by what the TV does now, not by the menu, which may be a moment old.
+     * copy or link started). Decided by what the TV does now, not by the menu, which may be a moment old.
      */
     fun onAction(action: TvAction): Boolean {
         val id = menuFor.value ?: return false
@@ -143,24 +178,26 @@ class TvsViewModel(
         val act = when (action) {
             TvAction.JOIN -> peer.status == CastStatus.CASTING
             TvAction.COPY_FROM, TvAction.SEND_TO -> peer.setup >= CastAnnounce.SETUP_VERSION
+            TvAction.LINK -> linkOffer(peer, link.groupTag.value) == LinkOffer.AVAILABLE
         }
         if (!act) return false
         when (action) {
             TvAction.JOIN -> cast.join(id)
             TvAction.COPY_FROM -> setup.copyFrom(id)
             TvAction.SEND_TO -> setup.sendTo(id)
+            TvAction.LINK -> link.start(peer)
         }
         menuFor.value = null
         return true
     }
 
     /**
-     * True when [action] must be confirmed with the PIN before [onAction]: sending this TV's setup, or joining
+     * True when [action] must be confirmed with the PIN before [onAction]: sending this TV's setup or linking it with another TV (which gives that TV's phones reach to this one), or joining
      * a cast of something locked, when it has a PIN (whatever the Settings lock says). The PIN screen answers
      * at once while the PIN is entered.
      */
     fun needsPin(action: TvAction): Boolean = when (action) {
-        TvAction.SEND_TO -> guard.value?.hasPin ?: true
+        TvAction.SEND_TO, TvAction.LINK -> guard.value?.hasPin ?: true
         TvAction.JOIN -> menuFor.value?.let { id -> cast.peers.value.firstOrNull { it.id == id } }?.locked == true &&
             (guard.value?.hasPin ?: true)
         TvAction.COPY_FROM -> false
@@ -181,6 +218,7 @@ class TvsViewModel(
                     cast = c.castController,
                     playing = c.playback.state.map { it is PlaybackState.Buffering || it is PlaybackState.Playing },
                     setup = c.setup,
+                    link = c.link,
                     parental = c.settingsStore.settings.map { it.parental },
                 ) as T
             }

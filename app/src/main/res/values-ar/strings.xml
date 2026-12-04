@@ -7,6 +7,9 @@
   Programme = برنامج؛ Cast = بث؛ Stop casting = إيقاف البث؛ Stream (video) = تدفق؛
   Setup (copy setup) = إعداد؛ Backup = نسخة احتياطية؛ Restore = استعادة؛ Phone (companion page) = الهاتف؛
   Remote = جهاز التحكم؛ Clash = تعارض؛ Padding = هامش؛ Lock = قفل؛ Rewind = ترجيع؛ Back = رجوع؛
+  Link/Linked TV = ربط/تلفزيون مرتبط (ليس بث ولا اقتران)؛ Unlink = إلغاء الربط؛ In step = متطابق؛ Sync = (في الأسماء فقط)؛
+  Pause live = إيقاف المباشر مؤقتًا؛ Pause (tile) = إيقاف مؤقت؛ Buffer (pause) = نسخة مؤقتة (وليس المخزن المؤقت للتشغيل ولا التسجيل)؛
+  Behind live = خلف المباشر؛ Group (linked TVs) = مجموعة الربط.
   Previous channel (toggle) = القناة السابقة؛ Last channel (key) = آخر قناة؛ Channel up/down = قناة للأعلى/للأسفل.
 -->
 <resources>
@@ -1157,4 +1160,108 @@
     <string name="format_size_gb">‎%1$s GB</string>
     <string name="format_size_mb">‎%1$s MB</string>
     <string name="format_size_kb">‎%1$s KB</string>
+
+    <!-- Linked TVs -->
+    <string name="link_this_tv_action">ربط هذا التلفزيون</string>
+    <string name="link_update_other_tv">حدّث Loophole على ذلك التلفزيون لربطه</string>
+    <string name="link_linked_value">مرتبط</string>
+    <string name="link_prompt">هل تريد ربط %1$s مع %2$s؟ سيتشاركان المفضلة وقائمتي، وستصل صفحة الهاتف إلى التلفزيونين معًا.</string>
+    <string name="link_leave_group">سيغادر هذا التلفزيون مجموعة الربط الحالية.</string>
+    <string name="link_enter_code">أدخل الرمز الظاهر على %1$s</string>
+    <plurals name="link_wrong_code">
+        <item quantity="zero">الرمز خاطئ. لا توجد محاولات متبقية.</item>
+        <item quantity="one">الرمز خاطئ. تبقّت محاولة واحدة.</item>
+        <item quantity="two">الرمز خاطئ. تبقّت محاولتان.</item>
+        <item quantity="few">الرمز خاطئ. تبقّت %1$d محاولات.</item>
+        <item quantity="many">الرمز خاطئ. تبقّت %1$d محاولة.</item>
+        <item quantity="other">الرمز خاطئ. تبقّت %1$d محاولة.</item>
+    </plurals>
+    <string name="link_working">جارٍ الربط…</string>
+    <string name="link_done">تم الربط مع %1$s.</string>
+    <string name="link_failed_cancelled">تم إلغاء الربط.</string>
+    <string name="link_failed_expired">انتهت صلاحية الرمز. حاول مرة أخرى.</string>
+    <string name="link_failed_wrong_codes">أخطأت في الرمز مرات كثيرة. تم إلغاء الربط.</string>
+    <string name="link_failed_offline">تعذّر الوصول إلى ذلك التلفزيون.</string>
+    <string name="link_failed_older_version">ذلك التلفزيون يعمل بإصدار أقدم من Loophole.</string>
+    <string name="link_failed_busy">ذلك التلفزيون مشغول. حاول بعد لحظة.</string>
+    <string name="link_wants_to_link">يريد %1$s الربط مع هذا التلفزيون</string>
+    <string name="link_show_code_action">عرض الرمز</string>
+    <string name="link_not_now_action">ليس الآن</string>
+    <string name="link_other_will_leave">ذلك التلفزيون في مجموعة ربط أخرى وسيغادرها. أدخل الرمز مرة أخرى للمتابعة.</string>
+    <string name="link_failed_declined">رفض ذلك التلفزيون الربط الآن.</string>
+    <string name="link_failed_throttled">محاولات كثيرة. حاول مرة أخرى بعد بضع دقائق.</string>
+    <string name="link_waiting_other_tv">في انتظار التلفزيون الآخر…</string>
+    <string name="settings_section_linked_tvs">التلفزيونات المرتبطة</string>
+    <string name="sync_switch_label">إبقاء المفضلة وقائمتي متطابقتين</string>
+    <string name="sync_state_in_step">متطابق</string>
+    <string name="sync_state_offline">غير متصل (Loophole مغلق)</string>
+    <string name="sync_state_off">متوقف</string>
+    <string name="sync_state_checking">جارٍ التحقق…</string>
+    <string name="sync_state_needs_update">يحتاج إلى تحديث</string>
+    <string name="sync_just_now">الآن</string>
+    <plurals name="sync_minutes_ago">
+        <item quantity="zero">قبل %1$d دقيقة</item>
+        <item quantity="one">قبل دقيقة واحدة</item>
+        <item quantity="two">قبل دقيقتين</item>
+        <item quantity="few">قبل %1$d دقائق</item>
+        <item quantity="many">قبل %1$d دقيقة</item>
+        <item quantity="other">قبل %1$d دقيقة</item>
+    </plurals>
+    <plurals name="sync_hours_ago">
+        <item quantity="zero">قبل %1$d ساعة</item>
+        <item quantity="one">قبل ساعة واحدة</item>
+        <item quantity="two">قبل ساعتين</item>
+        <item quantity="few">قبل %1$d ساعات</item>
+        <item quantity="many">قبل %1$d ساعة</item>
+        <item quantity="other">قبل %1$d ساعة</item>
+    </plurals>
+    <plurals name="sync_days_ago">
+        <item quantity="zero">قبل %1$d يوم</item>
+        <item quantity="one">قبل يوم واحد</item>
+        <item quantity="two">قبل يومين</item>
+        <item quantity="few">قبل %1$d أيام</item>
+        <item quantity="many">قبل %1$d يومًا</item>
+        <item quantity="other">قبل %1$d يوم</item>
+    </plurals>
+    <string name="link_another_action">ربط تلفزيون آخر</string>
+    <string name="link_unlink_action">إلغاء ربط هذا التلفزيون</string>
+    <string name="link_unlink_confirm_action">إلغاء الربط</string>
+    <string name="link_unlink_prompt">هل تريد إلغاء ربط هذا التلفزيون؟ سيتوقف عن مشاركة المفضلة وقائمتي مع التلفزيونات الأخرى. لن يُحذف شيء.</string>
+    <string name="link_unlink_failed">تعذّر إلغاء ربط هذا التلفزيون.</string>
+    <string name="link_not_linked_hint">هذا التلفزيون غير مرتبط. اربطه بتلفزيون آخر لمشاركة المفضلة وقائمتي، وللوصول إلى التلفزيونين من صفحة الهاتف.</string>
+    <!-- Pause live TV -->
+    <string name="pause_live">إيقاف المباشر مؤقتًا</string>
+    <string name="pause_live_hint">يتيح لك إيقاف القنوات التي لا تدعم إعادة المشاهدة مؤقتًا وترجيعها. يحتفظ بنسخة مؤقتة مما تشاهده على القرص.</string>
+    <string name="pause_how_far">مدى الترجيع</string>
+    <string name="pause_where">حفظ النسخة المؤقتة على</string>
+    <string name="pause_window_ten_value">10 دقائق</string>
+    <string name="pause_window_twenty_value">20 دقيقة</string>
+    <string name="pause_window_thirty_value">30 دقيقة</string>
+    <string name="pause_where_tv_value">هذا التلفزيون</string>
+    <string name="pause_where_usb_value">قرص USB</string>
+    <plurals name="pause_minutes_value">
+        <item quantity="zero">%1$d دقيقة</item>
+        <item quantity="one">دقيقة واحدة</item>
+        <item quantity="two">دقيقتين</item>
+        <item quantity="few">%1$d دقائق</item>
+        <item quantity="many">%1$d دقيقة</item>
+        <item quantity="other">%1$d دقيقة</item>
+    </plurals>
+    <string name="pause_cost_line">نحو %1$s لمدة %2$s بسرعة %3$s Mbps.</string>
+    <string name="pause_cost_line_free">نحو %1$s لمدة %2$s بسرعة %3$s Mbps. المتاح: %4$s.</string>
+    <string name="pause_not_enough_space">لا توجد مساحة حرة كافية للإيقاف المؤقت هنا. حرّر بعض المساحة، أو استخدم قرص USB من الإعدادات.</string>
+    <string name="pause_off_for_now">الإيقاف المؤقت غير مفعّل حاليًا.</string>
+    <string name="pause_limit_reached">تم بلوغ حد الإيقاف المؤقت.</string>
+    <string name="pause_unavailable_here">الإيقاف المؤقت غير متاح في هذه القناة.</string>
+    <string name="pause_quick_tile">إيقاف مؤقت</string>
+    <string name="pause_unavailable_value">ليس في هذه القناة</string>
+    <string name="pause_off_value">غير مفعّل حاليًا</string>
+    <plurals name="pause_behind_live">
+        <item quantity="zero">خلف المباشر %1$d د</item>
+        <item quantity="one">خلف المباشر %1$d د</item>
+        <item quantity="two">خلف المباشر %1$d د</item>
+        <item quantity="few">خلف المباشر %1$d د</item>
+        <item quantity="many">خلف المباشر %1$d د</item>
+        <item quantity="other">خلف المباشر %1$d د</item>
+    </plurals>
 </resources>

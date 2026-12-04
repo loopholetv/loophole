@@ -9,6 +9,7 @@ import io.github.loopholetv.data.db.KeyRef
 import io.github.loopholetv.data.db.ShowEntity
 import io.github.loopholetv.data.db.VodProgressEntity
 import io.github.loopholetv.data.db.addPlaylist
+import io.github.loopholetv.data.db.addXtreamPlaylist
 import io.github.loopholetv.data.db.inMemoryDb
 import io.github.loopholetv.data.db.matchTitle
 import kotlinx.coroutines.CompletableDeferred
@@ -175,5 +176,68 @@ class VodLibraryRepositoryTest {
         library.setInMyList(TitleKind.FILM, p, "b", false)
         assertEquals(listOf("a"), library.myListFilms().first().map { it.key })
         assertEquals(false, library.inMyList(TitleKind.FILM, p, "b").first())
+    }
+
+    private fun stamping(): VodLibraryRepository {
+        val clock = io.github.loopholetv.sync.SyncClock({ "tv-a" }, { 1_700_000_000_000L }, { db.syncMarkDao().maxStamp() })
+        return VodLibraryRepository(
+            db, VodRepository(db) { at(nowMs) }, io.github.loopholetv.sync.MarkWriter(db, clock),
+        ) { at(nowMs) }
+    }
+
+    private suspend fun markOf(playlist: Long, kind: io.github.loopholetv.sync.SyncKind, key: String) =
+        db.syncMarkDao().get(kind, io.github.loopholetv.sync.syncTag(db.playlistDao().byId(playlist)!!)!!, key)
+
+    @Test fun addThenRemoveLeavesATombstone() = runTest {
+        val x = db.addXtreamPlaylist()
+        val lib = stamping()
+        lib.setInMyList(TitleKind.FILM, x, "f", true)
+        val first = markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "f")!!
+        assertEquals(true, first.present)
+
+        lib.setInMyList(TitleKind.FILM, x, "f", false)
+        val second = markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "f")!!
+        assertEquals(false, second.present)
+        assertEquals(true, second.stamp > first.stamp)
+        assertEquals(false, lib.inMyList(TitleKind.FILM, x, "f").first())
+    }
+
+    @Test fun myListFilmAndShowAreSeparateKinds() = runTest {
+        val x = db.addXtreamPlaylist()
+        val lib = stamping()
+        lib.setInMyList(TitleKind.FILM, x, "same", true)
+        lib.setInMyList(TitleKind.SHOW, x, "same", true)
+        lib.setInMyList(TitleKind.SHOW, x, "same", false)
+
+        assertEquals(true, markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "same")!!.present)
+        assertEquals(false, markOf(x, io.github.loopholetv.sync.SyncKind.MY_SHOW, "same")!!.present)
+    }
+
+    @Test fun marksCarryTheTitleAsHints() = runTest {
+        val x = db.addXtreamPlaylist()
+        db.vodWriteDao().upsertFilms(
+            listOf(FilmEntity(x, "f", "A Film", "Drama", null, "http://s.test/f", null, null, "tt1", 0, at(0), providerYear = 1999)),
+        )
+        stamping().setInMyList(TitleKind.FILM, x, "f", true)
+
+        val m = markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "f")!!
+        assertEquals("A Film", m.name)
+        assertEquals("Drama", m.group)
+        assertEquals("tt1", m.guideId)
+        assertEquals(1999, m.year)
+    }
+
+    @Test fun anUnlinkedTvMarksToo() = runTest {
+        val x = db.addXtreamPlaylist()
+        val lib = stamping()
+        nowMs = 10
+        lib.setInMyList(TitleKind.FILM, x, "a", true)
+        lib.setInMyList(TitleKind.SHOW, x, "b", true)
+        lib.setInMyList(TitleKind.FILM, x, "a", false)
+
+        assertEquals(setOf(KeyRef(x, "b")), lib.myListKeys(TitleKind.SHOW).first())
+        assertEquals(emptySet<KeyRef>(), lib.myListKeys(TitleKind.FILM).first())
+        assertEquals(false, markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "a")!!.present)
+        assertEquals(true, markOf(x, io.github.loopholetv.sync.SyncKind.MY_SHOW, "b")!!.present)
     }
 }

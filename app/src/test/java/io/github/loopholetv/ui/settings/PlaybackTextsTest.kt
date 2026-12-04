@@ -4,7 +4,10 @@ import io.github.loopholetv.data.settings.BufferPreset
 import io.github.loopholetv.data.settings.ColourMode
 import io.github.loopholetv.data.settings.DecoderChoice
 import io.github.loopholetv.data.settings.PLAYBACK_LANGUAGES
+import io.github.loopholetv.data.settings.PauseWhere
+import io.github.loopholetv.data.settings.PauseWindow
 import io.github.loopholetv.data.settings.Passthrough
+import io.github.loopholetv.record.storage.StorageKind
 import io.github.loopholetv.data.settings.audioDelayText
 import io.github.loopholetv.i18n.EnglishTexts
 import org.junit.Assert.assertEquals
@@ -32,12 +35,33 @@ class PlaybackTextsTest {
         "Auto-play next episode",
     )
 
+    private fun List<String>.withPause(vararg rows: String) = take(1) + rows + drop(1)
+
     @Test fun playbackRowsInOrder() {
-        assertEquals(withoutPip + "Tunneled playback (advanced)", playbackRows(pipSupported = false).map { EnglishTexts.get(it) })
+        val off = withoutPip.withPause("Pause live TV")
+        assertEquals(off + "Tunneled playback (advanced)", playbackRows(pipSupported = false).map { EnglishTexts.get(it) })
         assertEquals(
-            withoutPip + "Home button opens picture-in-picture" + "Tunneled playback (advanced)",
+            off + "Home button opens picture-in-picture" + "Tunneled playback (advanced)",
             playbackRows(pipSupported = true).map { EnglishTexts.get(it) },
         )
+    }
+
+    @Test fun pauseRowsFollowTheBufferRowAndGrowWithTheSettings() {
+        fun rows(on: Boolean, usb: Boolean) = playbackRows(pipSupported = false, pauseOn = on, usbOffered = usb).map { EnglishTexts.get(it) }.take(5)
+        assertEquals(listOf("Buffer size", "Pause live TV", "Video decoder"), rows(on = false, usb = true).take(3))
+        assertEquals(listOf("Buffer size", "Pause live TV", "How far back", "Video decoder"), rows(on = true, usb = false).take(4))
+        assertEquals(listOf("Buffer size", "Pause live TV", "How far back", "Keep the buffer on", "Video decoder"), rows(on = true, usb = true))
+    }
+
+    @Test fun pauseChoiceTexts() {
+        assertEquals(listOf("10 minutes", "20 minutes", "30 minutes"), PauseWindow.entries.map { EnglishTexts.get(it.labelRes) })
+        assertEquals(listOf("This TV", "USB drive"), PauseWhere.entries.map { pauseWhereText(EnglishTexts, it) })
+        assertEquals(listOf(PauseWhere.TV, PauseWhere.USB), pauseWhereChoices(StorageKind.USB))
+        listOf(StorageKind.SMB, StorageKind.NFS, StorageKind.INTERNAL, StorageKind.NONE).forEach {
+            assertEquals(listOf(PauseWhere.TV), pauseWhereChoices(it))
+            assertEquals(PauseWhere.TV, effectivePauseWhere(PauseWhere.USB, it))
+        }
+        assertEquals(PauseWhere.USB, effectivePauseWhere(PauseWhere.USB, StorageKind.USB))
     }
 
     @Test fun rowKeysAreIdsNotText() {

@@ -34,6 +34,7 @@ import io.github.loopholetv.data.xtream.XTREAM_FORMAT_HLS
 import io.github.loopholetv.data.xtream.XtreamCredentials
 import io.github.loopholetv.phone.PhoneJob
 import io.github.loopholetv.phone.PhoneJobPhase
+import io.github.loopholetv.sync.LinkedTvStatus
 import io.github.loopholetv.player.PlaybackState
 import io.github.loopholetv.player.asSetting
 import io.github.loopholetv.player.parseUdpProxy
@@ -141,6 +142,12 @@ data class SettingsUi(
     val pairedPhones: Int = 0,
     /** Shown on "Forget paired phones" after forgetting them failed; null otherwise. */
     val forgetPhonesError: UiText? = null,
+    /** This TV belongs to a group of linked TVs. */
+    val linked: Boolean = false,
+    /** The other TVs of the group, in the group's order, with how each is doing. */
+    val linkedTvs: List<LinkedTvStatus> = emptyList(),
+    /** Shown on "Unlink this TV" after unlinking failed; null otherwise. */
+    val unlinkError: UiText? = null,
     /** "Test" on the Recordings page. */
     val storageTest: StorageTestUi = StorageTestUi(),
     /** Free space of the chosen storage; null when unknown or none is chosen. */
@@ -175,6 +182,10 @@ fun pairedPhonesText(t: Texts, count: Int): String =
 
 private data class PhoneState(val job: PhoneJob? = null, val paired: Int = 0)
 
+private data class OpsAndPhone(val ops: Ops, val phone: PhoneState, val locks: LockCounts, val link: LinkedState)
+
+private data class LinkedState(val linked: Boolean = false, val tvs: List<LinkedTvStatus> = emptyList())
+
 private data class UpdateAll(val playlistId: Long? = null, val count: Int = 0)
 
 private data class Ops(
@@ -190,6 +201,7 @@ private data class Ops(
     val confirmRemoveSource: Long? = null,
     val maxCatchupDays: Int? = null,
     val forgetPhonesFailed: Boolean = false,
+    val unlinkFailed: Boolean = false,
     val storageTest: StorageTestUi = StorageTestUi(),
     val freeBytes: Long? = null,
     val internalFreeBytes: Long? = null,
@@ -249,6 +261,12 @@ class SettingsViewModel(
     phoneJob: Flow<PhoneJob?> = flowOf(null),
     pairedPhones: Flow<Int> = flowOf(0),
     private val forgetPairedPhones: suspend () -> Unit = {},
+    /** Whether this TV belongs to a group of linked TVs. */
+    linked: Flow<Boolean> = flowOf(false),
+    /** The group's other TVs and how each is doing (SyncService.status). */
+    linkedTvs: Flow<List<LinkedTvStatus>> = flowOf(emptyList()),
+    /** LinkController.unlink: forgets the group and nothing else. */
+    private val unlinkThisTv: suspend () -> Unit = {},
     /** The storage the settings choose, or null when none is set up. */
     private val storageFor: (AppSettings) -> RecordingStorage? = { null },
     private val internalFreeBytes: suspend () -> Long? = { null },
@@ -291,9 +309,11 @@ class SettingsViewModel(
 
     private val phone = combine(phoneJob, pairedPhones) { job, paired -> PhoneState(job, paired) }
 
-    private val opsAndPhone = combine(ops, phone, lockCounts) { o, p, locks -> Triple(o, p, locks) }
+    private val linkState = combine(linked, linkedTvs) { l, tvs -> LinkedState(l, tvs) }
 
-    val state: StateFlow<SettingsUi> = combine(playlists, counts, perPlaylist, opsAndPhone, settings) { list, (channels, vod), epg, (o, phoneNow, locks), opts ->
+    private val opsAndPhone = combine(ops, phone, lockCounts, linkState) { o, p, locks, l -> OpsAndPhone(o, p, locks, l) }
+
+    val state: StateFlow<SettingsUi> = combine(playlists, counts, perPlaylist, opsAndPhone, settings) { list, (channels, vod), epg, (o, phoneNow, locks, linkNow), opts ->
         val names = list.associate { it.id to it.name }
         val rows = list.map {
             val v = vod[it.id] ?: VodCounts()
@@ -325,6 +345,9 @@ class SettingsViewModel(
             updateStatus = o.updateStatus,
             pairedPhones = phoneNow.paired,
             forgetPhonesError = if (o.forgetPhonesFailed) UiText.Res(R.string.settings_forget_phones_failed) else null,
+            linked = linkNow.linked,
+            linkedTvs = linkNow.tvs,
+            unlinkError = if (o.unlinkFailed) UiText.Res(R.string.link_unlink_failed) else null,
             storageTest = o.storageTest,
             freeBytes = o.freeBytes,
             internalFreeBytes = o.internalFreeBytes,
@@ -763,6 +786,40 @@ class SettingsViewModel(
         }
     }
 
+    /** Sets "Keep favourites and My list in step". */
+    fun setSyncEnabled(on: Boolean) = setOption { it.copy(syncEnabled = on) }
+
+    private val unlinkAsk = MutableStateFlow(false)
+
+    /** True while "Unlink this TV?" is waiting for an answer. */
+    val unlinkPrompt: StateFlow<Boolean> = unlinkAsk
+
+    /** Ignored while this TV is not linked. */
+    fun requestUnlink() {
+        if (!state.value.linked) return
+        ops.update { it.copy(unlinkFailed = false) }
+        unlinkAsk.value = true
+    }
+
+    fun cancelUnlink() { unlinkAsk.value = false }
+
+    fun confirmUnlink() {
+        if (!unlinkAsk.value) return
+        unlinkAsk.value = false
+        work.launch {
+            val failed = try {
+                unlinkThisTv()
+                false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Still linked: the row says so.
+                true
+            }
+            ops.update { it.copy(unlinkFailed = failed) }
+        }
+    }
+
     fun checkForUpdatesNow() = checkForUpdatesNow.invoke()
 
     /** A step of the update offered by the last check (Update, Install, ...). */
@@ -848,6 +905,9 @@ class SettingsViewModel(
                     phoneJob = c.phoneJobs.current,
                     pairedPhones = c.settingsStore.pairedCount,
                     forgetPairedPhones = { c.phonePairing.forgetAll() },
+                    linked = c.linkGroupStore.group.map { it != null },
+                    linkedTvs = c.syncService.status(),
+                    unlinkThisTv = { c.linkController.unlink() },
                     storageFor = c.storageFactory::current,
                     internalFreeBytes = { LocalDirStorage.internal(app)?.freeBytes() },
                     permissions = { PermissionStates(canDrawOverlays(app), ignoresBatteryOptimisations(app)) },

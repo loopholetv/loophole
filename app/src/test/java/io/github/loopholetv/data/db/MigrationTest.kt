@@ -9,6 +9,7 @@ import io.github.loopholetv.data.settings.DecoderChoice
 import io.github.loopholetv.data.tmdb.TmdbKind
 import io.github.loopholetv.data.vod.TitleKind
 import io.github.loopholetv.data.vod.VodKind
+import io.github.loopholetv.sync.SyncKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -649,6 +650,58 @@ class MigrationTest {
                     assertEquals(0, it.getInt(1))
                 }
             }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun migrates13To14KeepingData() = runTest {
+        helper.createDatabase(DB, 13).use { v13 ->
+            v13.execSQL("""INSERT INTO playlists (id, name, type, epgUrlsFromSource) VALUES (7, 'Old', 'M3U', '')""")
+            v13.execSQL(
+                """INSERT INTO channels (id, playlistId, `key`, number, name, streamUrl, groupTitle, groupOrder,
+                       sortOrder, catchupCorrectionMinutes, visible, guideNumber, groupRank, epgShiftMinutes,
+                       needsLink)
+                   VALUES (1, 7, 'k', 4, 'Ch', 'http://s.test/1', 'G', 0, 0, 0, 1, 4, 4, 0, 0)""",
+            )
+            v13.execSQL("""INSERT INTO favourites (playlistId, channelKey, position, addedAt) VALUES (7, 'k', 0, 1000)""")
+            v13.execSQL("""INSERT INTO vod_my_list (kind, playlistId, `key`, addedAt) VALUES ('FILM', 7, 'f', 2000)""")
+            v13.execSQL(
+                """INSERT INTO recordings (id, playlistId, channelKey, channelName, title, start, stop,
+                       padBeforeMin, padAfterMin, state, reason, bytes, positionMs, gaps, createdAt)
+                   VALUES (1, 7, 'k', 'Ch', 'Show', 1000, 2000, 0, 0, 'SCHEDULED', 'MANUAL', 0, 0, 0, 500)""",
+            )
+        }
+
+        // Validates the migrated schema against the exported schema 14.json.
+        helper.runMigrationsAndValidate(DB, 14, true, MIGRATION_13_14).close()
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, DB)
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+        try {
+            assertEquals("Old", db.playlistDao().byId(7)!!.name)
+            assertEquals(1, db.rowCount("channels"))
+            assertEquals(1, db.rowCount("favourites"))
+            assertEquals(1, db.rowCount("vod_my_list"))
+            assertEquals(1, db.rowCount("recordings"))
+            assertEquals(0, db.rowCount("sync_marks"))
+            assertEquals(0, db.syncMarkDao().count())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun schema14MatchesTheEntity() = runTest {
+        helper.createDatabase(DB, 14).close()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, DB)
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+        try {
+            val dao = db.syncMarkDao()
+            dao.put(SyncMarkEntity(SyncKind.MY_FILM, "t", "k", true, 5, "n", name = "x", year = 1999, unresolved = true))
+            assertEquals(1L, dao.get(SyncKind.MY_FILM, "t", "k")!!.seq)
+            assertTrue(dao.get(SyncKind.MY_FILM, "t", "k")!!.unresolved)
         } finally {
             db.close()
         }

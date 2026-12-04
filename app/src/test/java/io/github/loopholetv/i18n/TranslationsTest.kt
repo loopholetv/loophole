@@ -17,17 +17,63 @@ import kotlin.math.ceil
  * (in Arabic) arrows that point back.
  */
 class TranslationsTest {
-    private val english = StringsXml.parse(StringsXml.file())
+    private val english = StringsXml.english()
 
     private val translations: Map<String, StringsFile> =
         LANGUAGES.mapNotNull { lang -> StringsXml.file("values-$lang").takeIf { it.isFile }?.let { lang to StringsXml.parse(it) } }.toMap()
 
+    /** English as [lang] is held to: every text, except the pending ones that language does not have yet. */
+    private fun englishFor(lang: String): StringsFile {
+        val tr = translations[lang] ?: return english
+        val notYet = TranslationExceptions.PENDING_TRANSLATION - tr.strings.keys - tr.plurals.keys
+        return StringsFile(english.strings - notYet, english.plurals - notYet, english.untranslatable)
+    }
+
     private fun assertComplete(vararg languages: String) {
         for (lang in languages) {
             val tr = translations[lang] ?: error("values-$lang/strings.xml is missing")
-            assertEquals("$lang: ${tr.strings.size} strings", english.strings.keys, tr.strings.keys)
-            assertEquals("$lang: plurals", english.plurals.keys, tr.plurals.keys)
+            val en = englishFor(lang)
+            assertEquals("$lang: ${tr.strings.size} strings", en.strings.keys, tr.strings.keys)
+            assertEquals("$lang: plurals", en.plurals.keys, tr.plurals.keys)
         }
+    }
+
+    /** The texts of linked TVs and pause live, held to every rule in each of [languages]. */
+    private fun newTextProblems(vararg languages: String): List<String> = buildList {
+        val missingInEnglish = LINKED_TVS_AND_PAUSE_LIVE.filter { it !in english.strings && it !in english.plurals }
+        missingInEnglish.forEach { add("$it is not in English") }
+        for (lang in languages) {
+            val tr = translations[lang] ?: error("values-$lang/strings.xml is missing")
+            fun only(file: StringsFile) = StringsFile(
+                file.strings.filterKeys { it in LINKED_TVS_AND_PAUSE_LIVE },
+                file.plurals.filterKeys { it in LINKED_TVS_AND_PAUSE_LIVE },
+                file.untranslatable,
+            )
+            val en = only(english)
+            val own = only(tr)
+            addAll(sameKeys(en, own).map { "$lang: $it" })
+            addAll(samePlaceholders(lang, en, own).map { "$lang: $it" })
+            addAll(pluralQuantities(lang, own))
+            addAll(noEnglishLeft(lang, en, own).map { "$lang: $it" })
+            addAll(tightStringsFit(en, own, TranslationExceptions.LONGER_THAN_BUDGET[lang].orEmpty()).map { "$lang: $it" })
+        }
+    }
+
+    @Test fun spanishPortugueseItalianHaveTheNewStrings() = assertEquals("", newTextProblems("es", "pt", "it").joinToString("\n"))
+
+    @Test fun frenchGermanDutchHaveTheNewStrings() = assertEquals("", newTextProblems("fr", "de", "nl").joinToString("\n"))
+
+    @Test fun polishTurkishArabicHaveTheNewStrings() = assertEquals("", newTextProblems("pl", "tr", "ar").joinToString("\n"))
+
+    @Test fun allNineLanguagesCompleteNoPendingNames() {
+        assertComplete(*LANGUAGES.toTypedArray())
+        assertEquals(emptySet<String>(), TranslationExceptions.PENDING_TRANSLATION)
+        assertEquals("", newTextProblems(*LANGUAGES.toTypedArray()).joinToString("\n"))
+    }
+
+    @Test fun pendingListIsEmptyForTheRelease() {
+        assertEquals(emptySet<String>(), TranslationExceptions.PENDING_TRANSLATION)
+        assertTrue("English has one file", !StringsXml.file("values", "strings_pending.xml").isFile)
     }
 
     @Test fun spanishPortugueseItalianArePresent() = assertComplete("es", "pt", "it")
@@ -56,16 +102,17 @@ class TranslationsTest {
             addAll(pluralQuantities("en", english))
             addAll(datePatternsParse("en", english, english))
             for ((lang, tr) in translations) {
-                addAll(sameKeys(english, tr).map { "$lang: $it" })
-                addAll(samePlaceholders(lang, english, tr).map { "$lang: $it" })
+                val en = englishFor(lang)
+                addAll(sameKeys(en, tr).map { "$lang: $it" })
+                addAll(samePlaceholders(lang, en, tr).map { "$lang: $it" })
                 addAll(pluralQuantities(lang, tr))
-                addAll(noEnglishLeft(lang, english, tr).map { "$lang: $it" })
-                addAll(tightStringsFit(english, tr, TranslationExceptions.LONGER_THAN_BUDGET[lang].orEmpty()).map { "$lang: $it" })
-                addAll(datePatternsParse(lang, english, tr).map { "$lang: $it" })
+                addAll(noEnglishLeft(lang, en, tr).map { "$lang: $it" })
+                addAll(tightStringsFit(en, tr, TranslationExceptions.LONGER_THAN_BUDGET[lang].orEmpty()).map { "$lang: $it" })
+                addAll(datePatternsParse(lang, en, tr).map { "$lang: $it" })
                 val raw = StringsXml.rawTexts(StringsXml.file("values-$lang").readText())
                 addAll(unescapedApostrophes(raw).map { "$lang: $it" })
                 addAll(strayBidiMarks(raw, if (lang == "ar") TranslationExceptions.ARABIC_BIDI_MARKS else emptySet()).map { "$lang: $it" })
-                if (lang == "ar") addAll(arrowsPointBack(english, tr).map { "ar: $it" })
+                if (lang == "ar") addAll(arrowsPointBack(en, tr).map { "ar: $it" })
             }
         }
         assertEquals("", problems.joinToString("\n"))
@@ -75,10 +122,11 @@ class TranslationsTest {
         val problems = buildList {
             for (lang in LANGUAGES) {
                 val tr = translations[lang] ?: continue
+                val en = englishFor(lang)
                 for (name in TranslationExceptions.SAME_AS_ENGLISH[lang].orEmpty()) {
-                    if (!matchesEnglish(english, tr, name)) add("$lang: $name is allowed to match English but does not")
+                    if (!matchesEnglish(en, tr, name)) add("$lang: $name is allowed to match English but does not")
                 }
-                for (name in staleLongerExceptions(english, tr, TranslationExceptions.LONGER_THAN_BUDGET[lang].orEmpty())) {
+                for (name in staleLongerExceptions(en, tr, TranslationExceptions.LONGER_THAN_BUDGET[lang].orEmpty())) {
                     add("$lang: $name is allowed to be long but fits")
                 }
             }
@@ -91,7 +139,70 @@ class TranslationsTest {
         assertEquals("", problems.joinToString("\n"))
     }
 
-    // Each check catches its fault.
+    /**
+     * The rules the new English texts follow: an area prefix, plurals for counts, the name's suffix
+     * for buttons, tabs and short values, plain text, positional placeholders, every name used, one
+     * section each, and one wording per meaning.
+     */
+    private fun englishRuleProblems(pendingXml: String, mainXml: String, sources: String): List<String> = buildList {
+        val raw = StringsXml.rawTexts(pendingXml)
+        val names = Regex("""<(?:string|plurals) name="([^"]+)"""").findAll(pendingXml).map { it.groupValues[1] }.toList()
+        val mainNames = Regex("""<(?:string|plurals) name="([^"]+)"""").findAll(mainXml).map { it.groupValues[1] }.toSet()
+        val prefixes = listOf("link_", "sync_", "pause_", "settings_")
+        for (name in names.groupBy { it }.filterValues { it.size > 1 }.keys) add("$name appears twice in its section")
+        for (name in names.filter { it in mainNames }) add("$name is in both English files")
+        for (name in names) {
+            if (prefixes.none { name.startsWith(it) }) add("$name has no area prefix")
+            if (!Regex("""R\.(string|plurals)\.$name\b""").containsMatchIn(sources)) add("$name is not used in src/main")
+            for (word in listOf("action", "tab", "value")) {
+                if (Regex("""(^|_)$word(_|${'$'})""").containsMatchIn(name) && !name.endsWith("_$word")) add("$name has `$word` inside, not at the end")
+            }
+        }
+        if (Regex("""<(?:string|item)[^>]*>[^<]*<(?!/)""").containsMatchIn(pendingXml) || "CDATA" in pendingXml) add("markup inside a text")
+        val area = names.indexOfFirst { it.startsWith("pause_") }
+        names.forEachIndexed { i, n -> if (area in 0 until i && !n.startsWith("pause_")) add("$n sits in the pause section") }
+        for ((key, text) in raw) {
+            val name = key.substringBefore('/')
+            val isPlural = '/' in key
+            if (!isPlural && Regex("""%\d+\${'$'}\d*d""").containsMatchIn(text)) add("$name counts but is not a plural")
+            if (isPlural && key.endsWith("/other") && !Regex("""%\d+\${'$'}d""").containsMatchIn(text)) add("$name has no count in its other form")
+            if (Regex("""%(?!\d+\${'$'}[sd]|%)""").containsMatchIn(text)) add("$name has a placeholder without a position")
+            if ('<' in text || '>' in text || '&' in text) add("$name has markup characters")
+            val lower = text.lowercase()
+            val banned = if (name.startsWith("pause_")) listOf("copy", "record") else listOf("pair", "join")
+            for (word in banned) if (word in lower) add("$name says `$word`, another feature's word")
+        }
+    }
+
+    @Test fun newEnglishStringsFollowTheRules() {
+        val main = StringsXml.file().parentFile.parentFile.parentFile
+        val sources = File(main, "java").walkTopDown().filter { it.extension == "kt" }.joinToString("\n") { it.readText() }
+        val all = StringsXml.file().readText()
+        val start = all.indexOf(NEW_TEXTS_START)
+        assertTrue("the section of linked TVs and pause live is missing", start >= 0)
+        val section = "<resources>" + all.substring(start)
+        val problems = englishRuleProblems(section, all.substring(0, start) + "</resources>", sources)
+        assertEquals("", problems.joinToString("\n"))
+    }
+
+    @Test fun englishRulesCatchEachFault() {
+        fun problems(vararg items: String) = englishRuleProblems(
+            "<resources>${items.joinToString("")}</resources>",
+            "<resources><string name=\"settings_title\">Settings</string></resources>",
+            "R.string.link_ok R.string.pause_ok",
+        )
+        assertEquals(emptyList<String>(), problems("""<string name="link_ok">Linked</string>""", """<string name="pause_ok">Pause</string>"""))
+        assertTrue(problems("""<string name="odd_ok">x</string>""").any { "area prefix" in it })
+        assertTrue(problems("""<string name="link_unused">x</string>""").any { "not used" in it })
+        assertTrue(problems("""<string name="link_ok">%1${'$'}d tries</string>""").any { "not a plural" in it })
+        assertTrue(problems("""<string name="link_ok">%s</string>""").any { "without a position" in it })
+        assertTrue(problems("""<string name="link_ok_action_x">x</string>""").any { "inside" in it })
+        assertTrue(problems("""<string name="link_ok">Paired</string>""").any { "another feature" in it })
+        assertTrue(problems("""<string name="pause_ok">Keeps a copy</string>""").any { "another feature" in it })
+        assertTrue(problems("""<string name="link_ok"><b>x</b></string>""").any { "markup" in it })
+        assertTrue(problems("""<string name="settings_title">x</string>""").any { "both English files" in it })
+        assertTrue(problems("""<string name="pause_ok">x</string><string name="link_ok">y</string>""").any { "pause section" in it })
+    }
 
     private val base = xml(
         """<string name="settings_title">Settings</string>""",
@@ -244,6 +355,72 @@ class TranslationsTest {
     }
 
     private companion object {
+        /** Where the English texts of linked TVs and pause live begin in `values/strings.xml`. */
+        const val NEW_TEXTS_START = "<!-- Linked TVs -->"
+
+        /** The texts of linked TVs and pause live, which every language translates. */
+        val LINKED_TVS_AND_PAUSE_LIVE: Set<String> = setOf(
+            "link_this_tv_action",
+            "link_update_other_tv",
+            "link_linked_value",
+            "link_prompt",
+            "link_leave_group",
+            "link_enter_code",
+            "link_wrong_code",
+            "link_working",
+            "link_done",
+            "link_failed_cancelled",
+            "link_failed_expired",
+            "link_failed_wrong_codes",
+            "link_failed_offline",
+            "link_failed_older_version",
+            "link_failed_busy",
+            "link_wants_to_link",
+            "link_show_code_action",
+            "link_not_now_action",
+            "link_other_will_leave",
+            "link_failed_declined",
+            "link_failed_throttled",
+            "link_waiting_other_tv",
+            "settings_section_linked_tvs",
+            "sync_switch_label",
+            "sync_state_in_step",
+            "sync_state_offline",
+            "sync_state_off",
+            "sync_state_checking",
+            "sync_state_needs_update",
+            "sync_just_now",
+            "sync_minutes_ago",
+            "sync_hours_ago",
+            "sync_days_ago",
+            "link_another_action",
+            "link_unlink_action",
+            "link_unlink_confirm_action",
+            "link_unlink_prompt",
+            "link_unlink_failed",
+            "link_not_linked_hint",
+            "pause_live",
+            "pause_live_hint",
+            "pause_how_far",
+            "pause_where",
+            "pause_window_ten_value",
+            "pause_window_twenty_value",
+            "pause_window_thirty_value",
+            "pause_where_tv_value",
+            "pause_where_usb_value",
+            "pause_minutes_value",
+            "pause_cost_line",
+            "pause_cost_line_free",
+            "pause_not_enough_space",
+            "pause_off_for_now",
+            "pause_limit_reached",
+            "pause_unavailable_here",
+            "pause_quick_tile",
+            "pause_unavailable_value",
+            "pause_off_value",
+            "pause_behind_live",
+        )
+
         /** Every translation the app ships, as `values-<tag>`. */
         val LANGUAGES = listOf("es", "fr", "de", "it", "pt", "nl", "pl", "tr", "ar")
 

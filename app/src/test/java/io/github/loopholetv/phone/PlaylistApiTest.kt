@@ -135,6 +135,11 @@ class PlaylistApiTest {
             afterEnabledGate.await()
             calls += "afterEnabled $id"
         },
+        rename = { id, name ->
+            calls += "rename $id $name"
+            stored[id] = stored.getValue(id).copy(name = name)
+        },
+        isUploaded = { url, id -> url == UPLOADED_PATH && id == 4L },
         delete = { id ->
             repoLock.withLock {
                 calls += "delete $id"
@@ -439,6 +444,47 @@ class PlaylistApiTest {
     }
 
     private companion object {
+        const val UPLOADED_PATH = "/data/files/playlist-uploads/4.m3u"
         val anyJson = Moshi.Builder().build().adapter(Any::class.java)
+    }
+
+    private fun eventually(check: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!check()) {
+            check(System.currentTimeMillis() < end) { "timed out" }
+            Thread.sleep(10)
+        }
+    }
+
+    @Test fun uploadedPlaylistCanRefreshRenameToggleDelete() {
+        stored[4] = PlaylistEntity(
+            id = 4, name = "Sent file", type = PlaylistType.M3U_FILE, url = UPLOADED_PATH,
+            xtreamServer = null, xtreamUser = null, xtreamPass = null,
+            epgUrlsFromSource = "", manualEpgUrl = null, lastRefreshedAt = null, lastError = null,
+        )
+        @Suppress("UNCHECKED_CAST")
+        val list = anyJson.fromJson(get("/api/playlists").second) as List<Map<String, Any?>>
+        // Only a file this TV holds for the phone is marked; no path is ever sent.
+        assertEquals(listOf(4L), list.filter { it["uploaded"] == true }.map { it.num("id") })
+        assertEquals(false, list.single { it.num("id") == 3L }["uploaded"])
+        assertFalse(get("/api/playlists").second.contains("playlist-uploads"))
+
+        val refresh = postFor("/api/playlists/4/refresh")
+        assertEquals(202, refresh.first)
+        awaitJob { it["phase"] == "done" }
+        assertTrue(calls.contains("refresh 4"))
+
+        assertEquals(200 to """{"name":"Renamed"}""", postFor("/api/playlists/4/rename", """{"name":"  Renamed  "}"""))
+        assertTrue(calls.contains("rename 4 Renamed"))
+        assertEquals(400, postFor("/api/playlists/4/rename", """{"name":"   "}""").first)
+        assertEquals(400, postFor("/api/playlists/4/rename", """{"other":1}""").first)
+
+        assertEquals(200 to """{"enabled":false}""", postFor("/api/playlists/4/enabled", """{"enabled":false}"""))
+        eventually { calls.contains("enabled 4 false") }
+
+        assertEquals(200, postFor("/api/playlists/4/delete").first)
+        eventually { stored[4] == null }
+        // Once it is gone, renaming it finds nothing.
+        assertEquals(404, postFor("/api/playlists/4/rename", """{"name":"x"}""").first)
     }
 }

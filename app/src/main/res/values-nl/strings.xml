@@ -6,6 +6,8 @@
     Stop casting = Stop met casten; Join cast = Meekijken (met een cast); Casting = Casten; Copy setup = Instellingen kopiëren; Backup = Back-up; Rewind = Terugspoelen;
     Fast-forward = Vooruitspoelen; Back (afstandsbediening) = Terug; Previous channel = Vorige zender;
     Companion = Telefoon (telefoonpagina); Stream = stream.
+    Verbonden tv's (link/linked TV) = verbinden / verbonden / "Verbinding verbreken" (nooit "koppelen" = telefoon, nooit "casten"); in step = gelijk (houden);
+    Pause live = Live-tv pauzeren / Pauze; buffer = buffer (op schijf, niet "opname"); behind live = achter live; group (gekoppelde tv's): geen zelfstandig naamwoord; omschrijven met 'tv's waarmee hij verbonden is' (niet 'groep' = zendergroep, niet 'set' = tv-set).
 -->
 <resources>
     <!-- Languages -->
@@ -1015,4 +1017,84 @@
     <string name="format_size_gb">%1$s GB</string>
     <string name="format_size_mb">%1$s MB</string>
     <string name="format_size_kb">%1$s KB</string>
+    <!-- Linked TVs -->
+    <string name="link_this_tv_action">Deze tv verbinden</string>
+    <string name="link_update_other_tv">Werk Loophole op die tv bij om te verbinden</string>
+    <string name="link_linked_value">Verbonden</string>
+    <string name="link_prompt">%1$s verbinden met %2$s? Ze delen favorieten en Mijn lijst, en met één telefoonpagina bereik je beide.</string>
+    <string name="link_leave_group">Deze tv verlaat de tv\'s waarmee hij nu verbonden is.</string>
+    <string name="link_enter_code">Voer de code in die op %1$s staat</string>
+    <plurals name="link_wrong_code">
+        <item quantity="one">Verkeerde code. Nog %1$d poging.</item>
+        <item quantity="other">Verkeerde code. Nog %1$d pogingen.</item>
+    </plurals>
+    <string name="link_working">Verbinden…</string>
+    <string name="link_done">Verbonden met %1$s.</string>
+    <string name="link_failed_cancelled">Verbinden geannuleerd.</string>
+    <string name="link_failed_expired">De code is verlopen. Probeer het opnieuw.</string>
+    <string name="link_failed_wrong_codes">Te veel verkeerde codes. Verbinden geannuleerd.</string>
+    <string name="link_failed_offline">Die tv is niet bereikbaar.</string>
+    <string name="link_failed_older_version">Die tv heeft een oudere versie van Loophole.</string>
+    <string name="link_failed_busy">Die tv is bezig. Probeer het zo meteen opnieuw.</string>
+    <string name="link_wants_to_link">%1$s wil verbinden met deze tv</string>
+    <string name="link_show_code_action">Code tonen</string>
+    <string name="link_not_now_action">Niet nu</string>
+    <string name="link_other_will_leave">Die tv is al met andere tv\'s verbonden en verbreekt die verbindingen. Voer de code opnieuw in om door te gaan.</string>
+    <string name="link_failed_declined">Die tv zei: niet nu.</string>
+    <string name="link_failed_throttled">Te veel pogingen. Probeer het over een paar minuten opnieuw.</string>
+    <string name="link_waiting_other_tv">Wachten op de andere tv…</string>
+    <string name="settings_section_linked_tvs">Verbonden tv\'s</string>
+    <string name="sync_switch_label">Favorieten en Mijn lijst op alle tv\'s gelijk houden</string>
+    <string name="sync_state_in_step">Overal gelijk</string>
+    <string name="sync_state_offline">Offline (Loophole gesloten)</string>
+    <string name="sync_state_off">Uit</string>
+    <string name="sync_state_checking">Controleren…</string>
+    <string name="sync_state_needs_update">Update nodig</string>
+    <string name="sync_just_now">Zojuist</string>
+    <plurals name="sync_minutes_ago">
+        <item quantity="one">%1$d minuut geleden</item>
+        <item quantity="other">%1$d minuten geleden</item>
+    </plurals>
+    <plurals name="sync_hours_ago">
+        <item quantity="one">%1$d uur geleden</item>
+        <item quantity="other">%1$d uur geleden</item>
+    </plurals>
+    <plurals name="sync_days_ago">
+        <item quantity="one">%1$d dag geleden</item>
+        <item quantity="other">%1$d dagen geleden</item>
+    </plurals>
+    <string name="link_another_action">Nog een tv verbinden</string>
+    <string name="link_unlink_action">Verbinding met deze tv verbreken</string>
+    <string name="link_unlink_confirm_action">Verbreken</string>
+    <string name="link_unlink_prompt">Verbinding met deze tv verbreken? Hij deelt dan geen favorieten en Mijn lijst meer met de andere tv\'s. Er wordt niets verwijderd.</string>
+    <string name="link_unlink_failed">De verbinding met deze tv verbreken is niet gelukt.</string>
+    <string name="link_not_linked_hint">Deze tv is niet verbonden. Verbind hem met een andere tv om favorieten en Mijn lijst te delen en beide via één telefoonpagina te bereiken.</string>
+
+    <!-- Pause live TV -->
+    <string name="pause_live">Live-tv pauzeren</string>
+    <string name="pause_live_hint">Pauzeer en spoel terug op zenders zonder terugkijken. Hiervoor wordt een buffer van wat je kijkt op schijf bewaard.</string>
+    <string name="pause_how_far">Hoever terug</string>
+    <string name="pause_where">Buffer bewaren op</string>
+    <string name="pause_window_ten_value">10 minuten</string>
+    <string name="pause_window_twenty_value">20 minuten</string>
+    <string name="pause_window_thirty_value">30 minuten</string>
+    <string name="pause_where_tv_value">Deze tv</string>
+    <string name="pause_where_usb_value">USB-schijf</string>
+    <plurals name="pause_minutes_value">
+        <item quantity="one">%1$d minuut</item>
+        <item quantity="other">%1$d minuten</item>
+    </plurals>
+    <string name="pause_cost_line">Ongeveer %1$s voor %2$s bij %3$s Mbps.</string>
+    <string name="pause_cost_line_free">Ongeveer %1$s voor %2$s bij %3$s Mbps. Vrij: %4$s.</string>
+    <string name="pause_not_enough_space">Niet genoeg vrije ruimte om hier te pauzeren. Maak ruimte vrij of gebruik een USB-schijf in Instellingen.</string>
+    <string name="pause_off_for_now">Pauzeren staat nu uit.</string>
+    <string name="pause_limit_reached">Pauzelimiet bereikt.</string>
+    <string name="pause_unavailable_here">Pauzeren is op deze zender niet mogelijk.</string>
+    <string name="pause_quick_tile">Pauze</string>
+    <string name="pause_unavailable_value">Niet op deze zender</string>
+    <string name="pause_off_value">Nu uit</string>
+    <plurals name="pause_behind_live">
+        <item quantity="one">%1$d min achter live</item>
+        <item quantity="other">%1$d min achter live</item>
+    </plurals>
 </resources>

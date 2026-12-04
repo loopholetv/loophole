@@ -6,6 +6,13 @@ package io.github.loopholetv.i18n
  */
 object TranslationExceptions {
     /**
+     * English text that has no translation yet in at least one language; a language that does not
+     * have a listed name is not held to it. Empty for a release: [TranslationsTest] fails otherwise,
+     * so nothing ships untranslated unnoticed.
+     */
+    val PENDING_TRANSLATION: Set<String> = emptySet()
+
+    /**
      * Strings that are rightly the same as English in a language, each language with the reason on
      * the line above it: product and technical terms, words the language itself uses as they are,
      * and wording that reads the same ("%1$s film", "Version %1$s"). A plural is allowed one
@@ -68,6 +75,13 @@ object TranslationExceptions {
             "parental_films_count/other",
             "parental_unlock_minutes_value/one",
             "parental_unlock_minutes_value/other",
+            // Pause, and minutes written as French writes them.
+            "pause_window_ten_value",
+            "pause_window_twenty_value",
+            "pause_window_thirty_value",
+            "pause_quick_tile",
+            "pause_minutes_value/one",
+            "pause_minutes_value/other",
         ),
         // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Decoder, Hardware, Software, Zoom, Info, Host, Export) and words German uses as they are (Auto, Audio, Video, Live, Name, Genre, Playlist, Stereo, Mono, Normal, Filter, Download, Pause, Stop).
         "de" to setOf(
@@ -108,6 +122,8 @@ object TranslationExceptions {
             "manage_sort_name_value",
             "manage_guide_filter",
             "files_download_root",
+            // Pause is German too.
+            "pause_quick_tile",
         ),
         // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Decoder, Hardware, Software, Zoom, Info, Host, User agent) and words Italian uses as they are (Auto, Audio, Video, Account, Password, Playlist, Stereo, Mono, Download, Stop); film is spelled the same.
         "it" to setOf(
@@ -286,6 +302,8 @@ object TranslationExceptions {
             "settings_theme_dark_teal_value",
             "settings_same_as_default_value",
             "settings_action_sleep_timer_value",
+            // Values: shown beside the row's label, or under it when longer than a short value, and cut with an ellipsis past their column (LongTextFitTest).
+            "pause_off_value",
         ),
         "fr" to setOf(
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
@@ -334,6 +352,9 @@ object TranslationExceptions {
             "settings_action_sleep_timer_value",
             "settings_action_page_up_value",
             "settings_action_back_to_now_value",
+            // Buttons: a button grows to its text and then wraps to a second line (LongTextFitTest).
+            "link_show_code_action",
+            "link_not_now_action",
         ),
         "de" to setOf(
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
@@ -359,6 +380,11 @@ object TranslationExceptions {
             "common_not_set_value",
             "settings_action_back_to_now_value",
             "manage_sort_custom_value",
+            // Buttons: a button grows to its text and then wraps to a second line (LongTextFitTest).
+            "link_this_tv_action",
+            "link_another_action",
+            // Values: shown beside the row's label, or under it when longer than a short value, and cut with an ellipsis past their column (LongTextFitTest).
+            "pause_where_tv_value",
         ),
         "it" to setOf(
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
@@ -379,6 +405,8 @@ object TranslationExceptions {
             "settings_action_sleep_timer_value",
             "settings_action_next_day_value",
             "cast_status_casting_value",
+            // Values: shown beside the row's label, or under it when longer than a short value, and cut with an ellipsis past their column (LongTextFitTest).
+            "pause_off_value",
         ),
         "pt" to setOf(
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
@@ -398,6 +426,8 @@ object TranslationExceptions {
         "nl" to setOf(
             // Values: shown beside the row's label, or under it when longer than a short value, and cut with an ellipsis past their column (LongTextFitTest).
             "common_not_set_value",
+            // Buttons: a button grows to its text and then wraps to a second line (LongTextFitTest).
+            "link_unlink_action",
         ),
         "pl" to setOf(
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
@@ -420,6 +450,11 @@ object TranslationExceptions {
             "settings_key_skip_back_value",
             "settings_key_skip_forward_value",
             "manage_tag_renamed_value",
+            // Buttons: a button grows to its text and then wraps to a second line (LongTextFitTest).
+            "link_this_tv_action",
+            "link_another_action",
+            "link_unlink_action",
+            "link_unlink_confirm_action",
         ),
         "tr" to setOf(
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
@@ -436,12 +471,17 @@ object TranslationExceptions {
             "player_aspect_zoom_value",
             "settings_action_sleep_timer_value",
             "manage_tag_renamed_value",
+            // Buttons: a button grows to its text and then wraps to a second line (LongTextFitTest).
+            "link_unlink_action",
+            "link_unlink_confirm_action",
         ),
         "ar" to setOf(
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
             "record_retry_action",
             "cast_join_action",
             "manage_rename_group_action",
+            // Buttons: a button grows to its text and then wraps to a second line (LongTextFitTest).
+            "link_unlink_action",
         ),
     )
 

@@ -6,6 +6,8 @@ import io.github.loopholetv.data.net.UserAgents
 import io.github.loopholetv.i18n.inLocale
 import io.github.loopholetv.data.tmdb.KeyStatus
 import io.github.loopholetv.i18n.EnglishTexts
+import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.sync.LinkedTvState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -27,6 +29,33 @@ class SettingsTextsTest {
 
     @Test fun settingsSectionIsCalledCompanion() {
         assertEquals("Companion", EnglishTexts.get(SettingsPage.Phone.titleRes()))
+    }
+
+    @Test fun linkedTvsSectionTitle() {
+        assertEquals("Linked TVs", EnglishTexts.get(SettingsPage.LinkedTvs.titleRes()))
+        assertEquals(SettingsPage.LinkedTvs, SettingsPage.fromKey(SettingsPage.LinkedTvs.key))
+    }
+
+    @Test fun linkedTvStatesInEnglish() {
+        assertEquals("In step", EnglishTexts.get(LinkedTvState.IN_STEP.labelRes))
+        assertEquals("Offline (Loophole closed)", EnglishTexts.get(LinkedTvState.OFFLINE.labelRes))
+        assertEquals("Off", EnglishTexts.get(LinkedTvState.OFF.labelRes))
+        assertEquals("Checking…", EnglishTexts.get(LinkedTvState.CHECKING.labelRes))
+        assertEquals("Needs an update", EnglishTexts.get(LinkedTvState.NEEDS_UPDATE.labelRes))
+    }
+
+    @Test fun lastSyncedReadsAsAgoInEnglish() {
+        val now = 10_000_000_000L
+        fun ago(ms: Long) = syncedAgoText(now, now - ms).resolve(EnglishTexts)
+        assertEquals("Just now", ago(0))
+        assertEquals("Just now", ago(59_000))
+        assertEquals("Just now", ago(-5_000))
+        assertEquals("1 minute ago", ago(60_000))
+        assertEquals("59 minutes ago", ago(59 * 60_000L))
+        assertEquals("1 hour ago", ago(3_600_000L))
+        assertEquals("23 hours ago", ago(23 * 3_600_000L))
+        assertEquals("1 day ago", ago(24 * 3_600_000L))
+        assertEquals("12 days ago", ago(12 * 24 * 3_600_000L))
     }
 
     @Test fun sectionTitlesInEnglish() {

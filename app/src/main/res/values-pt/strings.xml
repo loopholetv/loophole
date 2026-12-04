@@ -6,6 +6,7 @@
     Settings = Configurações · Live = Ao vivo · PIN = PIN · Casting = Transmissão (transmitir, só para cast) · Stream = stream
     Stop casting = Parar transmissão · Copy setup = Copiar configuração · Backup = Backup
     Group = Grupo · Programme = Programa · Show = Série · Storage = Armazenamento
+    Link/linked TV = Vincular/TV vinculada (nunca "transmitir" nem "pareado") · In step = Iguais (em todas as TVs) · Pause live = Pausar TV ao vivo · Buffer (pausa) = buffer · Behind live = atrás do ao vivo · Link group = conjunto (não "Grupo" de canais)
 -->
 <resources>
     <!-- Languages -->
@@ -1050,4 +1051,89 @@
     <string name="format_size_gb">%1$s GB</string>
     <string name="format_size_mb">%1$s MB</string>
     <string name="format_size_kb">%1$s KB</string>
+    <!-- Linked TVs -->
+    <string name="link_this_tv_action">Vincular esta TV</string>
+    <string name="link_update_other_tv">Atualize o Loophole naquela TV para vinculá-la</string>
+    <string name="link_linked_value">Vinculada</string>
+    <string name="link_prompt">Vincular %1$s a %2$s? Elas vão compartilhar favoritos e Minha lista, e uma só página do celular vai alcançar as duas.</string>
+    <string name="link_leave_group">Esta TV vai sair do conjunto atual.</string>
+    <string name="link_enter_code">Digite o código exibido em %1$s</string>
+    <plurals name="link_wrong_code">
+        <item quantity="one">Código incorreto. Resta %1$d tentativa.</item>
+        <item quantity="many">Código incorreto. Restam %1$d tentativas.</item>
+        <item quantity="other">Código incorreto. Restam %1$d tentativas.</item>
+    </plurals>
+    <string name="link_working">Vinculando…</string>
+    <string name="link_done">Vinculada a %1$s.</string>
+    <string name="link_failed_cancelled">Vinculação cancelada.</string>
+    <string name="link_failed_expired">O código expirou. Tente de novo.</string>
+    <string name="link_failed_wrong_codes">Muitos códigos incorretos. Vinculação cancelada.</string>
+    <string name="link_failed_offline">Não foi possível alcançar aquela TV.</string>
+    <string name="link_failed_older_version">Aquela TV está com uma versão mais antiga do Loophole.</string>
+    <string name="link_failed_busy">Aquela TV está ocupada. Tente de novo em instantes.</string>
+    <string name="link_wants_to_link">%1$s quer se vincular a esta TV</string>
+    <string name="link_show_code_action">Mostrar código</string>
+    <string name="link_not_now_action">Agora não</string>
+    <string name="link_other_will_leave">Aquela TV está em outro conjunto e vai sair dele. Digite o código de novo para continuar.</string>
+    <string name="link_failed_declined">Aquela TV recusou por agora.</string>
+    <string name="link_failed_throttled">Muitas tentativas. Tente de novo em alguns minutos.</string>
+    <string name="link_waiting_other_tv">Aguardando a outra TV…</string>
+    <string name="settings_section_linked_tvs">TVs vinculadas</string>
+    <string name="sync_switch_label">Manter favoritos e Minha lista iguais em todas as TVs</string>
+    <string name="sync_state_in_step">Iguais</string>
+    <string name="sync_state_offline">Offline (Loophole fechado)</string>
+    <string name="sync_state_off">Desativado</string>
+    <string name="sync_state_checking">Verificando…</string>
+    <string name="sync_state_needs_update">Precisa de atualização</string>
+    <string name="sync_just_now">Agora mesmo</string>
+    <plurals name="sync_minutes_ago">
+        <item quantity="one">há %1$d minuto</item>
+        <item quantity="many">há %1$d minutos</item>
+        <item quantity="other">há %1$d minutos</item>
+    </plurals>
+    <plurals name="sync_hours_ago">
+        <item quantity="one">há %1$d hora</item>
+        <item quantity="many">há %1$d horas</item>
+        <item quantity="other">há %1$d horas</item>
+    </plurals>
+    <plurals name="sync_days_ago">
+        <item quantity="one">há %1$d dia</item>
+        <item quantity="many">há %1$d dias</item>
+        <item quantity="other">há %1$d dias</item>
+    </plurals>
+    <string name="link_another_action">Vincular outra TV</string>
+    <string name="link_unlink_action">Desvincular esta TV</string>
+    <string name="link_unlink_confirm_action">Desvincular</string>
+    <string name="link_unlink_prompt">Desvincular esta TV? Ela deixa de compartilhar favoritos e Minha lista com as outras TVs. Nada é excluído.</string>
+    <string name="link_unlink_failed">Não foi possível desvincular esta TV.</string>
+    <string name="link_not_linked_hint">Esta TV não está vinculada. Vincule esta TV a outra para compartilhar favoritos e Minha lista e para alcançar as duas por uma só página do celular.</string>
+    <!-- Pause live TV -->
+    <string name="pause_live">Pausar TV ao vivo</string>
+    <string name="pause_live_hint">Permite pausar e retroceder canais sem replay. Mantém no disco um buffer do que você está assistindo.</string>
+    <string name="pause_how_far">Até quanto voltar</string>
+    <string name="pause_where">Manter o buffer em</string>
+    <string name="pause_window_ten_value">10 minutos</string>
+    <string name="pause_window_twenty_value">20 minutos</string>
+    <string name="pause_window_thirty_value">30 minutos</string>
+    <string name="pause_where_tv_value">Esta TV</string>
+    <string name="pause_where_usb_value">Unidade USB</string>
+    <plurals name="pause_minutes_value">
+        <item quantity="one">%1$d minuto</item>
+        <item quantity="many">%1$d minutos</item>
+        <item quantity="other">%1$d minutos</item>
+    </plurals>
+    <string name="pause_cost_line">Cerca de %1$s para %2$s a %3$s Mbps.</string>
+    <string name="pause_cost_line_free">Cerca de %1$s para %2$s a %3$s Mbps. Livre: %4$s.</string>
+    <string name="pause_not_enough_space">Não há espaço livre suficiente para pausar aqui. Libere espaço ou use uma unidade USB em Configurações.</string>
+    <string name="pause_off_for_now">A pausa está desativada por enquanto.</string>
+    <string name="pause_limit_reached">Limite de pausa atingido.</string>
+    <string name="pause_unavailable_here">A pausa não está disponível neste canal.</string>
+    <string name="pause_quick_tile">Pausar</string>
+    <string name="pause_unavailable_value">Não neste canal</string>
+    <string name="pause_off_value">Desativado</string>
+    <plurals name="pause_behind_live">
+        <item quantity="one">%1$d min atrás do ao vivo</item>
+        <item quantity="many">%1$d min atrás do ao vivo</item>
+        <item quantity="other">%1$d min atrás do ao vivo</item>
+    </plurals>
 </resources>

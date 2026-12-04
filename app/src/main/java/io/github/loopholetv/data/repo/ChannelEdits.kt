@@ -25,7 +25,12 @@ val SHIFT_CHOICES: List<Int> = (-24..24).map { it * SHIFT_STEP_MINUTES }
  * The user's channel, group and playlist edits. Each call is one transaction: it writes the pref
  * row (deleting it once it holds no edit) and re-derives what the edit changes through [overlay].
  */
-class ChannelEdits(private val db: AppDatabase, private val overlay: ChannelOverlay) {
+class ChannelEdits(
+    private val db: AppDatabase,
+    private val overlay: ChannelOverlay,
+    /** Told the playlist id after a playlist was turned on, outside the transaction; a failure in it is ignored. */
+    private val onEnabled: suspend (Long) -> Unit = {},
+) {
     private val channelPrefs = db.channelPrefsDao()
     private val groupPrefs = db.groupPrefsDao()
     private val overlayDao = db.overlayDao()
@@ -229,10 +234,20 @@ class ChannelEdits(private val db: AppDatabase, private val overlay: ChannelOver
     }
 
     /** Turns a playlist on or off: its channels' visibility and every playlist's numbers follow. */
-    suspend fun setPlaylistEnabled(playlistId: Long, enabled: Boolean) = db.withTransaction {
-        db.playlistDao().setEnabled(playlistId, enabled)
-        overlay.applyPlaylist(playlistId)
-        overlay.renumber()
+    suspend fun setPlaylistEnabled(playlistId: Long, enabled: Boolean) {
+        db.withTransaction {
+            db.playlistDao().setEnabled(playlistId, enabled)
+            overlay.applyPlaylist(playlistId)
+            overlay.renumber()
+        }
+        if (!enabled) return
+        try {
+            onEnabled(playlistId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A listener failure must not fail the edit.
+        }
     }
 
     // --- internals ---

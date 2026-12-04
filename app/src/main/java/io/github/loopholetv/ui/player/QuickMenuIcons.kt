@@ -16,6 +16,7 @@ private fun pathFor(item: QuickItem): String = when (item) {
     // Swap arrows: back and forth between two channels.
     QuickItem.PREVIOUS ->
         "M6.99,11L3,15l3.99,4v-3H14v-2H6.99v-3zM21,9l-3.99,-4v3H10v2h7.01v3L21,9z"
+    QuickItem.PAUSE -> "M6 19h4V5H6v14zm8-14v14h4V5h-4z" // not UI text
     QuickItem.START_OVER ->
         "M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8 -3.58,-8 -8,-8z" // not UI text
     QuickItem.VIDEO ->

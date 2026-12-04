@@ -256,4 +256,13 @@ class HlsRecorderTest {
         assertEquals(RecordOutcome.Finished(4000, 0), result)
         assertTrue(segs(0, 1, 2, 3).contentEquals(out.toByteArray()))
     }
+
+    @Test fun aPlaylistWithNothingNewIsNotRecordedAgainOrCountedAsAGap() = runTest {
+        playlists["/live.m3u8"] = mutableListOf(media(0, 2), media(0, 2), media(0, 3, end = true))
+        for (i in 0..3) files["/s$i.ts"] = seg(i)
+        val result = run()
+        assertEquals(RecordOutcome.Finished(4000, 0), result)
+        assertTrue(segs(0, 1, 2, 3).contentEquals(out.toByteArray()))
+        for (i in 0..3) assertEquals("segment $i", 1, hits["/s$i.ts"]!!.get())
+    }
 }

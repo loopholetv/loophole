@@ -124,10 +124,12 @@ data class PlayerKeyState(
     val archiveFailed: Boolean,
     /** The catch-up seek bar shows (it can outlive the overlay while paused). */
     val barVisible: Boolean = false,
+    /** The channel plays kept on disk: it can be rewound and paused without catch-up. */
+    val buffered: Boolean = false,
 )
 
 /** [PlayerKeyState] for this screen. */
-internal fun PlayerUi.keyState(catchupActive: Boolean, archiveFailed: Boolean, barVisible: Boolean) = PlayerKeyState(
+internal fun PlayerUi.keyState(catchupActive: Boolean, archiveFailed: Boolean, barVisible: Boolean, buffered: Boolean = false) = PlayerKeyState(
     overlayVisible = overlayVisible,
     bannerVisible = bannerVisible,
     numberEntry = numberEntry != null,
@@ -136,6 +138,7 @@ internal fun PlayerUi.keyState(catchupActive: Boolean, archiveFailed: Boolean, b
     catchupActive = catchupActive,
     archiveFailed = archiveFailed,
     barVisible = barVisible,
+    buffered = buffered,
 )
 
 /** Carries out the key routes that are not catch-up ones (see [PlayerCatchup.perform]). */
@@ -218,7 +221,7 @@ fun routePlayerKey(s: PlayerKeyState, keyCode: Int, remote: RemoteSettings): Pla
                 // The archive's error card: Left/Right move between Try again and Watch live.
                 s.archiveFailed -> PlayerKeyRoute.Pass
                 s.catchupActive -> if (remote.leftRightSeek) PlayerKeyRoute.Seek(if (back) -1 else 1) else PlayerKeyRoute.Pass
-                back && remote.leftRewindsLive && s.hasCatchup -> PlayerKeyRoute.RewindLive
+                back && remote.leftRewindsLive && (s.hasCatchup || s.buffered) -> PlayerKeyRoute.RewindLive
                 else -> PlayerKeyRoute.Pass
             }
         }
@@ -237,7 +240,7 @@ private fun boundRoute(s: PlayerKeyState, action: PlayerAction, remote: RemoteSe
     PlayerAction.REWIND -> when {
         s.catchupActive -> if (remote.mediaKeysSeek) PlayerKeyRoute.Seek(-1) else PlayerKeyRoute.Pass
         !remote.rwRewindsLive -> PlayerKeyRoute.Pass
-        s.hasCatchup -> PlayerKeyRoute.RewindLive
+        s.hasCatchup || s.buffered -> PlayerKeyRoute.RewindLive
         else -> PlayerKeyRoute.NoCatchup
     }
     PlayerAction.FAST_FORWARD ->

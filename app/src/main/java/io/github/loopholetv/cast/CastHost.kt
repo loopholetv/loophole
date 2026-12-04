@@ -12,21 +12,16 @@ import io.github.loopholetv.cast.relay.TsReader
 import io.github.loopholetv.cast.relay.TsRelay
 import io.github.loopholetv.data.net.UserAgents
 import io.github.loopholetv.player.ResolvedStream
-import io.github.loopholetv.player.SWITCH_RETRY_HTTP_CODES
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,9 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Call
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
 
 /** One cast run by this TV. [token] is the secret in every relay path; [toString] leaves it out. */
@@ -134,19 +127,6 @@ class CastHost(
         val events = Channel<CastEvent>(EVENT_BUFFER)
     }
 
-    private enum class Kind { TS, HLS, UNSUPPORTED }
-
-    private sealed interface Probe {
-        /** A body still being received: TS keeps reading it, anything else is closed. */
-        class Opened(val response: Response, val call: Call, val kind: Kind) : Probe
-
-        /** An HLS entry playlist, read whole so the relay doesn't request the link again. */
-        class Playlist(val prefetched: HlsRelay.Prefetched) : Probe
-
-        /** [answered]: the provider itself sent [code], rather than this TV failing to reach it. */
-        class Refused(val code: Int, val answered: Boolean = false) : Probe
-    }
-
     private val lock = Any()
     private val switching = Mutex()
 
@@ -164,16 +144,20 @@ class CastHost(
     private val followerReaders = HashMap<String, TsReader>()
     private var heartbeat: Job? = null
 
-    @Volatile private var probing: Call? = null
+    private val feed = UpstreamFeed(upstreamHttp)
 
-    /** Runs in [probe] just before its call is published for [stop] to cancel. */
-    @VisibleForTesting @Volatile internal var beforePublish: (() -> Unit)? = null
+    /** Runs in the probe just before its call is published for [stop] to cancel. */
+    @VisibleForTesting internal var beforePublish: (() -> Unit)?
+        get() = feed.beforePublish
+        set(value) { feed.beforePublish = value }
 
     /** Runs in [stop] once the session has ended, before the upstream is released. */
     @VisibleForTesting @Volatile internal var onStopping: (suspend () -> Unit)? = null
 
     /** Runs on IO as a probe finishes, before the opening coroutine resumes. */
-    @VisibleForTesting @Volatile internal var onProbed: (() -> Unit)? = null
+    @VisibleForTesting internal var onProbed: (() -> Unit)?
+        get() = feed.onProbed
+        set(value) { feed.onProbed = value }
 
     private val _active = MutableStateFlow<CastSession?>(null)
     val active: StateFlow<CastSession?> = _active.asStateFlow()
@@ -236,7 +220,7 @@ class CastHost(
         } ?: return
         onStopping?.invoke()
         // An open still waiting for the provider gives up now instead of holding the switch.
-        probing?.cancel()
+        feed.cancelProbe()
         switching.withLock { releaseCurrent(onlyFor = ended.castId) }
     }
 
@@ -280,20 +264,8 @@ class CastHost(
         }
     }
 
-    /**
-     * [probe], asked once more after [BUSY_RETRY_MS] when the provider answers with a busy-style
-     * status ([SWITCH_RETRY_HTTP_CODES]): it may still count the connection released just before.
-     * The second answer stands, as does the first if the cast ended during the wait. Called with
-     * [switching] held, so the two requests never overlap.
-     */
-    private suspend fun probeAllowingBusy(castId: String, stream: ResolvedStream): Probe? {
-        val first = probe(castId, stream)
-        if (first !is Probe.Refused || !first.answered || first.code !in SWITCH_RETRY_HTTP_CODES) return first
-        evictUpstream()
-        delay(BUSY_RETRY_MS)
-        if (synchronized(lock) { session?.castId } != castId) return first
-        return probe(castId, stream)
-    }
+    private suspend fun probeAllowingBusy(castId: String, stream: ResolvedStream): Probe? =
+        feed.probeAllowingBusy(stream) { current(castId) }
 
     private fun current(castId: String): Boolean = synchronized(lock) { session?.castId } == castId
 
@@ -320,7 +292,7 @@ class CastHost(
                 }
             }
         }
-        close(probe as Probe.Opened)
+        feed.close(probe)
         return null
     }
 
@@ -440,135 +412,12 @@ class CastHost(
     }
 
     /** Drops the upstream client's idle connections, which a one-connection provider may still count. */
-    private suspend fun evictUpstream() = withContext(NonCancellable + Dispatchers.IO) {
-        upstreamHttp.connectionPool.evictAll()
-    }
-
-    private suspend fun close(opened: Probe.Opened) {
-        withContext(NonCancellable + Dispatchers.IO) {
-            opened.call.cancel()
-            opened.response.close()
-        }
-        evictUpstream()
-    }
-
-    /**
-     * Requests [stream] and waits for the provider's answer and enough of the body to tell its kind.
-     * Cancelling the caller cancels the request. Null when OkHttp can't request it at all (for
-     * example an RTSP or UDP address): the relay can't share that.
-     */
-    private suspend fun probe(castId: String, stream: ResolvedStream): Probe? {
-        if (stream.url.toHttpUrlOrNull() == null) return null
-        val request = try {
-            request(stream)
-        } catch (_: IllegalArgumentException) {
-            return null
-        }
-        val call = upstreamHttp.newCall(request)
-        beforePublish?.invoke()
-        probing = call
-        if (!current(castId)) call.cancel()
-        val got = AtomicReference<Response?>()
-        try {
-            return blocking(call) { probeOnIo(call, got) }
-        } catch (e: CancellationException) {
-            // Possibly cancelled after the probe finished: the response is live, so cancel the call and
-            // close it off the caller's thread (closing an uncancelled body would read from the socket).
-            withContext(NonCancellable + Dispatchers.IO) {
-                call.cancel()
-                got.get()?.close()
-            }
-            evictUpstream()
-            throw e
-        } finally {
-            probing = null
-        }
-    }
-
-    /** The blocking part of [probe]; every response it doesn't hand on is closed here, on IO. */
-    private fun probeOnIo(call: Call, got: AtomicReference<Response?>): Probe {
-        val response = try {
-            call.execute()
-        } catch (_: IOException) {
-            return Probe.Refused(UNREACHABLE)
-        }
-        got.set(response)
-        val probe = try {
-            classify(response, call)
-        } catch (_: IOException) {
-            Probe.Refused(UNREACHABLE)
-        }
-        if (probe !is Probe.Opened) response.close()
-        onProbed?.invoke()
-        return probe
-    }
-
-    private fun request(stream: ResolvedStream): Request {
-        val builder = Request.Builder().url(stream.url)
-        stream.headers.forEach { (name, value) -> builder.header(name, value) }
-        builder.header("User-Agent", stream.userAgent)
-        return builder.build()
-    }
-
-    /**
-     * The body decides: `#EXTM3U` is HLS and sync bytes a packet apart are TS. The content type only
-     * breaks a tie: an error page (HTML, JSON, any text, or nothing at all) is a provider failure
-     * the player should retry, a playlist type is HLS, and anything else can't be shared.
-     */
-    private fun classify(response: Response, call: Call): Probe {
-        if (!response.isSuccessful) return Probe.Refused(response.code, answered = true)
-        val type = response.header("Content-Type").orEmpty().lowercase()
-        val source = response.body.source()
-        source.request(SNIFF_BYTES)
-        val size = minOf(source.buffer.size, SNIFF_BYTES)
-        val head = source.buffer.snapshot(size.toInt()).toByteArray()
-        return when {
-            looksLikePlaylist(head) -> playlist(response)
-            looksLikeTs(head) -> Probe.Opened(response, call, Kind.TS)
-            looksLikeErrorPage(head, type) -> Probe.Refused(BAD_GATEWAY)
-            "mpegurl" in type -> playlist(response)
-            else -> Probe.Opened(response, call, Kind.UNSUPPORTED)
-        }
-    }
-
-    private fun playlist(response: Response): Probe {
-        val source = response.body.source()
-        if (source.request(MAX_PLAYLIST_BYTES + 1)) return Probe.Refused(BAD_GATEWAY)
-        return Probe.Playlist(HlsRelay.Prefetched(source.readByteArray(), response.request.url.toString()))
-    }
-
-    /** Runs [block] on IO; cancelling the caller cancels [call], which unblocks the reads in [block]. */
-    private suspend fun <T> blocking(call: Call, block: () -> T): T = coroutineScope {
-        val finished = AtomicBoolean(false)
-        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                awaitCancellation()
-            } finally {
-                if (!finished.get()) call.cancel()
-            }
-        }
-        try {
-            withContext(Dispatchers.IO) { block() }
-        } finally {
-            finished.set(true)
-            watcher.cancel()
-        }
-    }
+    private suspend fun evictUpstream() = feed.evict()
 
     /** Copies the provider's body into the relay until it ends, fails or is released. */
     private fun pump(ts: Media.Ts) {
         try {
-            ts.response.use {
-                val source = it.body.source()
-                val buf = ByteArray(PUMP_BYTES)
-                while (true) {
-                    val n = source.read(buf)
-                    if (n < 0) break
-                    ts.relay.write(buf, 0, n)
-                }
-            }
-        } catch (_: IOException) {
-            // Ended by the provider, the network, or a release; the readers just reach the end.
+            feed.pump(ts.response) { buf, off, len -> ts.relay.write(buf, off, len) }
         } finally {
             ts.relay.close()
             synchronized(lock) {
@@ -806,19 +655,12 @@ class CastHost(
         private const val ROUTE = "/c"
         private const val LOOPBACK = "127.0.0.1"
         private const val LOCAL = "local"
-        private const val UNREACHABLE = 503
-        private const val BAD_GATEWAY = 502
-        private const val MAX_PLAYLIST_BYTES = 2L * 1024 * 1024
         private const val EVENTS_TYPE = "application/x-ndjson"
         private const val TS_TYPE = "video/mp2t"
         private const val EVENT_BUFFER = 32
         private const val MAX_ID = 64
-        private const val PUMP_BYTES = 64 * 1024
+        private const val PUMP_BYTES = UpstreamFeed.PUMP_BYTES
         private const val READ_WAIT_MS = 8_000L
-        private const val BUSY_RETRY_MS = 500L
-        private const val PACKET = 188
-        private const val SNIFF_BYTES = PACKET * 4L
-        private val BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
         private const val HEX = "0123456789abcdef"
 
         internal fun sameSecret(given: String, expected: String): Boolean =
@@ -831,28 +673,10 @@ class CastHost(
             return spec.removeSuffix("-").trim().toLongOrNull()?.takeIf { it >= 0 }
         }
 
-        internal fun looksLikePlaylist(head: ByteArray): Boolean {
-            var i = if (head.size >= 3 && head.copyOfRange(0, 3).contentEquals(BOM)) 3 else 0
-            while (i < head.size && head[i].toInt().toChar().isWhitespace()) i++
-            val tag = "#EXTM3U".toByteArray()
-            return head.size - i >= tag.size && head.copyOfRange(i, i + tag.size).contentEquals(tag)
-        }
+        internal fun looksLikePlaylist(head: ByteArray): Boolean = UpstreamFeed.looksLikePlaylist(head)
 
-        /** Nothing at all, a text type, or a body that opens like HTML or JSON. */
-        internal fun looksLikeErrorPage(head: ByteArray, contentType: String): Boolean {
-            if (head.isEmpty()) return true
-            if (contentType.startsWith("text/") || "json" in contentType || "html" in contentType) return true
-            val text = String(head, Charsets.ISO_8859_1).trimStart().lowercase()
-            return text.startsWith("<!doctype html") || text.startsWith("<html") || // not UI text
-                text.startsWith("{") || text.startsWith("[")
-        }
+        internal fun looksLikeErrorPage(head: ByteArray, contentType: String): Boolean = UpstreamFeed.looksLikeErrorPage(head, contentType)
 
-        /** A sync byte at some offset within the first packet, repeated one and two packets later. */
-        internal fun looksLikeTs(head: ByteArray): Boolean {
-            if (head.size < 3 * PACKET) return head.isNotEmpty() && head[0] == TsRelay.SYNC
-            return (0 until minOf(PACKET, head.size - 2 * PACKET)).any { k ->
-                head[k] == TsRelay.SYNC && head[k + PACKET] == TsRelay.SYNC && head[k + 2 * PACKET] == TsRelay.SYNC
-            }
-        }
+        internal fun looksLikeTs(head: ByteArray): Boolean = UpstreamFeed.looksLikeTs(head)
     }
 }

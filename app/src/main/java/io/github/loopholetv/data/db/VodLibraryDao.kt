@@ -26,8 +26,15 @@ abstract class VodLibraryDao {
     @Query("SELECT EXISTS (SELECT 1 FROM vod_my_list WHERE kind = :kind AND playlistId = :playlistId AND `key` = :key)")
     abstract fun observeInList(kind: TitleKind, playlistId: Long, key: String): Flow<Boolean>
 
+    @Query("SELECT EXISTS (SELECT 1 FROM vod_my_list WHERE kind = :kind AND playlistId = :playlistId AND `key` = :key)")
+    abstract suspend fun isInList(kind: TitleKind, playlistId: Long, key: String): Boolean
+
     @Query("SELECT playlistId, `key` FROM vod_my_list WHERE kind = :kind")
     abstract fun observeListKeys(kind: TitleKind): Flow<List<KeyRef>>
+
+    /** Every My list row, for marking them when this TV is first linked. */
+    @Query("SELECT * FROM vod_my_list")
+    abstract suspend fun myListRows(): List<MyListEntity>
 
     @Upsert abstract suspend fun add(row: MyListEntity)
 

@@ -15,8 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReminderEntity::class, SeriesRuleEntity::class, RecordingEntity::class,
         TmdbTitleEntity::class, TmdbTitleGenreEntity::class, TmdbGenreEntity::class, TmdbEpisodeEntity::class,
         VodMatchEntity::class, ProviderDetailsEntity::class, ShowPrefsEntity::class, LockStateEntity::class,
+        SyncMarkEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -44,6 +45,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun vodFilterDao(): VodFilterDao
     abstract fun xtreamVodDao(): XtreamVodDao
     abstract fun lockDao(): LockDao
+    abstract fun syncMarkDao(): SyncMarkDao
 }
 
 /** Seeds the single `lock_state` row (locked) when the database file is first created. */

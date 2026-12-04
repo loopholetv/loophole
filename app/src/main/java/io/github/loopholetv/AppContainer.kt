@@ -29,9 +29,12 @@ import io.github.loopholetv.data.vod.VodRepository
 import io.github.loopholetv.i18n.AppLocale
 import io.github.loopholetv.i18n.LanguageMirror
 import io.github.loopholetv.i18n.PlatformAppLocales
+import io.github.loopholetv.data.repo.sweepToPlaylists
+import io.github.loopholetv.phone.checkStaged
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -39,12 +42,18 @@ import io.github.loopholetv.data.xtream.XtreamClient
 import io.github.loopholetv.player.HistoryRecorder
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PlaybackManager
+import io.github.loopholetv.sync.lockSignature
 import io.github.loopholetv.work.RefreshScheduler
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /** Manual dependency graph; one per process, created by [LoopholeApp]. */
 class AppContainer(context: Context) {
+    private companion object {
+        /** How long the marks reconcile waits before its second try. */
+        const val MARK_RETRY_MS = 30_000L
+    }
+
     private val appContext = context.applicationContext
 
     val db: AppDatabase by lazy {
@@ -75,8 +84,37 @@ class AppContainer(context: Context) {
             sessions = stalkerSessions,
             downloadUa = downloadUserAgent,
             stops = refreshStops,
-            onAdded = { kickTmdbIfKey() },
+            onAdded = { afterPlaylistChange() },
+            marks = syncMarks,
+            uploads = playlistUploads,
         )
+    }
+
+    /** Playlist files sent from a phone, in a folder of the app's own private files. */
+    val playlistUploads: io.github.loopholetv.data.repo.PlaylistUploads by lazy {
+        io.github.loopholetv.data.repo.PlaylistUploads(java.io.File(appContext.filesDir, "playlist-uploads"))
+    }
+
+    /**
+     * Removes uploaded files that belong to no playlist, and temps left by a receive that was cut
+     * off. [keepTemps] leaves the one being received now alone.
+     */
+    suspend fun sweepUploads(keepTemps: Boolean = false) = playlistUploads.sweepToPlaylists(db, keepTemps)
+
+    /**
+     * Deletes what a pause buffer left behind when the app stopped without closing it, on this TV and on
+     * the chosen drive. Nothing is built or kept: with Pause live TV off this only looks for a leftover folder.
+     */
+    suspend fun sweepPauseBuffers() {
+        val s = settingsStore.current()
+        io.github.loopholetv.record.storage.LocalDirStorage.internal(appContext)?.let {
+            io.github.loopholetv.pause.DiskTsBuffer.sweep(it, io.github.loopholetv.pause.PAUSE_FOLDER)
+        }
+        if (s.recordStorage == io.github.loopholetv.record.storage.StorageKind.USB) {
+            storageFactory.current(s)?.let {
+                io.github.loopholetv.pause.DiskTsBuffer.sweep(it, io.github.loopholetv.pause.PAUSE_FOLDER)
+            }
+        }
     }
 
     /** Lets a copied setup stop the playlist and guide updates in flight. */
@@ -352,10 +390,60 @@ class AppContainer(context: Context) {
                 castUpstreamHttp.connectionPool.evictAll()
             },
             resources = { appLocale.context().resources },
+            // Built only once a channel is kept for pausing; with Pause live TV off none of this is touched.
+            pauseHub = { liveHub },
+            isCasting = { castHost.active.value != null },
+            sweepPauseBuffers = ::sweepPauseBuffers,
         )
     }
 
-    val favourites: FavouritesRepository by lazy { FavouritesRepository(db) }
+    /** Says that a mark was written here, so the sync service sends it on. */
+    private val syncStamps = io.github.loopholetv.sync.StampSignal()
+
+    /**
+     * Writes the sync mark that goes with each favourite and My list change, linked or not; a write made before
+     * this TV's id is known waits for it.
+     */
+    val syncMarks: io.github.loopholetv.sync.MarkWriter by lazy {
+        io.github.loopholetv.sync.MarkWriter(
+            db,
+            io.github.loopholetv.sync.SyncClock(
+                nodeId = { castSelfIdLoaded.orEmpty() },
+                wallMs = System::currentTimeMillis,
+                highestSeen = { db.syncMarkDao().maxStamp() },
+            ),
+            ready = { castSelfId.await() },
+            onStamp = syncStamps::fire,
+        )
+    }
+
+    /**
+     * Brings the marks in line with the favourites and My list at start and each time this TV joins a group. A
+     * failure is logged by code only and tried once more after a short wait; the next start tries again.
+     */
+    fun startSyncMarks(scope: kotlinx.coroutines.CoroutineScope) {
+        scope.launch {
+            reconcileMarks()
+            linkGroupStore.group.map { it != null }.distinctUntilChanged().collect { inGroup ->
+                if (inGroup) reconcileMarks()
+            }
+        }
+    }
+
+    private suspend fun reconcileMarks() {
+        repeat(2) { attempt ->
+            try {
+                syncMarks.backfill()
+                return
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                android.util.Log.w("SyncMarks", "Reconciling marks failed, attempt ${attempt + 1}") // not UI text
+            }
+            if (attempt == 0) kotlinx.coroutines.delay(MARK_RETRY_MS)
+        }
+    }
+
+    val favourites: FavouritesRepository by lazy { FavouritesRepository(db, marks = syncMarks) }
 
     val history: HistoryRepository by lazy { HistoryRepository(db) }
 
@@ -372,13 +460,41 @@ class AppContainer(context: Context) {
         io.github.loopholetv.data.repo.XtreamFilmDetails(db, xtream, userAgent = downloadUserAgent, clock = java.time.Instant::now)
     }
 
-    val vodLibrary: VodLibraryRepository by lazy { VodLibraryRepository(db, vod) { java.time.Instant.now() } }
+    val vodLibrary: VodLibraryRepository by lazy { VodLibraryRepository(db, vod, syncMarks) { java.time.Instant.now() } }
+
+    /**
+     * Applies marks from other TVs to the favourites and My list, silently. Marks that match nothing wait and
+     * are retried after every playlist update and new playlist ([afterPlaylistChange]).
+     */
+    val markApplier: io.github.loopholetv.sync.MarkApplier by lazy {
+        io.github.loopholetv.sync.MarkApplier(db, io.github.loopholetv.sync.MarkResolver(), favourites, vodLibrary)
+    }
+
+    /** Waiting marks may match now that a playlist was added, updated or turned on. A failure is logged by code only. */
+    private suspend fun retryWaitingMarks() {
+        try {
+            markApplier.retryUnresolved()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("SyncMarks", "Retrying waiting marks failed: ${e.javaClass.simpleName}") // not UI text
+        }
+    }
+
+    /** A playlist was added or updated: waiting marks are retried, and the TMDB work may have more to do. */
+    private suspend fun afterPlaylistChange() {
+        retryWaitingMarks()
+        kickTmdbIfKey()
+    }
 
     val scopedChannels: ScopedChannels by lazy { ScopedChannels(db.channelDao(), db.favouriteDao()) }
 
     /** Background/startup updates through the shared repositories (same Mutexes as Settings). */
     val refreshCoordinator: RefreshCoordinator by lazy {
-        RefreshCoordinator(playlistRepository, epgRepository, settingsStore, onPlaylistRefreshed = { kickTmdbIfKey() })
+        RefreshCoordinator(
+            playlistRepository, epgRepository, settingsStore,
+            onPlaylistRefreshed = { afterPlaylistChange() },
+        )
     }
 
     /** The user's TMDB key from Settings: saving checks it, and a refused key is not sent again until it changes. */
@@ -441,7 +557,7 @@ class AppContainer(context: Context) {
     val channelOverlay: io.github.loopholetv.data.repo.ChannelOverlay by lazy { io.github.loopholetv.data.repo.ChannelOverlay(db) }
 
     /** The user's channel, group and playlist edits (each one transaction). */
-    val channelEdits: io.github.loopholetv.data.repo.ChannelEdits by lazy { io.github.loopholetv.data.repo.ChannelEdits(db, channelOverlay) }
+    val channelEdits: io.github.loopholetv.data.repo.ChannelEdits by lazy { io.github.loopholetv.data.repo.ChannelEdits(db, channelOverlay, onEnabled = { retryWaitingMarks() }) }
 
     private val parentalScope: kotlinx.coroutines.CoroutineScope by lazy {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
@@ -561,8 +677,10 @@ class AppContainer(context: Context) {
     @Volatile private var castSelfIdLoaded: String? = null
 
     /** This TV's casting id: made once and stored, loaded off the main thread on first use. */
-    private val castSelfId: kotlinx.coroutines.Deferred<String> by lazy {
-        castScope.async(kotlinx.coroutines.Dispatchers.IO) { settingsStore.castSelfId().also { castSelfIdLoaded = it } }
+    private val castSelfId = io.github.loopholetv.util.RetryingValue {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            settingsStore.castSelfId().also { castSelfIdLoaded = it }
+        }
     }
 
     /**
@@ -584,7 +702,92 @@ class AppContainer(context: Context) {
     }
 
     val castServer: io.github.loopholetv.cast.net.LocalHttpServer by lazy {
-        io.github.loopholetv.cast.net.LocalHttpServer(castScope)
+        io.github.loopholetv.cast.net.LocalHttpServer(castScope).also { linkHost.register(it) }
+    }
+
+    /** The only DataStore instance for the "link_group" file: the group of linked TVs this TV belongs to. */
+    private val linkGroupDataStore by lazy {
+        PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+        ) { appContext.preferencesDataStoreFile("link_group") }
+    }
+
+    /** Which linked-TV group this TV belongs to, if any; loaded at start. */
+    val linkGroupStore: io.github.loopholetv.link.LinkGroupStore by lazy {
+        io.github.loopholetv.link.EnteringGroupStore(
+            io.github.loopholetv.link.DataStoreLinkGroupStore(linkGroupDataStore),
+            // Linking removes nothing: the marks are made ready before this TV's group changes.
+            beforeEntering = { syncMarks.enterGroup() },
+            onFailure = { android.util.Log.w("SyncMarks", "Preparing marks for a group failed") }, // not UI text
+        ).also { store ->
+            castScope.launch {
+                try {
+                    store.load()
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                }
+            }
+        }
+    }
+
+    /** The tag of this TV's link group for announces; null while it belongs to none. */
+    private val linkGroupTag: kotlinx.coroutines.flow.StateFlow<String?> by lazy {
+        linkGroupStore.group.map { g -> g?.let { io.github.loopholetv.link.groupTag(it.id) } }
+            .stateIn(castScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+    }
+
+    private val linkAuth: io.github.loopholetv.link.LinkAuth by lazy {
+        io.github.loopholetv.link.LinkAuth(
+            group = { linkGroupStore.group.value },
+            clockMs = System::currentTimeMillis,
+            // Only set once [castSelfId] has been awaited: the cast controller forces it when it starts,
+            // and the link routes are only served while the cast server runs, so they get 503 until then.
+            selfId = { castSelfIdLoaded },
+            ready = { linkGroupStore.loaded.value },
+        )
+    }
+
+    /** Signed, sealed requests from other linked TVs, served on [castServer]. */
+    val linkHost: io.github.loopholetv.link.LinkHost by lazy {
+        io.github.loopholetv.link.LinkHost(linkAuth).also { syncExchange.install(it) }
+    }
+
+    /** Whether favourites and My list are kept in step with linked TVs; false until settings load, so nothing moves early. */
+    private val syncEnabled: kotlinx.coroutines.flow.StateFlow<Boolean> by lazy {
+        settingsStore.settings.map { it.syncEnabled }.catch { emit(false) }
+            .stateIn(castScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
+    }
+
+    /** This TV's answers to the sync messages of other linked TVs, and what it sends. */
+    private val syncExchange: io.github.loopholetv.sync.SyncExchange by lazy {
+        io.github.loopholetv.sync.SyncExchange(
+            marks = db.syncMarkDao(),
+            applier = markApplier,
+            filter = io.github.loopholetv.sync.SyncLockFilter(db.lockDao(), io.github.loopholetv.sync.MarkResolver()),
+            index = { io.github.loopholetv.sync.ResolutionIndex.load(db) },
+            enabled = { syncEnabled.value },
+        )
+    }
+
+    /** Keeps favourites and My list in step with the other TVs of this TV's group. Call [io.github.loopholetv.sync.SyncService.start] once. */
+    val syncService: io.github.loopholetv.sync.SyncService by lazy {
+        io.github.loopholetv.sync.SyncService(
+            scope = castScope,
+            marks = db.syncMarkDao(),
+            applier = markApplier,
+            exchange = syncExchange,
+            caller = io.github.loopholetv.sync.LinkSyncCaller(linkClient),
+            peers = peerTable.peers,
+            group = linkGroupStore.group,
+            enabled = syncEnabled,
+            stamps = syncStamps,
+            locks = db.lockDao().lockSignature(),
+        )
+    }
+
+    /** Signed, sealed requests to other linked TVs. */
+    val linkClient: io.github.loopholetv.link.LinkClient by lazy {
+        io.github.loopholetv.link.LinkClient(castHttp, group = { linkGroupStore.group.value })
     }
 
     /** The "allow joining" setting, kept current for requests from other TVs; false until settings load or if they fail. */
@@ -613,6 +816,42 @@ class AppContainer(context: Context) {
 
     val peerTable: io.github.loopholetv.cast.PeerTable by lazy {
         io.github.loopholetv.cast.PeerTable({ castSelfIdLoaded }, android.os.SystemClock::elapsedRealtime)
+    }
+
+    /** The start-up sweep; a buffered channel opens only after it, so it can never delete a live buffer. */
+    val pauseSweep: kotlinx.coroutines.Job by lazy {
+        castScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { sweepPauseBuffers() } }
+    }
+
+    /** Its own connection pool: the buffered channel's one provider request, closed before the next is made. */
+    private val pauseUpstreamHttp: OkHttpClient by lazy {
+        http.newBuilder().connectionPool(okhttp3.ConnectionPool()).build()
+    }
+
+    /** Loopback only; the player reads the live buffer from it. Built when Pause live TV first opens a channel. */
+    private val pauseBufferServer: io.github.loopholetv.pause.BufferServer by lazy {
+        io.github.loopholetv.pause.BufferServer(io.github.loopholetv.cast.net.LocalHttpServer(castScope, maxPerRemote = 4))
+    }
+
+    /** The one provider read behind a buffered channel; nothing of it exists until Pause live TV opens a channel. */
+    val liveHub: io.github.loopholetv.pause.LiveHub by lazy {
+        io.github.loopholetv.pause.LiveHub(
+            client = pauseUpstreamHttp,
+            scope = castScope,
+            server = pauseBufferServer,
+            target = {
+                val s = settingsStore.current()
+                // The TV's own storage unless the drive was chosen for recordings too; never a network folder.
+                io.github.loopholetv.pause.choosePauseTarget(
+                    s.playback.pauseWhere, s.recordStorage,
+                    usb = { storageFactory.current(s) },
+                    tv = { io.github.loopholetv.record.storage.LocalDirStorage.internal(appContext) },
+                )
+            },
+            minutes = { settingsSnapshot.current.playback.pauseMinutes.minutes },
+            beforeFirstOpen = { pauseSweep.join() },
+            clockMs = android.os.SystemClock::elapsedRealtime,
+        )
     }
 
     val castHost: io.github.loopholetv.cast.CastHost by lazy {
@@ -673,6 +912,7 @@ class AppContainer(context: Context) {
             holdWifi = io.github.loopholetv.cast.castWifiHold(appContext),
             watchNetwork = io.github.loopholetv.cast.defaultNetworkChanges(appContext),
             recToken = recordingsRoute.announced(castScope, db.recordDao().observeRecordings()),
+            groupTag = linkGroupTag,
         )
     }
     // --- End of casting between TVs ------------------------------------------------------------
@@ -715,7 +955,39 @@ class AppContainer(context: Context) {
             channelsApi.register(it)
             tmdbApi.register(it)
             backupApi.register(it)
+            phoneForward.install(it, linkHost)
+            tvsApi.register(it)
+            recordingsApi.register(it)
         }
+    }
+
+    /** The phone page's list of linked TVs, and linking another from the phone. */
+    private val tvsApi: io.github.loopholetv.phone.TvsApi by lazy {
+        io.github.loopholetv.phone.TvsApi(
+            selfId = { castSelfId.await() },
+            selfName = { tvName() },
+            peers = { peerTable.peers.value },
+            group = { linkGroupStore.group.value },
+            link = linkController,
+        )
+    }
+
+    /** Sends the phone page's requests for another linked TV to it, and answers the other TVs' ones. */
+    private val phoneForward: io.github.loopholetv.link.PhoneForward by lazy {
+        // Uploads take longer than the casting client's read timeout allows.
+        val client = io.github.loopholetv.link.LinkClient(
+            castHttp.newBuilder()
+                .readTimeout(5, TimeUnit.MINUTES)
+                .writeTimeout(5, TimeUnit.MINUTES)
+                .build(),
+            group = { linkGroupStore.group.value },
+        )
+        io.github.loopholetv.link.PhoneForward(
+            peers = { peerTable.peers.value },
+            group = { linkGroupStore.group.value },
+            self = { castSelfIdLoaded },
+            call = { peer, path, body, length, read -> client.call(peer, "POST", path, body, length, read) },
+        )
     }
 
     /** The phone page's backup routes, through the same service as Settings. */
@@ -769,11 +1041,47 @@ class AppContainer(context: Context) {
             // A playlist the film and show fill left out while it was off is filled now.
             afterEnabled = { id -> vodFill.afterEnabled(id) },
             delete = { id -> playlistRepository.delete(id) },
+            rename = { id, name -> playlistRepository.rename(id, name) },
+            uploads = playlistUploadApi,
+            isUploaded = playlistUploads::isUploaded,
+        )
+    }
+
+    /** The phone page's playlist file uploads, through the same loader as the TV's form. */
+    private val playlistUploadApi: io.github.loopholetv.phone.UploadApi by lazy {
+        io.github.loopholetv.phone.UploadApi(
+            uploads = playlistUploads,
+            jobs = phoneJobs,
+            check = { localM3u.checkStaged(it) },
+            addFile = { n, loc, p -> playlistRepository.addLocalFile(n, loc, p) },
+            setLocation = { id, loc -> db.setupDao().setUrl(id, loc) },
+            refreshPlaylist = { id, p -> refreshCoordinator.refreshPlaylist(id, p, chainEpg = false) },
+            refreshGuide = { id, p -> epgRepository.refresh(id, p) },
+            guideAfterRefresh = { id ->
+                settingsStore.current().epgUpdateOnPlaylistChange && db.playlistDao().byId(id)?.enabled == true
+            },
+            delete = { id -> playlistRepository.delete(id) },
         )
     }
     /** The phone page's channel and group routes, through the same repositories as the TV's editor. */
     private val channelsApi: io.github.loopholetv.phone.ChannelsApi by lazy {
         io.github.loopholetv.phone.ChannelsApi(db, channelEdits, favourites)
+    }
+    /** The phone page's recordings and reminders, through the same schedule and runner as the TV's Recordings screen. */
+    private val recordingsApi: io.github.loopholetv.phone.RecordingsApi by lazy {
+        io.github.loopholetv.phone.RecordingsApi(
+            db, scheduleRepository,
+            stop = { id -> recordingRunner.stop(id) },
+            deleteWithFile = { id -> recordingRunner.delete(id) },
+            space = {
+                val s = settingsStore.current()
+                val store = storageFactory.current(s)
+                io.github.loopholetv.phone.RecordingSpace(
+                    s.recordStorage,
+                    store?.let { io.github.loopholetv.record.storage.freeBytesWithin { it.freeBytes() } },
+                )
+            },
+        )
     }
     // --- End of the phone page -------------------------------------------------------------------
 
@@ -794,10 +1102,15 @@ class AppContainer(context: Context) {
             // No playlist add, update or delete runs while the playlists are replaced.
             serialize = playlistRepository::exclusive,
             // The copied playlists' titles are new to this TV: look them up too.
-            onReplaced = { io.github.loopholetv.work.afterSetupReplaced({ recordAlarms.rearm() }) { kickTmdbIfKey() } },
+            onReplaced = {
+                // The files of the playlists that were replaced go too.
+                runCatching { sweepUploads(keepTemps = true) }
+                io.github.loopholetv.work.afterSetupReplaced({ recordAlarms.rearm() }) { kickTmdbIfKey() }
+            },
             // The copied PIN and locks start locked, before the copy is reported done.
             startLocked = parentalLock::startLocked,
             lockForImport = parentalLock::lockForImport,
+            marks = syncMarks,
         )
     }
 
@@ -837,6 +1150,27 @@ class AppContainer(context: Context) {
 
     /** Copying this TV's setup to or from another TV, for the setup screens. */
     val setup: io.github.loopholetv.setup.SetupView get() = setupController
+
+    /**
+     * Linking this TV with another over the cast server (a 4-digit code, as for copying a setup).
+     * Its routes are added once, here, and stay across server restarts.
+     */
+    internal val linkController: io.github.loopholetv.link.LinkController by lazy {
+        io.github.loopholetv.link.LinkController(
+            scope = castScope,
+            server = castServer,
+            table = peerTable,
+            http = http,
+            store = linkGroupStore,
+            selfId = { castSelfId.await() },
+            // The name this TV announces to the others.
+            selfName = { castController.selfAnnounce().name },
+            clock = android.os.SystemClock::elapsedRealtime,
+        ).also { it.register() }
+    }
+
+    /** Linking this TV with another, for the link screens and the TVs menu. */
+    val link: io.github.loopholetv.link.LinkView get() = linkController
 
     // --- Backing up to a file --------------------------------------------------------------------
 

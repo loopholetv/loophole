@@ -81,20 +81,29 @@ class RecordingCoordinatorTest {
         }
     }
 
-    /** One stream at a time, released before the next opens (as the real player does). */
+    /**
+     * One stream at a time, released before the next opens (as the real player does). With [buffered] the
+     * stream is the live buffer's read: [stop] leaves its provider connection counted until [endBuffer]
+     * has run, as the real hub's release finishes after the call that started it.
+     */
     private class FakePlayback(private val conn: Connections, private val log: MutableList<String>) : Playback {
         val hosts = mutableMapOf<Long, String>()
+        var buffered = false
         override val player: Player get() = error("not used")
         private val _state = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
         override val state: StateFlow<PlaybackState> = _state
         private var holding: String? = null
+        private var lingering: String? = null
 
         override fun play(channel: ChannelEntity) {
             release()
-            log += "play ${channel.id}"
+            log += if (buffered) "play ${channel.id} buffered" else "play ${channel.id}"
             holding = hosts.getValue(channel.id).also(conn::open)
+            heldByBuffer = buffered
             _state.value = PlaybackState.Buffering(channel.id)
         }
+
+        private var heldByBuffer = false
 
         override fun playArchive(channel: ChannelEntity, request: ArchiveRequest) = play(channel)
 
@@ -104,13 +113,26 @@ class RecordingCoordinatorTest {
             _state.value = PlaybackState.Idle
         }
 
+        override suspend fun endBuffer() {
+            val host = lingering ?: return
+            log += "endBuffer"
+            conn.close(host)
+            lingering = null
+        }
+
         override fun reopen() {
             log += "reopen"
         }
 
         private fun release() {
-            holding?.let(conn::close)
+            val host = holding ?: return
             holding = null
+            if (heldByBuffer) {
+                lingering?.let(conn::close)
+                lingering = host
+            } else {
+                conn.close(host)
+            }
         }
     }
 
@@ -669,6 +691,90 @@ class RecordingCoordinatorTest {
         e.coordinator.answer(id, PromptChoice.STOP_RECORDING)
         runCurrent()
         assertTrue(allowed.await())
+    }
+
+    // --- the live buffer ---
+
+    @Test fun recordingTheWatchedChannelHandsOver() = test { e ->
+        e.playback.buffered = true
+        e.playback.play(e.a)
+        e.runner.firstBytesAtOnce = false
+        val id = e.book(e.a)
+        e.alarms(id)
+        advanceTimeBy(30_000)
+        runCurrent()
+        // The buffer's read ends, completely, before the recorder opens the provider.
+        assertEquals(listOf("play ${e.a.id} buffered", "stop", "endBuffer", "evict", "begin $id"), e.log)
+        assertTrue(e.handovers.isEmpty())
+        e.runner.firstBytes(id)
+        runCurrent()
+        assertEquals(listOf(Handover(id)), e.handovers)
+    }
+
+    @Test fun recordingStartingOnAnotherChannelAtLimitWarns30SecondsThenEndsTheBuffer() = test { e ->
+        e.playback.buffered = true
+        e.playback.play(e.b)
+        val id = e.book(e.a)
+        e.alarms(id)
+        runCurrent()
+        assertEquals(RecordPrompt.Warning(id, "Film4", "The Thing", Use.PLAYER, 30), e.coordinator.prompt.value)
+        assertFalse(e.log.contains("endBuffer"))
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(listOf("play ${e.b.id} buffered", "stop", "endBuffer", "evict", "begin $id"), e.log)
+        assertEquals(1, e.begins(id))
+    }
+
+    @Test fun takingThePreviewWaitsForTheBufferToLetGo() = test { e ->
+        e.playback.buffered = true
+        e.uses.setPreviewVisible(true)
+        e.playback.play(e.b)
+        val id = e.book(e.a)
+        e.alarms(id)
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(listOf("play ${e.b.id} buffered", "stop", "endBuffer", "evict", "begin $id"), e.log)
+    }
+
+    @Test fun keepWatchingLeavesTheBufferAlone() = test { e ->
+        e.playback.buffered = true
+        e.playback.play(e.b)
+        val id = e.book(e.a)
+        e.alarms(id)
+        runCurrent()
+        e.coordinator.answer(id, PromptChoice.KEEP_WATCHING)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(listOf("play ${e.b.id} buffered"), e.log)
+    }
+
+    @Test fun bufferedPlayerPlusRecordingOnAnotherChannelAtLimit1AsksToStop() = test { e ->
+        e.playback.buffered = true
+        val id = e.book(e.a, fromInMs = 0)
+        e.runner.begin(id)
+        val allowed = async { e.coordinator.beforeUserPlay(e.b) }
+        runCurrent()
+        // Asked before anything is tuned: nothing is open on the player yet.
+        assertTrue(e.coordinator.prompt.value is RecordPrompt.HoldsStream)
+        assertEquals(PlaybackState.Idle, e.playback.state.value)
+        e.coordinator.answer(id, PromptChoice.STOP_RECORDING)
+        runCurrent()
+        assertTrue(allowed.await())
+        // After Stop the new channel plays through the buffer, on the one connection.
+        e.playback.play(e.b)
+        assertEquals(listOf("begin $id", "stopRecording $id USER", "evict", "play ${e.b.id} buffered"), e.log)
+    }
+
+    @Test fun limit2KeepsBothStreams() = test(limit = 2) { e ->
+        e.playback.buffered = true
+        e.playback.play(e.b)
+        val id = e.book(e.a)
+        e.alarms(id)
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertNull(e.coordinator.prompt.value)
+        assertEquals(listOf("play ${e.b.id} buffered", "begin $id"), e.log)
+        assertEquals(2, e.conn.max)
     }
 
     // --- user plays while a recording holds the stream ---

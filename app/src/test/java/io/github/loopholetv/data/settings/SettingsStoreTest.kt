@@ -267,6 +267,26 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun pauseLiveDefaultsToOffThirtyMinutesOnThisTv() = runTest {
+        val p = SettingsStore(dataStore(backgroundScope)).current().playback
+        assertEquals(false, p.pauseLive)
+        assertEquals(PauseWindow.THIRTY, p.pauseMinutes)
+        assertEquals(PauseWhere.TV, p.pauseWhere)
+    }
+
+    @Test
+    fun anUnknownStoredPauseChoiceFallsBackToTheDefault() = runTest {
+        val ds = dataStore(backgroundScope)
+        ds.edit {
+            it[androidx.datastore.preferences.core.stringPreferencesKey("pause_minutes")] = "FORTY"
+            it[androidx.datastore.preferences.core.stringPreferencesKey("pause_where")] = "NAS"
+        }
+        val p = SettingsStore(ds).current().playback
+        assertEquals(PauseWindow.THIRTY, p.pauseMinutes)
+        assertEquals(PauseWhere.TV, p.pauseWhere)
+    }
+
+    @Test
     fun playbackRoundTrip() = runTest {
         val store = SettingsStore(dataStore(backgroundScope))
         val playback = PlaybackSettings(
@@ -290,6 +310,9 @@ class SettingsStoreTest {
             ),
             pipOnHome = true,
             autoPlayNext = false,
+            pauseLive = true,
+            pauseMinutes = PauseWindow.TWENTY,
+            pauseWhere = PauseWhere.USB,
         )
         store.update { it.copy(playback = playback, confirmExit = false) }
         val s = store.current()
@@ -369,6 +392,16 @@ class SettingsStoreTest {
         val s = SettingsStore(dataStore(backgroundScope)).current()
         assertEquals(true, s.castAllowJoin)
         assertEquals(null, s.castTvName)
+    }
+
+    @Test
+    fun syncDefaultsToOnAndRoundTrips() = runTest {
+        val store = SettingsStore(dataStore(backgroundScope))
+        assertEquals(true, store.current().syncEnabled)
+        store.update { it.copy(syncEnabled = false) }
+        assertEquals(false, store.current().syncEnabled)
+        store.update { it.copy(syncEnabled = true) }
+        assertEquals(true, store.current().syncEnabled)
     }
 
     @Test

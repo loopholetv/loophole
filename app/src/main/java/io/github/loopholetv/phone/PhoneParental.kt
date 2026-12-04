@@ -29,12 +29,16 @@ internal sealed interface PhonePin {
 }
 
 /**
- * Which paired phones have entered the PIN. The unlock belongs to one phone's cookie, lives in
- * memory only, and never touches the TV's own lock state. Wrong tries are counted per phone.
+ * Which phones have entered the PIN. A session is named by an opaque id: a direct phone's cookie
+ * token, or [forwardedKey] for a phone paired with another TV. The unlock belongs to one session,
+ * lives in memory only, and never touches the TV's own lock state. Wrong tries are counted per session.
  */
 internal class PhoneSessions(private val parental: PhoneParental) {
     private class Session(val tries: PinTries) {
         @Volatile var untilMs = 0L
+
+        /** When the session last did anything, for pruning forwarded ones. */
+        @Volatile var touchedMs = 0L
     }
 
     private val sessions = ConcurrentHashMap<String, Session>()
@@ -60,11 +64,34 @@ internal class PhoneSessions(private val parental: PhoneParental) {
         return s
     }
 
-    private fun session(token: String) = sessions.getOrPut(token) { Session(PinTries(parental.clock)) }
+    /** The session id of a phone paired with another TV, from the hash that TV sends; never equal to a cookie token. */
+    fun forwardedKey(tokenHash: String): String = "$FORWARDED_PREFIX$tokenHash"
+
+    private fun session(token: String): Session {
+        val now = parental.clock()
+        if (token.startsWith(FORWARDED_PREFIX)) pruneForwarded(now)
+        return sessions.getOrPut(token) { Session(PinTries(parental.clock)) }.also { it.touchedMs = now }
+    }
+
+    /**
+     * Forwarded ids come from other TVs, so they can't pile up: those idle for longer than any
+     * unlock lasts go, and at most [MAX_FORWARDED] stay (the least recently used go first).
+     */
+    private fun pruneForwarded(now: Long) = synchronized(hashLock) {
+        val forwarded = sessions.entries.filter { it.key.startsWith(FORWARDED_PREFIX) }
+        forwarded.filter { now - it.value.touchedMs > FORWARDED_IDLE_MS }.forEach { sessions.remove(it.key) }
+        val left = forwarded.filter { sessions.containsKey(it.key) }.sortedBy { it.value.touchedMs }
+        // Room for the one about to be added.
+        left.take((left.size - (MAX_FORWARDED - 1)).coerceAtLeast(0)).forEach { sessions.remove(it.key) }
+    }
+
+    /** How many forwarded sessions are held. */
+    internal fun forwardedCount(): Int = sessions.keys.count { it.startsWith(FORWARDED_PREFIX) }
 
     private fun unlocked(token: String?): Boolean {
-        val until = token?.let { sessions[it]?.untilMs } ?: return false
-        return parental.clock() < until
+        val found = token?.let { sessions[it] } ?: return false
+        found.touchedMs = parental.clock()
+        return parental.clock() < found.untilMs
     }
 
     /** A PIN exists and this phone hasn't entered it (or its time ran out). */
@@ -112,6 +139,11 @@ internal class PhoneSessions(private val parental: PhoneParental) {
     private fun isPin(pin: String) = pin.length == PIN_LENGTH && pin.all { it in '0'..'9' }
 
     private companion object {
+        const val FORWARDED_PREFIX = "fwd:"
+        const val MAX_FORWARDED = 64
+
+        /** The longest unlock a phone can choose is an hour. */
+        const val FORWARDED_IDLE_MS = 60 * 60_000L
         const val PIN_LENGTH = 4
         const val MINUTE_MS = 60_000L
 

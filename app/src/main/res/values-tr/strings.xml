@@ -7,6 +7,8 @@
     Programme = Program; Stream (video) = Akış; Cast / Casting = Aktar / Aktarma; Stop casting = Aktarımı durdur;
     Copy setup = Kurulumu kopyala; Backup = Yedek; Back (remote key) = Geri; Rewind = Geri sar;
     Previous channel / Last channel = Son izlenen kanal; Companion = Telefon; Provider = Sağlayıcı.
+    Link / linked TV = Bağla / Bağlı TV (Unlink = Bağlantıyı kaldır); In step = Aynı (her TV\'de aynı kalır); sync (key names only) = not shown;
+    Pause live = Canlı yayını duraklat; Pause (tile) = Duraklat; Buffer = Tampon; Behind live = Canlıdan geride; Group (of linked TVs) = TV kümesi (channel Groups stay Gruplar).
     Turkish nouns after numbers stay singular, so one and other read the same.
 -->
 <resources>
@@ -1017,4 +1019,85 @@
     <string name="format_size_gb">%1$s GB</string>
     <string name="format_size_mb">%1$s MB</string>
     <string name="format_size_kb">%1$s KB</string>
+
+    <!-- Linked TVs -->
+    <string name="link_this_tv_action">Bu TV\'yi bağla</string>
+    <string name="link_update_other_tv">Bağlamak için o TV\'de Loophole\'u güncelleyin</string>
+    <string name="link_linked_value">Bağlı</string>
+    <string name="link_prompt">%1$s ile %2$s bağlansın mı? Favorileri ve Listem ortak olur, tek telefon sayfası ikisine de ulaşır.</string>
+    <string name="link_leave_group">Bu TV mevcut kümesinden ayrılacak.</string>
+    <string name="link_enter_code">%1$s ekranındaki kodu girin</string>
+    <plurals name="link_wrong_code">
+        <item quantity="one">Kod yanlış. %1$d hak kaldı.</item>
+        <item quantity="other">Kod yanlış. %1$d hak kaldı.</item>
+    </plurals>
+    <string name="link_working">Bağlanıyor…</string>
+    <string name="link_done">%1$s ile bağlandı.</string>
+    <string name="link_failed_cancelled">Bağlama iptal edildi.</string>
+    <string name="link_failed_expired">Kodun süresi doldu. Tekrar deneyin.</string>
+    <string name="link_failed_wrong_codes">Çok fazla yanlış kod girildi. Bağlama iptal edildi.</string>
+    <string name="link_failed_offline">O TV\'ye ulaşılamadı.</string>
+    <string name="link_failed_older_version">O TV, Loophole\'un daha eski bir sürümünde.</string>
+    <string name="link_failed_busy">O TV meşgul. Birazdan tekrar deneyin.</string>
+    <string name="link_wants_to_link">%1$s bu TV ile bağlanmak istiyor</string>
+    <string name="link_show_code_action">Kodu göster</string>
+    <string name="link_not_now_action">Şimdi değil</string>
+    <string name="link_other_will_leave">O TV başka bir TV kümesinde ve ondan ayrılacak. Devam etmek için kodu tekrar girin.</string>
+    <string name="link_failed_declined">O TV isteği şimdilik kabul etmedi.</string>
+    <string name="link_failed_throttled">Çok fazla deneme yapıldı. Birkaç dakika sonra tekrar deneyin.</string>
+    <string name="link_waiting_other_tv">Diğer TV bekleniyor…</string>
+    <string name="settings_section_linked_tvs">Bağlı TV\'ler</string>
+    <string name="sync_switch_label">Favoriler ve Listem her TV\'de aynı kalsın</string>
+    <string name="sync_state_in_step">Aynı</string>
+    <string name="sync_state_offline">Çevrimdışı (Loophole kapalı)</string>
+    <string name="sync_state_off">Kapalı</string>
+    <string name="sync_state_checking">Denetleniyor…</string>
+    <string name="sync_state_needs_update">Güncelleme gerekli</string>
+    <string name="sync_just_now">Az önce</string>
+    <plurals name="sync_minutes_ago">
+        <item quantity="one">%1$d dk önce</item>
+        <item quantity="other">%1$d dk önce</item>
+    </plurals>
+    <plurals name="sync_hours_ago">
+        <item quantity="one">%1$d saat önce</item>
+        <item quantity="other">%1$d saat önce</item>
+    </plurals>
+    <plurals name="sync_days_ago">
+        <item quantity="one">%1$d gün önce</item>
+        <item quantity="other">%1$d gün önce</item>
+    </plurals>
+    <string name="link_another_action">Başka TV bağla</string>
+    <string name="link_unlink_action">Bu TV\'nin bağlantısını kaldır</string>
+    <string name="link_unlink_confirm_action">Bağlantıyı kaldır</string>
+    <string name="link_unlink_prompt">Bu TV\'nin bağlantısı kaldırılsın mı? Favoriler ve Listem diğer TV\'lerle paylaşılmaz olur. Hiçbir şey silinmez.</string>
+    <string name="link_unlink_failed">Bu TV\'nin bağlantısı kaldırılamadı.</string>
+    <string name="link_not_linked_hint">Bu TV bağlı değil. Favorileri ve Listem\'i paylaşmak ve ikisine tek telefon sayfasından ulaşmak için başka bir TV ile bağlayın.</string>
+
+    <!-- Pause live TV -->
+    <string name="pause_live">Canlı yayını duraklat</string>
+    <string name="pause_live_hint">Geri izle olmayan kanallarda yayını duraklatıp geri sarmanızı sağlar. İzlediğiniz yayının tamponunu diskte tutar.</string>
+    <string name="pause_how_far">Ne kadar geriye</string>
+    <string name="pause_where">Tamponu şurada tut</string>
+    <string name="pause_window_ten_value">10 dakika</string>
+    <string name="pause_window_twenty_value">20 dakika</string>
+    <string name="pause_window_thirty_value">30 dakika</string>
+    <string name="pause_where_tv_value">Bu TV</string>
+    <string name="pause_where_usb_value">USB sürücü</string>
+    <plurals name="pause_minutes_value">
+        <item quantity="one">%1$d dakika</item>
+        <item quantity="other">%1$d dakika</item>
+    </plurals>
+    <string name="pause_cost_line">%3$s Mbps hızda %2$s için yaklaşık %1$s.</string>
+    <string name="pause_cost_line_free">%3$s Mbps hızda %2$s için yaklaşık %1$s. Boş: %4$s.</string>
+    <string name="pause_not_enough_space">Burada duraklatmak için yeterli boş alan yok. Yer açın veya Ayarlar\'dan USB sürücü kullanın.</string>
+    <string name="pause_off_for_now">Duraklatma şimdilik kapalı.</string>
+    <string name="pause_limit_reached">Duraklatma sınırına ulaşıldı.</string>
+    <string name="pause_unavailable_here">Bu kanalda duraklatma kullanılamıyor.</string>
+    <string name="pause_quick_tile">Duraklat</string>
+    <string name="pause_unavailable_value">Bu kanalda yok</string>
+    <string name="pause_off_value">Şimdilik kapalı</string>
+    <plurals name="pause_behind_live">
+        <item quantity="one">Canlıdan %1$d dk geride</item>
+        <item quantity="other">Canlıdan %1$d dk geride</item>
+    </plurals>
 </resources>

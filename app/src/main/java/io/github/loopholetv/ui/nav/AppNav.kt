@@ -95,6 +95,7 @@ import io.github.loopholetv.ui.parental.LockMarks
 import io.github.loopholetv.ui.parental.lockMarksFlow
 import io.github.loopholetv.ui.parental.PinPromptHost
 import io.github.loopholetv.ui.parental.PinPrompter
+import io.github.loopholetv.ui.link.LinkOverlay
 import io.github.loopholetv.ui.setup.SetupOverlay
 import io.github.loopholetv.ui.backup.BackupRoute
 import io.github.loopholetv.ui.backup.RestoreRoute
@@ -777,6 +778,7 @@ private fun AppNavContent(
                             onAddPlaylist = { navController.navigate(Routes.playlistForm()) { launchSingleTop = true } },
                             onEditPlaylist = { navController.navigate(Routes.playlistForm(it)) { launchSingleTop = true } },
                             onShowPhoneQr = { navController.navigate(Routes.PHONE_SETUP) { launchSingleTop = true } },
+                            onShowTvs = { navController.navigate(Routes.TVS) { launchSingleTop = true } },
                             onBackUp = { navController.navigate(Routes.BACKUP) { launchSingleTop = true } },
                             onRestore = { navController.navigate(Routes.RESTORE) { launchSingleTop = true } },
                             pageState = pageState,
@@ -887,7 +889,14 @@ private fun AppNavContent(
         onReturnToGuide = { navController.returnToGuide() },
         screenHasFocus = { screenFocused.value },
     )
-    // The PIN screen: above every route and panel, and the setup screens.
+    // Linking this TV with another: the same kind of window, for the code to show and the code to type.
+    LinkOverlay(
+        link = container.link,
+        selfName = { container.castController.selfAnnounce().name },
+        hidden = inPip,
+        screenHasFocus = { screenFocused.value },
+    )
+    // The PIN screen: above every route and panel, and the setup and link screens.
     PinPromptHost(screenHasFocus = { screenFocused.value })
 }
 

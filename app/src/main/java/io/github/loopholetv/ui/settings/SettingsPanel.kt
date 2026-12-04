@@ -65,6 +65,7 @@ sealed interface SettingsPage {
     data object Playback : SettingsPage { override val key = "playback" }
     data object Remote : SettingsPage { override val key = "remote" }
     data object Phone : SettingsPage { override val key = "phone" }
+    data object LinkedTvs : SettingsPage { override val key = "linkedTvs" }
     data object Recordings : SettingsPage { override val key = "recordings" }
     /** "Film and show details": the TMDB key. */
     data object Details : SettingsPage { override val key = "details" }
@@ -75,7 +76,7 @@ sealed interface SettingsPage {
     data object About : SettingsPage { override val key = "about" }
 
     companion object {
-        private val fixed = listOf(Sections, General, Playlists, Epg, Playback, Recordings, Details, Remote, Phone, Appearance, Parental, About).associateBy { it.key }
+        private val fixed = listOf(Sections, General, Playlists, Epg, Playback, Recordings, Details, Remote, Phone, LinkedTvs, Appearance, Parental, About).associateBy { it.key }
 
         /** Unknown or malformed keys give [Sections]. */
         fun fromKey(key: String): SettingsPage {
@@ -115,6 +116,7 @@ internal fun SettingsPage.titleRes(): Int = when (this) {
     SettingsPage.Playback -> R.string.settings_section_playback
     SettingsPage.Remote -> R.string.settings_section_remote
     SettingsPage.Phone -> R.string.settings_section_phone
+    SettingsPage.LinkedTvs -> R.string.settings_section_linked_tvs
     SettingsPage.Recordings -> R.string.settings_section_recordings
     SettingsPage.Details -> R.string.settings_section_details
     SettingsPage.Parental -> R.string.settings_section_parental
@@ -144,6 +146,8 @@ fun SettingsPanel(
     onEditPlaylist: (playlistId: Long) -> Unit = {},
     /** Phone page → "Show QR code": the full-screen "Set up from your phone". */
     onShowPhoneQr: () -> Unit = {},
+    /** Linked TVs → "Link another TV": the TV list, where a TV is picked to link with. */
+    onShowTvs: () -> Unit = {},
     /** General → "Back up to a file": the full-screen backup. */
     onBackUp: () -> Unit = {},
     /** General → "Restore from a file". */
@@ -269,6 +273,7 @@ fun SettingsPanel(
                 SettingsPage.Remote -> RemotePage(ui, vm, focusKey, consumeFocus, onOpen = { c -> go(SettingsPage.RemoteButtons(c), null) })
                 is SettingsPage.RemoteButtons -> RemoteButtonsPage(p.context, ui, vm, focusKey, consumeFocus)
                 SettingsPage.Phone -> PhonePage(ui, vm, onShowQr = onShowPhoneQr)
+                SettingsPage.LinkedTvs -> LinkedTvsPage(ui, vm, onLinkAnother = onShowTvs)
                 SettingsPage.Recordings -> RecordingsPage(ui, vm, focusKey, consumeFocus)
                 SettingsPage.Details -> DetailsPage(ui, vm, focusKey, consumeFocus)
                 SettingsPage.Appearance -> AppearancePage(ui, vm, focusKey, consumeFocus)
@@ -289,7 +294,7 @@ internal fun playlistRowKey(id: Long) = "row:$id"
 internal fun PillButton(label: String, modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onClick: () -> Unit) =
     OnboardingPillButton(label, selected = false, modifier = modifier, containerColor = Tokens.Surface, onFocus = onFocus, onClick = onClick)
 
-private val SECTIONS = listOf(SettingsPage.General, SettingsPage.Playlists, SettingsPage.Epg, SettingsPage.Playback, SettingsPage.Recordings, SettingsPage.Details, SettingsPage.Remote, SettingsPage.Phone, SettingsPage.Appearance, SettingsPage.Parental, SettingsPage.About)
+internal val SECTIONS = listOf(SettingsPage.General, SettingsPage.Playlists, SettingsPage.Epg, SettingsPage.Playback, SettingsPage.Recordings, SettingsPage.Details, SettingsPage.Remote, SettingsPage.Phone, SettingsPage.LinkedTvs, SettingsPage.Appearance, SettingsPage.Parental, SettingsPage.About)
 
 @Composable
 internal fun SectionList(focus: SettingsPage, refocus: Int, onOpen: (SettingsPage) -> Unit) {

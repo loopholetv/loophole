@@ -25,6 +25,8 @@ import io.github.loopholetv.data.settings.PlaybackSettings
 import io.github.loopholetv.data.settings.RemoteSettings
 import io.github.loopholetv.data.settings.SubtitleStyle
 import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.player.PAUSE_OFF_FOR_NOW
+import io.github.loopholetv.player.PAUSE_UNAVAILABLE_HERE
 import io.github.loopholetv.player.PipGate
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PlaybackState
@@ -201,6 +203,9 @@ class PlayerViewModel(
     private val _events = Channel<PlayerEvent>(Channel.BUFFERED)
     val events: Flow<PlayerEvent> = _events.receiveAsFlow()
 
+    /** Pause live TV is on: the quick menu offers Pause. */
+    private var pauseLiveOn = false
+
     private val _streamInfoShown = MutableStateFlow(false)
 
     /** Whether the stream info card shows over the video (the quick menu's Stream info; Back hides it). */
@@ -222,7 +227,12 @@ class PlayerViewModel(
     private val menu = QuickMenuController(
         scope = viewModelScope,
         playback = playback,
-        itemsNow = { quickItems(pipSupported, startOver = catchup.startOverOffered(_ui.value?.channel), previous = _previousAvailable.value) },
+        itemsNow = {
+            quickItems(
+                pipSupported, startOver = catchup.startOverOffered(_ui.value?.channel), previous = _previousAvailable.value,
+                pause = pauseLiveOn,
+            )
+        },
         sleepTimer = sleepTimer,
         updatePlayback = updatePlayback,
         host = object : QuickMenuHost {
@@ -233,6 +243,8 @@ class PlayerViewModel(
                 favourite = _ui.value?.favourite == true,
                 casting = cast.state.value is CastState.Casting,
                 recording = recording.value,
+                pauseAvailable = playback.mode.value is PlayMode.Buffered,
+                pauseOffForNow = playback.pauseOffForNow.value,
             )
             override fun showChannels() = showOverlay()
             override fun previousChannel() = this@PlayerViewModel.previousChannel()
@@ -253,6 +265,7 @@ class PlayerViewModel(
             override fun stopRecording() = bookRecording { schedule.stopRecording(it) }
             override fun extendRecording() = bookRecording { schedule.extend(it, EXTEND_STEP_MIN) }
             override fun openOptions() { _ui.value?.channel?.let(::openOptions) }
+            override fun pauseLive() = this@PlayerViewModel.pauseLive()
             override fun showStreamInfo() { _streamInfoShown.value = true }
             override fun saveAspect(mode: AspectMode) {
                 val c = _ui.value?.channel ?: return
@@ -331,6 +344,7 @@ class PlayerViewModel(
             settings.catch { }.collect { s ->
                 _subtitleStyle.value = s.subtitleStyle
                 _autoFrameRate.value = s.autoFrameRate
+                pauseLiveOn = s.pauseLive
                 menu.onStoredDelay(s.audioDelayMs)
             }
         }
@@ -346,8 +360,11 @@ class PlayerViewModel(
                 cast.state.map { it is CastState.Casting }.distinctUntilChanged(),
                 recording.map { },
                 _previousAvailable,
+                playback.mode.map { it is PlayMode.Buffered }.distinctUntilChanged(),
+                playback.pauseOffForNow,
             ).collect { menu.refresh() }
         }
+        viewModelScope.launch { playback.notices.catch { }.collect { showMessage(it) } }
         viewModelScope.launch { recordingChannels.catch { }.collect { recordingIds.value = it } }
         viewModelScope.launch { remote.catch { }.collect { remoteSettings = it } }
         // Not lifecycle-bound: the expiry is not replayed, and the exit must not be missed.
@@ -888,7 +905,9 @@ class PlayerViewModel(
         val ui = _ui.value ?: return false
         if (exited) return false
         if (consumeSleepWarning()) return true
-        val route = routePlayerKey(ui.keyState(catchup.active, archiveFailed.value, barVisible.value), keyCode, remoteSettings)
+        val route = routePlayerKey(
+            ui.keyState(catchup.active, archiveFailed.value, barVisible.value, buffered = catchup.bufferable), keyCode, remoteSettings,
+        )
         if (route == PlayerKeyRoute.Pass) {
             onUserInput()
             return false
@@ -927,6 +946,17 @@ class PlayerViewModel(
     fun onRootClick(watchLiveFocused: Boolean = false) {
         if (archiveFailed.value && watchLiveFocused && _ui.value?.let { !it.bannerVisible } == true) watchLive()
         else onKey(KeyEvent.KEYCODE_DPAD_CENTER)
+    }
+
+    /**
+     * The quick menu's Pause: pauses the picture of a channel kept on disk (the buffer goes on filling) and
+     * opens the bar on it; on any other channel it says that pause is not there.
+     */
+    private fun pauseLive() {
+        val channel = current() ?: return
+        if (!catchup.bufferable) return showMessage(if (playback.pauseOffForNow.value) PAUSE_OFF_FOR_NOW else PAUSE_UNAVAILABLE_HERE)
+        if (!playback.paused.value) catchup.perform(PlayerKeyRoute.TogglePause, channel, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0)
+        catchup.perform(PlayerKeyRoute.ShowBar, channel, KeyEvent.KEYCODE_DPAD_CENTER, 0)
     }
 
     /** A catch-up bar button. */

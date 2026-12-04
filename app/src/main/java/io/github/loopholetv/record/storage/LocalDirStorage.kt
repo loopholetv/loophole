@@ -37,7 +37,9 @@ class LocalDirStorage(
     override suspend fun freeBytes(): Long? = withContext(Dispatchers.IO) { freeSpace(dir) }
 
     override suspend fun openAppend(name: String): OutputStream = withContext(Dispatchers.IO) {
-        FileOutputStream(ensureFolder().resolve(name), true)
+        val file = ensureFolder().resolve(name)
+        file.parentFile?.let { if (!it.isDirectory && !it.mkdirs() && !it.isDirectory) throw java.io.IOException(CANNOT_CREATE_PREFIX + it.name) }
+        FileOutputStream(file, true)
     }
 
     override suspend fun size(name: String): Long? = withContext(Dispatchers.IO) {
@@ -53,6 +55,15 @@ class LocalDirStorage(
     override suspend fun delete(name: String): Boolean = withContext(Dispatchers.IO) {
         val f = folder.resolve(name)
         f.isFile && f.delete()
+    }
+
+    override suspend fun listNames(folder: String): List<String> = withContext(Dispatchers.IO) {
+        this@LocalDirStorage.folder.resolve(folder).listFiles()?.filter { it.isFile }?.map { it.name }.orEmpty()
+    }
+
+    override suspend fun deleteFolder(folder: String): Boolean = withContext(Dispatchers.IO) {
+        val f = this@LocalDirStorage.folder.resolve(folder)
+        f.isDirectory && f.deleteRecursively()
     }
 
     private fun ensureFolder(): File {

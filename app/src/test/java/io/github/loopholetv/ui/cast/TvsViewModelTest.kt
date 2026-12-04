@@ -7,6 +7,9 @@ import io.github.loopholetv.cast.CastState
 import io.github.loopholetv.cast.CastStatus
 import io.github.loopholetv.cast.CastView
 import io.github.loopholetv.cast.StopReason
+import io.github.loopholetv.data.settings.ParentalSettings
+import io.github.loopholetv.link.LinkState
+import io.github.loopholetv.link.LinkView
 import io.github.loopholetv.setup.SetupState
 import io.github.loopholetv.setup.SetupView
 import kotlinx.coroutines.Dispatchers
@@ -56,13 +59,33 @@ class TvsViewModelTest {
         override fun cancel() {}
     }
 
-    private fun peer(id: String, name: String, status: CastStatus, setup: Int = CastAnnounce.SETUP_VERSION) = CastPeer(
+    private class FakeLink : LinkView {
+        override val state = MutableStateFlow<LinkState>(LinkState.Idle)
+        override val groupTag = MutableStateFlow<String?>(null)
+        val started = mutableListOf<String>()
+        override fun start(peer: CastPeer) { started += peer.id }
+        override fun submitCode(code: String) {}
+        override fun showCode() {}
+        override fun decline() {}
+        override fun cancel() {}
+    }
+
+    private fun peer(
+        id: String,
+        name: String,
+        status: CastStatus,
+        setup: Int = CastAnnounce.SETUP_VERSION,
+        sync: Int = 0,
+        grp: String? = null,
+    ) = CastPeer(
         id = id, name = name, host = "192.168.1.20", port = 8000, status = status, accepts = true,
         castId = if (status == CastStatus.CASTING) "c-$id" else null,
         token = if (status == CastStatus.CASTING) "t-$id" else null,
         castStartedAtMs = if (status == CastStatus.CASTING) 1L else null,
         lastSeenMs = 0,
         setup = setup,
+        sync = sync,
+        grp = grp,
     )
 
     @Test
@@ -113,8 +136,8 @@ class TvsViewModelTest {
 
         val menu = vm.menu.value!!
         assertEquals("Living room", menu.name)
-        assertEquals(listOf(TvAction.JOIN, TvAction.COPY_FROM, TvAction.SEND_TO), menu.actions)
-        assertEquals(listOf("Join cast", "Copy this TV's setup", "Send my setup to this TV"), menu.actions.map { EnglishTexts.get(actionLabel(it)) })
+        assertEquals(listOf(TvAction.JOIN, TvAction.COPY_FROM, TvAction.SEND_TO, TvAction.LINK), menu.actions)
+        assertEquals(listOf("Join cast", "Copy this TV's setup", "Send my setup to this TV", "Link this TV"), menu.actions.map { EnglishTexts.get(actionLabel(it)) })
         assertNull(menu.olderVersion)
         assertEquals(emptyList<String>(), cast.joined)
 
@@ -131,13 +154,13 @@ class TvsViewModelTest {
         val vm = TvsViewModel(cast)
 
         assertFalse(vm.onOk(vm.ui.value.rows[1]))
-        assertEquals(listOf(TvAction.COPY_FROM, TvAction.SEND_TO), vm.menu.value!!.actions)
+        assertEquals(listOf(TvAction.COPY_FROM, TvAction.SEND_TO, TvAction.LINK), vm.menu.value!!.actions)
         vm.closeMenu()
         assertNull(vm.menu.value)
 
         assertFalse(vm.onOk(vm.ui.value.rows[2]))
         assertEquals("Kitchen", vm.menu.value!!.name)
-        assertEquals(listOf(TvAction.COPY_FROM, TvAction.SEND_TO), vm.menu.value!!.actions)
+        assertEquals(listOf(TvAction.COPY_FROM, TvAction.SEND_TO, TvAction.LINK), vm.menu.value!!.actions)
         assertEquals(emptyList<String>(), cast.joined)
     }
 
@@ -166,7 +189,7 @@ class TvsViewModelTest {
         vm.onOk(vm.ui.value.rows[1])
         val menu = vm.menu.value!!
         assertEquals("Den is on an older version of Loophole.", menu.olderVersion?.resolve(EnglishTexts))
-        assertEquals(listOf(TvAction.JOIN, TvAction.COPY_FROM, TvAction.SEND_TO), menu.actions)
+        assertEquals(listOf(TvAction.JOIN, TvAction.COPY_FROM, TvAction.SEND_TO, TvAction.LINK), menu.actions)
 
         assertFalse(vm.onAction(TvAction.COPY_FROM))
         assertFalse(vm.onAction(TvAction.SEND_TO))
@@ -202,7 +225,7 @@ class TvsViewModelTest {
 
         assertFalse(vm.onAction(TvAction.JOIN))
         assertEquals(emptyList<String>(), cast.joined)
-        assertEquals(listOf(TvAction.COPY_FROM, TvAction.SEND_TO), vm.menu.value!!.actions)
+        assertEquals(listOf(TvAction.COPY_FROM, TvAction.SEND_TO, TvAction.LINK), vm.menu.value!!.actions)
     }
 
     @Test
@@ -245,5 +268,88 @@ class TvsViewModelTest {
         assertFalse("the panel stays open on this TV's row", close)
         assertEquals(listOf(StopReason.STOPPED), cast.stopped)
         assertEquals("Stop casting", EnglishTexts.get(R.string.player_cast_stop_action))
+    }
+
+    @Test
+    fun linkActionOfferedForSyncTvs() {
+        val cast = FakeCast()
+        val link = FakeLink()
+        cast.peers.value = listOf(peer("a", "Bedroom", CastStatus.IDLE, sync = 1))
+        val vm = TvsViewModel(cast, link = link)
+        vm.onOk(vm.ui.value.rows[1])
+
+        val menu = vm.menu.value!!
+        assertTrue(TvAction.LINK in menu.actions)
+        assertEquals(LinkOffer.AVAILABLE, menu.link)
+        assertEquals("Link this TV", EnglishTexts.get(linkLabel(menu.link)))
+        assertEquals("Link this TV", EnglishTexts.get(actionLabel(TvAction.LINK)))
+        assertFalse("no PIN set, none asked", vm.needsPin(TvAction.LINK))
+
+        assertTrue("a link closes the panel", vm.onAction(TvAction.LINK))
+        assertEquals(listOf("a"), link.started)
+        assertNull(vm.menu.value)
+    }
+
+    @Test
+    fun linkGreyedForOldTv() {
+        val cast = FakeCast()
+        val link = FakeLink()
+        cast.peers.value = listOf(peer("o", "Den", CastStatus.IDLE, sync = 0))
+        val vm = TvsViewModel(cast, link = link)
+        vm.onOk(vm.ui.value.rows[1])
+
+        val menu = vm.menu.value!!
+        assertTrue(TvAction.LINK in menu.actions)
+        assertEquals(LinkOffer.OLDER_VERSION, menu.link)
+        assertEquals("Update Loophole on that TV to link it", EnglishTexts.get(linkLabel(menu.link)))
+        assertFalse(vm.onAction(TvAction.LINK))
+        assertEquals(emptyList<String>(), link.started)
+        assertEquals("the menu stays open", "Den", vm.menu.value?.name)
+    }
+
+    @Test
+    fun linkedPeerShowsLinked() {
+        val cast = FakeCast()
+        val link = FakeLink()
+        link.groupTag.value = "0a0b0c0d"
+        cast.peers.value = listOf(
+            peer("a", "Bedroom", CastStatus.IDLE, sync = 1, grp = "0a0b0c0d"),
+            peer("b", "Kitchen", CastStatus.IDLE, sync = 1, grp = "ffffffff"),
+        )
+        val vm = TvsViewModel(cast, link = link)
+        vm.onOk(vm.ui.value.rows[1])
+        val menu = vm.menu.value!!
+        assertEquals("Bedroom", menu.name)
+        assertEquals(LinkOffer.LINKED, menu.link)
+        assertEquals("Linked", EnglishTexts.get(linkLabel(menu.link)))
+        assertFalse(vm.onAction(TvAction.LINK))
+        assertEquals(emptyList<String>(), link.started)
+
+        vm.closeMenu()
+        vm.onOk(vm.ui.value.rows[2])
+        assertEquals("a TV in another group can be linked", LinkOffer.AVAILABLE, vm.menu.value!!.link)
+        assertTrue(vm.onAction(TvAction.LINK))
+        assertEquals(listOf("b"), link.started)
+    }
+
+    @Test
+    fun aTvThatIsNotInAGroupIsNotLinkedToOurs() {
+        val cast = FakeCast()
+        val link = FakeLink()
+        cast.peers.value = listOf(peer("a", "Bedroom", CastStatus.IDLE, sync = 1, grp = null))
+        val vm = TvsViewModel(cast, link = link)
+        vm.onOk(vm.ui.value.rows[1])
+        assertEquals("neither TV is grouped: not the same group", LinkOffer.AVAILABLE, vm.menu.value!!.link)
+    }
+
+    @Test
+    fun linkAsksForThePinLikeSendingASetup() {
+        val withPin = ParentalSettings(pinHash = "h", pinSalt = "s")
+        val locked = TvsViewModel(FakeCast(), parental = kotlinx.coroutines.flow.flowOf(withPin), link = FakeLink())
+        assertTrue(locked.needsPin(TvAction.LINK))
+        assertTrue(locked.needsPin(TvAction.SEND_TO))
+        assertFalse(locked.needsPin(TvAction.COPY_FROM))
+        val open = TvsViewModel(FakeCast(), parental = kotlinx.coroutines.flow.flowOf(ParentalSettings()), link = FakeLink())
+        assertFalse(open.needsPin(TvAction.LINK))
     }
 }

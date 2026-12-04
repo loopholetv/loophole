@@ -204,6 +204,7 @@ internal fun QuickTile(entry: QuickEntry, alphas: PanelAlphas, modifier: Modifie
             .padding(12.dp),
     ) {
         Icon(quickIcon(entry.item), contentDescription = null, tint = primary, modifier = Modifier.size(26.dp))
+        var labelLines by remember { mutableIntStateOf(1) }
         Text(
             text = entry.label.resolve(),
             style = MaterialTheme.typography.labelLarge,
@@ -211,10 +212,15 @@ internal fun QuickTile(entry: QuickEntry, alphas: PanelAlphas, modifier: Modifie
             // A tile with no value under it has room for a third line.
             maxLines = if (entry.value == null) 3 else 2,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { labelLines = it.lineCount },
             modifier = Modifier.padding(top = 8.dp),
         )
         entry.value?.let {
-            Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A one-line label leaves room for the value to take two.
+            Text(
+                it.resolve(), style = MaterialTheme.typography.bodySmall, color = secondary,
+                maxLines = if (labelLines <= 1) 2 else 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

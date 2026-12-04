@@ -85,6 +85,10 @@ open class LoopholeApp : Application(), RefreshRunnerProvider, TmdbSyncProvider 
             container.playlistRepository.playlists(),
             applicationScope,
         )
+        // Playlist files from a phone that belong to no playlist, and temps of a receive that was cut off.
+        applicationScope.launch(Dispatchers.IO) { runCatching { container.sweepUploads() } }
+        // A pause buffer a stopped app left behind.
+        container.pauseSweep
         // Alarms after this point (and the recovery below) reach the recording coordinator.
         container.alarmDispatch.recordings = container.recordingCoordinator
         container.alarmDispatch.reminders = { id -> container.reminders.onAlarm(id) }
@@ -96,6 +100,11 @@ open class LoopholeApp : Application(), RefreshRunnerProvider, TmdbSyncProvider 
         kickWhenRecordingsEnd(container.recordingRunner.active, { container.kickTmdbIfKey() }, applicationScope)
         // Watch history: channels played for 10 s or more, wherever playback started.
         container.historyRecorder.start(applicationScope)
+        // Favourites and My list entries get their sync marks once this TV is linked.
+        container.startSyncMarks(applicationScope)
+        // Linked TVs keep each other's favourites and My list in step.
+        // Off the main thread: building the service builds the link, peer and sync objects it needs.
+        applicationScope.launch(Dispatchers.Default) { container.syncService.start() }
         // Turning off or deleting the playing channel's playlist stops playback.
         stopPlaybackWhenPlaylistGoes(
             state = container.playback.state,

@@ -8,6 +8,8 @@
   Copy setup = Einrichtung kopieren; Backup = Sicherung; Restore = Wiederherstellen; Phone = Handy; Remote = Fernbedienung;
   Clash = Konflikt; Padding = Zeitpuffer; Lock = Sperren; Stream = Stream; Back (Taste) = Zurück; Rewind = Zurückspulen;
   Previous channel = Letzter Sender; Channel up/down = Sender hoch/runter; Audio delay = Audioversatz; Show (Serie) = Serie.
+  Link = verknüpfen/Verknüpft/Verknüpfung aufheben (nie koppeln/beitreten); Gruppe der Fernseher = Verbund (nicht Gruppen der Playlist);
+  In step/Sync = abgleichen/Abgeglichen; Pause live = Live-TV pausieren/Pause; Pause buffer = Zwischenspeicher (nicht Zeitpuffer); behind live = Min. hinter Live.
 -->
 <resources>
     <!-- Languages -->
@@ -1017,4 +1019,83 @@
     <string name="format_size_gb">%1$s GB</string>
     <string name="format_size_mb">%1$s MB</string>
     <string name="format_size_kb">%1$s KB</string>
+    <!-- Linked TVs -->
+    <string name="link_this_tv_action">Diesen Fernseher verknüpfen</string>
+    <string name="link_update_other_tv">Aktualisieren Sie Loophole auf dem anderen Fernseher, um ihn zu verknüpfen</string>
+    <string name="link_linked_value">Verknüpft</string>
+    <string name="link_prompt">%1$s mit %2$s verknüpfen? Beide teilen Favoriten und Meine Liste, und eine Handy-Seite erreicht beide.</string>
+    <string name="link_leave_group">Dieser Fernseher verlässt seinen aktuellen Verbund.</string>
+    <string name="link_enter_code">Geben Sie den Code ein, der auf %1$s angezeigt wird</string>
+    <plurals name="link_wrong_code">
+        <item quantity="one">Falscher Code. Noch %1$d Versuch.</item>
+        <item quantity="other">Falscher Code. Noch %1$d Versuche.</item>
+    </plurals>
+    <string name="link_working">Verknüpfen …</string>
+    <string name="link_done">Mit %1$s verknüpft.</string>
+    <string name="link_failed_cancelled">Verknüpfen abgebrochen.</string>
+    <string name="link_failed_expired">Der Code ist abgelaufen. Versuchen Sie es erneut.</string>
+    <string name="link_failed_wrong_codes">Zu viele falsche Codes. Verknüpfen abgebrochen.</string>
+    <string name="link_failed_offline">Der andere Fernseher ist nicht erreichbar.</string>
+    <string name="link_failed_older_version">Der andere Fernseher hat eine ältere Loophole-Version.</string>
+    <string name="link_failed_busy">Der andere Fernseher ist beschäftigt. Versuchen Sie es gleich erneut.</string>
+    <string name="link_wants_to_link">%1$s möchte sich mit diesem Fernseher verknüpfen</string>
+    <string name="link_show_code_action">Code anzeigen</string>
+    <string name="link_not_now_action">Nicht jetzt</string>
+    <string name="link_other_will_leave">Der andere Fernseher gehört zu einem fremden Verbund und verlässt ihn. Geben Sie den Code erneut ein, um fortzufahren.</string>
+    <string name="link_failed_declined">Der andere Fernseher hat „Nicht jetzt“ gewählt.</string>
+    <string name="link_failed_throttled">Zu viele Versuche. Versuchen Sie es in einigen Minuten erneut.</string>
+    <string name="link_waiting_other_tv">Warten auf den anderen Fernseher …</string>
+    <string name="settings_section_linked_tvs">Verknüpfte Fernseher</string>
+    <string name="sync_switch_label">Favoriten und Meine Liste abgleichen</string>
+    <string name="sync_state_in_step">Abgeglichen</string>
+    <string name="sync_state_offline">Offline (Loophole beendet)</string>
+    <string name="sync_state_off">Aus</string>
+    <string name="sync_state_checking">Wird geprüft …</string>
+    <string name="sync_state_needs_update">Update nötig</string>
+    <string name="sync_just_now">Gerade eben</string>
+    <plurals name="sync_minutes_ago">
+        <item quantity="one">vor %1$d Minute</item>
+        <item quantity="other">vor %1$d Minuten</item>
+    </plurals>
+    <plurals name="sync_hours_ago">
+        <item quantity="one">vor %1$d Stunde</item>
+        <item quantity="other">vor %1$d Stunden</item>
+    </plurals>
+    <plurals name="sync_days_ago">
+        <item quantity="one">vor %1$d Tag</item>
+        <item quantity="other">vor %1$d Tagen</item>
+    </plurals>
+    <string name="link_another_action">Weiteren Fernseher verknüpfen</string>
+    <string name="link_unlink_action">Verknüpfung aufheben</string>
+    <string name="link_unlink_confirm_action">Aufheben</string>
+    <string name="link_unlink_prompt">Verknüpfung dieses Fernsehers aufheben? Er teilt dann keine Favoriten und Meine Liste mehr mit den anderen Fernsehern. Es wird nichts gelöscht.</string>
+    <string name="link_unlink_failed">Die Verknüpfung konnte nicht aufgehoben werden.</string>
+    <string name="link_not_linked_hint">Dieser Fernseher ist nicht verknüpft. Verknüpfen Sie ihn mit einem anderen Fernseher, um Favoriten und Meine Liste zu teilen und beide über eine Handy-Seite zu erreichen.</string>
+    <!-- Pause live TV -->
+    <string name="pause_live">Live-TV pausieren</string>
+    <string name="pause_live_hint">Ermöglicht Pausieren und Zurückspulen bei Sendern ohne Replay. Hält einen Zwischenspeicher des laufenden Programms auf dem Datenträger vor.</string>
+    <string name="pause_how_far">Wie weit zurück</string>
+    <string name="pause_where">Speicherort</string>
+    <string name="pause_window_ten_value">10 Minuten</string>
+    <string name="pause_window_twenty_value">20 Minuten</string>
+    <string name="pause_window_thirty_value">30 Minuten</string>
+    <string name="pause_where_tv_value">Dieser Fernseher</string>
+    <string name="pause_where_usb_value">USB-Laufwerk</string>
+    <plurals name="pause_minutes_value">
+        <item quantity="one">%1$d Minute</item>
+        <item quantity="other">%1$d Minuten</item>
+    </plurals>
+    <string name="pause_cost_line">Etwa %1$s für %2$s bei %3$s Mbit/s.</string>
+    <string name="pause_cost_line_free">Etwa %1$s für %2$s bei %3$s Mbit/s. Frei: %4$s.</string>
+    <string name="pause_not_enough_space">Nicht genug freier Speicher zum Pausieren. Geben Sie Speicher frei oder nutzen Sie in den Einstellungen ein USB-Laufwerk.</string>
+    <string name="pause_off_for_now">Pausieren ist vorerst aus.</string>
+    <string name="pause_limit_reached">Maximale Pausendauer erreicht.</string>
+    <string name="pause_unavailable_here">Pausieren ist bei diesem Sender nicht möglich.</string>
+    <string name="pause_quick_tile">Pause</string>
+    <string name="pause_unavailable_value">Nicht bei diesem Sender</string>
+    <string name="pause_off_value">Vorerst aus</string>
+    <plurals name="pause_behind_live">
+        <item quantity="one">%1$d Min. hinter Live</item>
+        <item quantity="other">%1$d Min. hinter Live</item>
+    </plurals>
 </resources>

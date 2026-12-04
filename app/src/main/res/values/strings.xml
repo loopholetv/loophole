@@ -1029,4 +1029,83 @@
     <string name="format_size_gb">%1$s GB</string>
     <string name="format_size_mb">%1$s MB</string>
     <string name="format_size_kb">%1$s KB</string>
+    <!-- Linked TVs -->
+    <string name="link_this_tv_action">Link this TV</string>
+    <string name="link_update_other_tv">Update Loophole on that TV to link it</string>
+    <string name="link_linked_value">Linked</string>
+    <string name="link_prompt">Link %1$s to %2$s? They will share favourites and My list, and one phone page will reach both.</string>
+    <string name="link_leave_group">This TV will leave its current group.</string>
+    <string name="link_enter_code">Enter the code shown on %1$s</string>
+    <plurals name="link_wrong_code">
+        <item quantity="one">Wrong code. %1$d try left.</item>
+        <item quantity="other">Wrong code. %1$d tries left.</item>
+    </plurals>
+    <string name="link_working">Linking…</string>
+    <string name="link_done">Linked with %1$s.</string>
+    <string name="link_failed_cancelled">Linking cancelled.</string>
+    <string name="link_failed_expired">The code ran out of time. Try again.</string>
+    <string name="link_failed_wrong_codes">Too many wrong codes. Linking cancelled.</string>
+    <string name="link_failed_offline">Couldn\'t reach that TV.</string>
+    <string name="link_failed_older_version">That TV is on an older version of Loophole.</string>
+    <string name="link_failed_busy">That TV is busy. Try again in a moment.</string>
+    <string name="link_wants_to_link">%1$s wants to link with this TV</string>
+    <string name="link_show_code_action">Show code</string>
+    <string name="link_not_now_action">Not now</string>
+    <string name="link_other_will_leave">That TV is in another group and will leave it. Enter the code again to go on.</string>
+    <string name="link_failed_declined">That TV said not now.</string>
+    <string name="link_failed_throttled">Too many tries. Try again in a few minutes.</string>
+    <string name="link_waiting_other_tv">Waiting for the other TV…</string>
+    <string name="settings_section_linked_tvs">Linked TVs</string>
+    <string name="sync_switch_label">Keep favourites and My list in step</string>
+    <string name="sync_state_in_step">In step</string>
+    <string name="sync_state_offline">Offline (Loophole closed)</string>
+    <string name="sync_state_off">Off</string>
+    <string name="sync_state_checking">Checking…</string>
+    <string name="sync_state_needs_update">Needs an update</string>
+    <string name="sync_just_now">Just now</string>
+    <plurals name="sync_minutes_ago">
+        <item quantity="one">%1$d minute ago</item>
+        <item quantity="other">%1$d minutes ago</item>
+    </plurals>
+    <plurals name="sync_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
+    <plurals name="sync_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <string name="link_another_action">Link another TV</string>
+    <string name="link_unlink_action">Unlink this TV</string>
+    <string name="link_unlink_confirm_action">Unlink</string>
+    <string name="link_unlink_prompt">Unlink this TV? It stops sharing favourites and My list with the other TVs. Nothing is deleted.</string>
+    <string name="link_unlink_failed">Couldn\'t unlink this TV.</string>
+    <string name="link_not_linked_hint">This TV is not linked. Link it with another TV to share favourites and My list, and to reach both from one phone page.</string>
+    <!-- Pause live TV -->
+    <string name="pause_live">Pause live TV</string>
+    <string name="pause_live_hint">Lets you pause and rewind channels that have no catch-up. Keeps a buffer of what you are watching on disk.</string>
+    <string name="pause_how_far">How far back</string>
+    <string name="pause_where">Keep the buffer on</string>
+    <string name="pause_window_ten_value">10 minutes</string>
+    <string name="pause_window_twenty_value">20 minutes</string>
+    <string name="pause_window_thirty_value">30 minutes</string>
+    <string name="pause_where_tv_value">This TV</string>
+    <string name="pause_where_usb_value">USB drive</string>
+    <plurals name="pause_minutes_value">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <string name="pause_cost_line">About %1$s for %2$s at %3$s Mbps.</string>
+    <string name="pause_cost_line_free">About %1$s for %2$s at %3$s Mbps. Free: %4$s.</string>
+    <string name="pause_not_enough_space">Not enough free space to pause here. Free some space, or use a USB drive in Settings.</string>
+    <string name="pause_off_for_now">Pause is off for now.</string>
+    <string name="pause_limit_reached">Pause limit reached.</string>
+    <string name="pause_unavailable_here">Pause isn\'t available on this channel.</string>
+    <string name="pause_quick_tile">Pause</string>
+    <string name="pause_unavailable_value">Not on this channel</string>
+    <string name="pause_off_value">Off for now</string>
+    <plurals name="pause_behind_live">
+        <item quantity="one">%1$d min behind live</item>
+        <item quantity="other">%1$d min behind live</item>
+    </plurals>
 </resources>

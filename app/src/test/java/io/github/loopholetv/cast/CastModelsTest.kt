@@ -180,4 +180,43 @@ class CastModelsTest {
         // Other statuses may carry no cast fields.
         assertEquals(CastStatus.WATCHING, CastJson.announce(base().replace("\"IDLE\"", "\"WATCHING\""))?.status)
     }
+
+    @Test
+    fun announceCarriesSyncAndGroupTag() {
+        val linked = bare.copy(sync = CastAnnounce.SYNC_VERSION, grp = "0a1b2c3d")
+        val json = CastJson.announce(linked)
+        assertTrue(json, json.contains("\"sync\":1"))
+        assertTrue(json, json.contains("\"grp\":\"0a1b2c3d\""))
+        assertEquals(linked, CastJson.announce(json))
+        assertEquals(1, CastAnnounce.SYNC_VERSION)
+        assertEquals(0, bare.sync)
+        assertNull(bare.grp)
+    }
+
+    @Test
+    fun oldAnnounceWithoutSyncIsVersionZero() {
+        val json = CastJson.announce(bare.copy(sync = 1, grp = "0a1b2c3d"))
+            .replace(Regex(",\"sync\":\\d+"), "").replace(Regex(",\"grp\":(null|\"[^\"]*\")"), "")
+        assertFalse(json, json.contains("sync") || json.contains("grp"))
+        val parsed = CastJson.announce(json)!!
+        assertEquals(0, parsed.sync)
+        assertNull(parsed.grp)
+        assertEquals(bare, parsed)
+    }
+
+    @Test
+    fun aGroupTagThatIsNotEightHexIsDropped() {
+        for (bad in listOf("", "xyz", "0A1B2C3D", "0a1b2c3", "0a1b2c3d4", "0a1b 2c3")) {
+            val json = CastJson.announce(bare.copy(grp = bad))
+            assertNull(bad, CastJson.announce(json)!!.grp)
+        }
+        assertEquals(0, CastJson.announce(CastJson.announce(bare.copy(sync = 1)).replace("\"sync\":1", "\"sync\":-4"))!!.sync)
+    }
+
+    @Test
+    fun toStringHidesGroupTag() {
+        assertFalse(bare.copy(sync = 1, grp = "deadbeef").toString().contains("deadbeef"))
+        val peer = CastPeer("a", "n", "h", 1, CastStatus.IDLE, true, null, null, null, 0, sync = 1, grp = "deadbeef")
+        assertFalse(peer.toString().contains("deadbeef"))
+    }
 }

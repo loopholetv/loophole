@@ -23,6 +23,16 @@ enum class BufferPreset(
     LARGE(R.string.settings_buffer_large_value, 30_000, 60_000, 2_500, 6_000, 64 * MIB),
 }
 
+/** How much of a live channel Pause live TV keeps; a shortage of disk space can shrink it. */
+enum class PauseWindow(val minutes: Int, @StringRes val labelRes: Int) {
+    TEN(10, R.string.pause_window_ten_value),
+    TWENTY(20, R.string.pause_window_twenty_value),
+    THIRTY(30, R.string.pause_window_thirty_value),
+}
+
+/** Where Pause live TV keeps its buffer. [USB] is the drive chosen for recordings. */
+enum class PauseWhere { TV, USB }
+
 /** Which decoders a stream may use. Software falls back to hardware when it can't decode. */
 enum class DecoderChoice(@StringRes val labelRes: Int) {
     HARDWARE(R.string.settings_decoder_hardware_value),
@@ -104,6 +114,10 @@ data class PlaybackSettings(
     val pipOnHome: Boolean = false,
     /** Whether an episode that ends starts the next one (with a Still watching check). */
     val autoPlayNext: Boolean = true,
+    /** Whether live channels without catch-up keep a disk buffer so they can be paused and rewound. */
+    val pauseLive: Boolean = false,
+    val pauseMinutes: PauseWindow = PauseWindow.THIRTY,
+    val pauseWhere: PauseWhere = PauseWhere.TV,
 )
 
 const val AUDIO_DELAY_STEP_MS = 50

@@ -20,6 +20,10 @@ enum class TransportButton(@StringRes val labelRes: Int) {
     LIVE(R.string.player_transport_live_action),
 }
 
+/** The buttons a channel kept for pausing has: the programme ones need a guide programme to jump between. */
+val BUFFERED_BUTTONS: List<TransportButton> =
+    listOf(TransportButton.REWIND, TransportButton.PLAY_PAUSE, TransportButton.FAST_FORWARD, TransportButton.LIVE)
+
 /** Everything the catch-up bar draws, already formatted. */
 data class CatchupBarUi(
     val title: UiText,
@@ -35,6 +39,8 @@ data class CatchupBarUi(
     val pendingLabel: String?,
     val paused: Boolean,
     val behindLive: Boolean,
+    /** A channel kept for pausing, not a replayed programme: no programme buttons, and [title] says how far behind live. */
+    val buffered: Boolean = false,
 )
 
 /** Playback further back than this from the live edge counts as behind live. */

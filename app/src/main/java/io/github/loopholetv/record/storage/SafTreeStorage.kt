@@ -49,10 +49,17 @@ class SafTreeStorage(private val context: Context, private val treeUri: Uri) : R
     }
 
     override suspend fun openAppend(name: String): OutputStream = withContext(Dispatchers.IO) {
-        val folder = ensureFolder()
-        val file = folder.findFile(name) ?: folder.createFile(mimeTypeFor(name), name)
-            ?: throw IOException("Could not create $name") // not UI text
-        resolver.openOutputStream(file.uri, "wa") ?: throw IOException("Could not open $name") // not UI text
+        val parts = name.split('/')
+        var folder = ensureFolder()
+        for (part in parts.dropLast(1)) {
+            folder = folder.findFile(part)?.takeIf { it.isDirectory }
+                ?: folder.createDirectory(part)
+                ?: throw IOException(CANNOT_CREATE_PREFIX + part)
+        }
+        val leaf = parts.last()
+        val file = folder.findFile(leaf) ?: folder.createFile(mimeTypeFor(leaf), leaf)
+            ?: throw IOException("Could not create $leaf") // not UI text
+        resolver.openOutputStream(file.uri, "wa") ?: throw IOException("Could not open $leaf") // not UI text
     }
 
     override suspend fun size(name: String): Long? = withContext(Dispatchers.IO) {
@@ -78,7 +85,20 @@ class SafTreeStorage(private val context: Context, private val treeUri: Uri) : R
     private fun root(): DocumentFile = DocumentFile.fromTreeUri(context, treeUri)
         ?: throw IOException(DRIVE_MISSING_MESSAGE)
 
-    private fun findExisting(name: String): DocumentFile? = root().findFile(RECORDINGS_FOLDER)?.findFile(name)
+    private fun findExisting(name: String): DocumentFile? {
+        val parts = name.split('/')
+        var folder = root().findFile(RECORDINGS_FOLDER) ?: return null
+        for (part in parts.dropLast(1)) folder = folder.findFile(part)?.takeIf { it.isDirectory } ?: return null
+        return folder.findFile(parts.last())
+    }
+
+    override suspend fun listNames(folder: String): List<String> = withContext(Dispatchers.IO) {
+        findExisting(folder)?.takeIf { it.isDirectory }?.listFiles()?.filter { it.isFile }?.mapNotNull { it.name }.orEmpty()
+    }
+
+    override suspend fun deleteFolder(folder: String): Boolean = withContext(Dispatchers.IO) {
+        findExisting(folder)?.takeIf { it.isDirectory }?.delete() ?: false
+    }
 
     private fun ensureFolder(): DocumentFile {
         val root = root()

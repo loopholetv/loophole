@@ -184,6 +184,57 @@ class PhoneParentalTest {
 
     private fun enterPin() = postFor("/api/pin", """{"pin":"1234"}""")
 
+    @Test fun forwardedSessionIsSeparateFromDirect() {
+        val sessions = PhoneSessions(
+            PhoneParental(settings = { ParentalSettings("hash", "salt", 15, SettingsLock.OFF) }, matches = { it == "1234" }, clock = { now }),
+        )
+        val hash = "ab".repeat(32)
+        val forwarded = sessions.forwardedKey(hash)
+        assertEquals("fwd:$hash", forwarded)
+        // A cookie token can't be a forwarded id: tokens have no colon.
+        assertTrue(forwarded.contains(':'))
+        runBlocking {
+            assertTrue(sessions.locked("direct"))
+            assertTrue(sessions.locked(forwarded))
+            assertEquals(PhonePin.Ok, sessions.enter(forwarded, "1234"))
+            assertFalse(sessions.locked(forwarded))
+            assertTrue(sessions.locked("direct"))
+            assertEquals(PhonePin.Ok, sessions.enter("direct", "1234"))
+            sessions.forget("direct")
+            assertTrue(sessions.locked("direct"))
+            assertFalse(sessions.locked(forwarded))
+            // Another phone's hash is another session.
+            assertTrue(sessions.locked(sessions.forwardedKey("cd".repeat(32))))
+        }
+    }
+
+    @Test fun forwardedSessionsArePruned() {
+        val sessions = PhoneSessions(
+            PhoneParental(settings = { ParentalSettings("hash", "salt", 15, SettingsLock.OFF) }, matches = { it == "1234" }, clock = { now }),
+        )
+        runBlocking {
+            // Idle ones go once another is added.
+            val old = sessions.forwardedKey("00".repeat(32))
+            assertEquals(PhonePin.Ok, sessions.enter(old, "1234"))
+            now += 61 * 60_000L
+            assertEquals(PhonePin.Ok, sessions.enter(sessions.forwardedKey("11".repeat(32)), "1234"))
+            assertEquals(1, sessions.forwardedCount())
+            assertTrue(sessions.locked(old))
+            // A direct phone's session is not touched by any of it.
+            assertEquals(PhonePin.Ok, sessions.enter("direct", "1234"))
+            // The count is capped and the oldest go first.
+            val keys = (0 until 100).map { sessions.forwardedKey("%064x".format(it + 1000)) }
+            for (k in keys) {
+                now += 1_000L
+                sessions.enter(k, "1234")
+            }
+            assertEquals(64, sessions.forwardedCount())
+            assertTrue(sessions.locked(keys.first()))
+            assertFalse(sessions.locked(keys.last()))
+            assertFalse(sessions.locked("direct"))
+        }
+    }
+
     private val deleteUrl get() = "/api/playlists/$p/delete"
 
     @Test fun lockedItemsNeverListed() {

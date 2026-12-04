@@ -232,8 +232,19 @@ interface VodBrowseDao {
     )
     suspend fun playlistsWithCategory(title: String): List<Long>
 
+    @Query("SELECT * FROM vod_shows WHERE playlistId = :playlistId AND `key` = :key")
+    suspend fun showRow(playlistId: Long, key: String): ShowEntity?
+
     @Query("SELECT * FROM vod_films WHERE playlistId = :playlistId AND `key` = :key")
     suspend fun filmRow(playlistId: Long, key: String): FilmEntity?
+
+    /** Every film of [playlistId], reduced to what matching a synced mark reads. */
+    @Query("SELECT playlistId, `key`, name, providerYear AS year FROM vod_films WHERE playlistId = :playlistId")
+    suspend fun filmIndexRows(playlistId: Long): List<TitleIndexRow>
+
+    /** Every show of [playlistId], reduced to what matching a synced mark reads. */
+    @Query("SELECT playlistId, `key`, name, year FROM vod_shows WHERE playlistId = :playlistId")
+    suspend fun showIndexRows(playlistId: Long): List<TitleIndexRow>
 
     @Query("SELECT * FROM vod_episodes WHERE playlistId = :playlistId AND `key` = :key")
     suspend fun episodeRow(playlistId: Long, key: String): EpisodeEntity?

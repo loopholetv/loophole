@@ -17,6 +17,7 @@ import io.github.loopholetv.data.settings.BufferPreset
 import io.github.loopholetv.data.settings.ColourMode
 import io.github.loopholetv.data.settings.DecoderChoice
 import io.github.loopholetv.data.settings.Passthrough
+import io.github.loopholetv.data.settings.PauseWindow
 import io.github.loopholetv.data.settings.PlaybackSettings
 import io.github.loopholetv.data.settings.SubtitleBackground
 import io.github.loopholetv.data.settings.SubtitleColour
@@ -26,6 +27,7 @@ import io.github.loopholetv.data.settings.SubtitleStyle
 import io.github.loopholetv.data.settings.audioDelayText
 import io.github.loopholetv.i18n.Texts
 import io.github.loopholetv.i18n.rememberTexts
+import io.github.loopholetv.record.storage.StorageKind
 
 /** Focus-return key of a Playback row: the id of its label, never the (translated) text. */
 internal fun playbackRowKey(@StringRes label: Int) = "pb:$label"
@@ -38,7 +40,11 @@ internal fun playbackRowKey(@StringRes label: Int) = "pb:$label"
 @Composable
 fun PlaybackPage(ui: SettingsUi, vm: SettingsViewModel, focusKey: String?, onFocusConsumed: () -> Unit, pipSupported: Boolean) {
     val host = rememberChoiceHost()
-    val rows = playbackRows(pipSupported)
+    val p = ui.options.playback
+    val kind = ui.options.recordStorage
+    val rows = playbackRows(pipSupported, p.pauseLive, usbOffered = kind == StorageKind.USB)
+    // The cost line shows the free space, which is only read while the feature is on.
+    LaunchedEffect(p.pauseLive) { if (p.pauseLive) vm.refreshStorageInfo() }
     LaunchedEffect(Unit) {
         focusSoon(host.requester(focusKey ?: playbackRowKey(rows.first())))
         onFocusConsumed()
@@ -46,12 +52,15 @@ fun PlaybackPage(ui: SettingsUi, vm: SettingsViewModel, focusKey: String?, onFoc
     host.Effects()
     host.spec?.let { ChoiceList(it.title, it.options, it.onPick); return }
 
-    val p = ui.options.playback
     val t = rememberTexts()
+    val pause = PauseRows(kind, pauseCostText(t, p, kind, ui.internalFreeBytes, ui.freeBytes))
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        rows.forEach { PlaybackRow(it, p, host, t, vm::setPlayback) }
+        rows.forEach { PlaybackRow(it, p, host, t, pause, vm::setPlayback) }
     }
 }
+
+/** What the Pause live TV rows need besides the settings: the storage in use and the line saying what the window costs. */
+private class PauseRows(val recordStorage: StorageKind, val costLine: String)
 
 @Composable
 private fun PlaybackRow(
@@ -59,6 +68,7 @@ private fun PlaybackRow(
     p: PlaybackSettings,
     host: ChoiceHost,
     t: Texts,
+    pause: PauseRows,
     set: ((PlaybackSettings) -> PlaybackSettings) -> Unit,
 ) {
     val label = stringResource(row)
@@ -73,6 +83,15 @@ private fun PlaybackRow(
         R.string.settings_playback_buffer -> host.Row(label, BufferPreset.entries, p.bufferPreset, { t.get(it.labelRes) }, key) { v ->
             set { it.copy(bufferPreset = v) }
         }
+        R.string.pause_live ->
+            toggle(p.pauseLive, R.string.pause_live_hint) { it.copy(pauseLive = !it.pauseLive) }
+        R.string.pause_how_far -> host.Row(
+            label, PauseWindow.entries, p.pauseMinutes, { t.get(it.labelRes) }, key,
+            supporting = pause.costLine,
+        ) { v -> set { it.copy(pauseMinutes = v) } }
+        R.string.pause_where -> host.Row(
+            label, pauseWhereChoices(pause.recordStorage), effectivePauseWhere(p.pauseWhere, pause.recordStorage), { pauseWhereText(t, it) }, key,
+        ) { v -> set { it.copy(pauseWhere = v) } }
         R.string.settings_playback_video_decoder -> host.Row(
             label, DecoderChoice.entries, p.videoDecoder, { t.get(it.labelRes) }, key,
             supporting = stringResource(R.string.settings_playback_video_decoder_hint),

@@ -4,6 +4,36 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.collectAsState
+import androidx.tv.material3.Text
+import io.github.loopholetv.data.db.LockCounts
+import io.github.loopholetv.data.settings.AppSettings
+import io.github.loopholetv.data.settings.PauseWhere
+import io.github.loopholetv.data.settings.PlaybackSettings
+import io.github.loopholetv.link.LinkState
+import io.github.loopholetv.record.storage.StorageKind
+import io.github.loopholetv.sync.LinkedTvState
+import io.github.loopholetv.sync.LinkedTvStatus
+import io.github.loopholetv.ui.cast.LinkOffer
+import io.github.loopholetv.ui.cast.TvAction
+import io.github.loopholetv.ui.cast.TvMenu
+import io.github.loopholetv.ui.cast.TvMenuList
+import io.github.loopholetv.ui.link.LinkCodeScreen
+import io.github.loopholetv.ui.link.LinkEntryScreen
+import io.github.loopholetv.ui.link.LinkRequestBody
+import io.github.loopholetv.ui.player.CatchupBar
+import io.github.loopholetv.ui.player.MessageBadge
+import io.github.loopholetv.ui.player.TransportButton
+import io.github.loopholetv.ui.player.pauseBarUi
+import io.github.loopholetv.ui.player.toCatchupBar
+import io.github.loopholetv.ui.settings.LinkedTvsPage
+import io.github.loopholetv.ui.settings.PlaybackPage
+import io.github.loopholetv.ui.settings.SettingsViewModel
+import io.github.loopholetv.ui.setup.CodePad
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -61,7 +91,18 @@ import org.robolectric.annotation.GraphicsMode
 class LongTextFitTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private class Spot(val key: String, val width: Dp?, val scrolls: Boolean = false, val cutByDesign: Boolean = false, val content: @Composable () -> Unit)
+    private class Spot(
+        val key: String,
+        val width: Dp?,
+        val scrolls: Boolean = false,
+        val cutByDesign: Boolean = false,
+        /** The most lines this spot's texts may take, when it differs from the call's. */
+        val maxLines: Int? = null,
+        val height: Dp? = null,
+        /** Texts that were already cut at this spot before the new screens; only the new ones are held to fit. */
+        val cutOk: (String) -> Boolean = { false },
+        val content: @Composable () -> Unit,
+    )
 
     private class Shown(val language: AppLanguage, val size: TextSize, val spots: List<Spot>)
 
@@ -70,7 +111,8 @@ class LongTextFitTest {
 
     private val sizes = listOf(TextSize.NORMAL, TextSize.EXTRA_LARGE)
 
-    private fun strings(lang: String) = StringsXml.parse(StringsXml.file(if (lang == "en") "values" else "values-$lang")).strings
+    private fun strings(lang: String) =
+        if (lang == "en") StringsXml.english().strings else StringsXml.parse(StringsXml.file("values-$lang")).strings
 
     /** Fills the placeholders of a label with a sample number. */
     private fun sample(text: String) = text.replace(Regex("""%(\d+\$)?[ds]"""), "12")
@@ -107,7 +149,7 @@ class LongTextFitTest {
                 val now = shown
                 LoopholeTheme(AppearanceSettings(language = now.language, textSize = now.size)) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        now.spots.forEach { s -> Box((s.width?.let { Modifier.width(it) } ?: Modifier).testTag(s.key)) { s.content() } }
+                        now.spots.forEach { s -> Box((s.width?.let { Modifier.width(it) } ?: Modifier).let { m -> s.height?.let { m.height(it) } ?: m }.testTag(s.key)) { s.content() } }
                     }
                 }
             }
@@ -117,13 +159,14 @@ class LongTextFitTest {
             for (s in spots) {
                 val container = compose.onNodeWithTag(s.key, useUnmergedTree = true).fetchSemanticsNode()
                 val box = unclipped(container)
+                if (textNodes(container).isEmpty()) add("$lang ${size.name} ${s.key}: shows no text")
                 for (node in textNodes(container)) {
                     val layout = layoutOf(node)
                     val text = layout.layoutInput.text.text
                     val where = "$lang ${size.name} ${s.key}: \"$text\""
-                    if (layout.hasVisualOverflow && !s.cutByDesign) add("$where is cut off")
-                    brokenWord(layout)?.let { add("$where breaks inside the word \"$it\"") }
-                    if (layout.lineCount > maxLines) add("$where takes ${layout.lineCount} lines")
+                    if (layout.hasVisualOverflow && !s.cutByDesign && !s.cutOk(text)) add("$where is cut off")
+                    brokenWord(layout)?.takeUnless { s.cutOk(text) }?.let { add("$where breaks inside the word \"$it\"") }
+                    if (layout.lineCount > (s.maxLines ?: maxLines)) add("$where takes ${layout.lineCount} lines")
                     val b = unclipped(node)
                     if (!s.scrolls && (b.left < box.left - 0.5f || b.right > box.right + 0.5f || b.bottom > box.bottom + 0.5f || b.top < box.top - 0.5f)) {
                         add("$where is outside its container")
@@ -134,6 +177,10 @@ class LongTextFitTest {
     }
 
     private fun labels(lang: String, suffix: String) = strings(lang).filterKeys { it.endsWith(suffix) }.mapValues { sample(it.value) }
+
+    @Test fun newScreensFitInGermanFrenchPolish() = assertEquals("", newScreensProblems(listOf("de", "fr", "pl")).joinToString("\n"))
+
+    @Test fun newScreensFitInEveryLanguage() = assertEquals("", newScreensProblems(LANGUAGES).joinToString("\n"))
 
     @Test fun longTranslationsFitTightSpots() {
         val found = buildList {
@@ -168,7 +215,9 @@ class LongTextFitTest {
     private fun quickTilesFit(lang: String, size: TextSize): List<String> {
         // The tiles as the menu builds them: with their values, and the labels that change with the state.
         val entries = quickEntries(QuickItem.entries, QuickValues()) +
-            quickEntries(listOf(QuickItem.FAVOURITE, QuickItem.CAST, QuickItem.RECORD), QuickValues(favourite = true, casting = true, recording = true))
+            quickEntries(listOf(QuickItem.FAVOURITE, QuickItem.CAST, QuickItem.RECORD), QuickValues(favourite = true, casting = true, recording = true)) +
+            quickEntries(listOf(QuickItem.PAUSE), QuickValues(pauseOffForNow = true)) +
+            quickEntries(listOf(QuickItem.PAUSE), QuickValues(pauseAvailable = true))
         val spots = entries.mapIndexed { i, entry ->
             Spot("tile:${entry.item}:$i", null) {
                 QuickTile(entry = entry, alphas = panelAlphas(AppearanceSettings().panelOpacity), modifier = Modifier, onClick = {})
@@ -204,6 +253,151 @@ class LongTextFitTest {
         val node = compose.onNodeWithTag("value", useUnmergedTree = true).fetchSemanticsNode()
         val layout = textNodes(node).map(::layoutOf).single { it.layoutInput.text.text == LONG_VALUE }
         return if (layout.lineCount == 1 && layout.isLineEllipsized(0)) emptyList() else listOf("$lang: a long row value takes ${layout.lineCount} lines instead of one ending in an ellipsis")
+    }
+
+    // ---- Linked TVs, linking, and Pause live TV ----
+
+    private fun settingsVm(settings: MutableStateFlow<AppSettings>, tvs: List<LinkedTvStatus>) = SettingsViewModel(
+        playlists = flowOf(emptyList()),
+        channelCounts = flowOf(emptyMap()),
+        epgStatus = { flowOf(null) },
+        refreshPlaylist = { _, _ -> error("unused") },
+        deletePlaylist = {},
+        refreshEpg = { _, _ -> error("unused") },
+        stopPlayback = {},
+        xtreamEpgUrl = { "" },
+        settings = settings,
+        updateSettings = { t -> settings.update(t) },
+        lockCounts = flowOf(LockCounts(0, 0, 0, 0)),
+        removeAllLocks = {},
+        linked = MutableStateFlow(true),
+        linkedTvs = MutableStateFlow(tvs),
+        internalFreeBytes = { 8_000_000_000L },
+    )
+
+    private val now = 1_000_000_000_000L
+
+    private fun linkedTv(id: String, name: String, state: LinkedTvState, agoMs: Long?) = LinkedTvStatus(id, name, state, agoMs?.let { now - it })
+
+    private fun newScreensProblems(languages: List<String>): List<String> = buildList {
+        for (lang in languages) for (size in sizes) {
+            addAll(linkScreensFit(lang, size))
+            addAll(linkedTvsFit(lang, size))
+            addAll(tvMenuLinkFits(lang, size))
+            addAll(playbackPauseFits(lang, size))
+            addAll(pauseBarAndMessagesFit(lang, size))
+        }
+    }
+
+    private val screen = 864.dp
+
+    private fun linkScreensFit(lang: String, size: TextSize): List<String> {
+        val t = strings(lang)
+        val peer = "Living room Shield"
+        val pad = CodePad({}, {})
+        val notNow = FocusRequester()
+        val spots = listOf(
+            Spot("link:code", screen, maxLines = 3) { LinkCodeScreen(peer, "Bedroom Fire Stick", "1234", leavesGroup = true) },
+            Spot("link:enter", screen, maxLines = 3) { LinkEntryScreen(peer, wrongCodes = 0, pad = pad) },
+            Spot("link:enterWrong", screen, maxLines = 3) { LinkEntryScreen(peer, wrongCodes = 2, pad = pad) },
+            Spot("link:enterLeaves", screen, maxLines = 4) { LinkEntryScreen(peer, wrongCodes = 0, pad = pad, otherLeaves = true) },
+            // The request card is 420 wide with 24 of padding on each side.
+            Spot("link:request", 372.dp, maxLines = 3) {
+                LinkRequestBody(LinkState.Requested(peer, leavesGroup = true), {}, {}, notNow)
+            },
+            Spot("link:working", screen, maxLines = 3) { Text(t.getValue("link_waiting_other_tv")) },
+        ) + listOf("link_failed_cancelled", "link_failed_expired", "link_failed_wrong_codes", "link_failed_offline", "link_failed_older_version",
+            "link_failed_busy", "link_failed_declined", "link_failed_throttled").map { k ->
+            Spot("link:$k", screen, maxLines = 3) { Text(t.getValue(k)) }
+        }
+        return problems(lang, size, spots, maxLines = 3)
+    }
+
+    private fun linkedTvsFit(lang: String, size: TextSize): List<String> {
+        val states = listOf(
+            linkedTv("a", "Shield", LinkedTvState.IN_STEP, 5_000),
+            linkedTv("b", "Shield", LinkedTvState.IN_STEP, 12 * 60_000L),
+            linkedTv("c", "Shield", LinkedTvState.IN_STEP, 12 * 3_600_000L),
+            linkedTv("d", "Shield", LinkedTvState.OFFLINE, 12 * 86_400_000L),
+            linkedTv("e", "Shield", LinkedTvState.OFF, 12 * 60_000L),
+            linkedTv("f", "Shield", LinkedTvState.NEEDS_UPDATE, null),
+            linkedTv("g", "Shield", LinkedTvState.OFFLINE, null),
+        )
+        val long = linkedTv("long", LONG_VALUE, LinkedTvState.IN_STEP, 5_000)
+        val vm = settingsVm(MutableStateFlow(AppSettings()), states)
+        val longVm = settingsVm(MutableStateFlow(AppSettings()), listOf(long))
+        val unlinked = SettingsViewModel(
+            playlists = flowOf(emptyList()), channelCounts = flowOf(emptyMap()), epgStatus = { flowOf(null) },
+            refreshPlaylist = { _, _ -> error("unused") }, deletePlaylist = {}, refreshEpg = { _, _ -> error("unused") },
+            stopPlayback = {}, xtreamEpgUrl = { "" }, settings = MutableStateFlow(AppSettings()), updateSettings = {},
+            lockCounts = flowOf(LockCounts(0, 0, 0, 0)), removeAllLocks = {}, linked = MutableStateFlow(false),
+        )
+        val spots = listOf(
+            Spot("linked:page", panel, scrolls = true, maxLines = 3, height = 1500.dp) { LinkedPage(vm) },
+            Spot("linked:long", panel, scrolls = true, cutByDesign = true, maxLines = 3, height = 600.dp) { LinkedPage(longVm) },
+            Spot("linked:none", panel, scrolls = true, maxLines = 9, height = 600.dp) { LinkedPage(unlinked) },
+            Spot("linked:confirm", panel, maxLines = 6) {
+                Confirm(strings(lang).getValue("link_unlink_prompt"), strings(lang).getValue("link_unlink_confirm_action"), {}, {})
+            },
+        )
+        val found = problems(lang, size, spots, maxLines = 3)
+        return found + longNameEllipsises(lang)
+    }
+
+    @Composable
+    private fun LinkedPage(vm: SettingsViewModel) {
+        val ui by vm.state.collectAsState()
+        LinkedTvsPage(ui, vm, onLinkAnother = {}, nowMs = { now }, tickMs = 0)
+    }
+
+    /** A TV name three times as long as its column ends in an ellipsis on one line. */
+    private fun longNameEllipsises(lang: String): List<String> {
+        val node = compose.onNodeWithTag("linked:long", useUnmergedTree = true).fetchSemanticsNode()
+        val layout = textNodes(node).map(::layoutOf).single { it.layoutInput.text.text == LONG_VALUE }
+        return if (layout.lineCount == 1 && layout.isLineEllipsized(0)) emptyList() else listOf("$lang: a long TV name takes ${layout.lineCount} lines instead of one ending in an ellipsis")
+    }
+
+    private fun tvMenuLinkFits(lang: String, size: TextSize): List<String> {
+        val t = strings(lang)
+        val linkTexts = setOf("link_this_tv_action", "link_update_other_tv", "link_linked_value").map { t.getValue(it) }
+        val spots = LinkOffer.entries.map { offer ->
+            Spot("tvmenu:$offer", panel, scrolls = true, maxLines = 4, height = 400.dp, cutOk = { it !in linkTexts }) {
+                TvMenuList(TvMenu("p", "Living room Shield", listOf(TvAction.COPY_FROM, TvAction.SEND_TO, TvAction.LINK), null, offer), {})
+            }
+        }
+        return problems(lang, size, spots)
+    }
+
+    private fun playbackPauseFits(lang: String, size: TextSize): List<String> {
+        val t = strings(lang)
+        val pauseHint = t.getValue("pause_live_hint")
+        val hints = t.filterKeys { it.endsWith("_hint") || it.startsWith("settings_playback_") }.values.toSet() - pauseHint
+        val spots = listOf(StorageKind.INTERNAL, StorageKind.USB).map { kind ->
+            val settings = MutableStateFlow(AppSettings(recordStorage = kind, playback = PlaybackSettings(pauseLive = true, pauseWhere = PauseWhere.TV)))
+            val vm = settingsVm(settings, emptyList())
+            // The hints are cut after four lines by design; the Pause live TV hint is held to fit at Normal text only,
+            // where the older hints fit too.
+            Spot("playback:$kind", panel, scrolls = true, maxLines = 4, height = 1800.dp, cutOk = { it in hints || (size != TextSize.NORMAL && it == pauseHint) }) {
+                val ui by vm.state.collectAsState()
+                PlaybackPage(ui, vm, focusKey = null, onFocusConsumed = {}, pipSupported = true)
+            }
+        }
+        return problems(lang, size, spots, maxLines = 4)
+    }
+
+    private fun pauseBarAndMessagesFit(lang: String, size: TextSize): List<String> {
+        val t = strings(lang)
+        val bars = listOf(
+            pauseBarUi(bufferedMs = 30 * 60_000L, behindLiveMs = 29 * 60_000L + 1),
+            pauseBarUi(bufferedMs = 30 * 60_000L, behindLiveMs = 0),
+        ).mapIndexed { i, bar ->
+            Spot("pausebar:$i", screen, maxLines = 1) { CatchupBar(bar.toCatchupBar(paused = true), TransportButton.PLAY_PAUSE, {}) }
+        }
+        val messages = listOf("pause_not_enough_space", "pause_off_for_now", "pause_limit_reached", "pause_unavailable_here").map { k ->
+            // The message sits over the picture, with the screen's side margins.
+            Spot("pausemsg:$k", screen, maxLines = 2) { MessageBadge(t.getValue(k)) }
+        }
+        return problems(lang, size, bars + messages)
     }
 
     private fun resourceName(id: Int): String = compose.activity.resources.getResourceEntryName(id)

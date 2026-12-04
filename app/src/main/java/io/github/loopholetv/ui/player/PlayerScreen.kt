@@ -139,13 +139,20 @@ fun PlayerScreen(
     // The bar changes every second while it shows: only the bar and the info bar read it (through
     // a lambda), so the ticks never recompose this screen.
     val catchupBar = vm.catchupBar.collectAsStateWithLifecycle()
-    val replaying by remember { derivedStateOf { catchupBar.value != null } }
+    // A replayed programme (not a channel kept on disk): its error card and retry are the archive's own.
+    val replaying by remember { derivedStateOf { catchupBar.value?.buffered == false } }
+    val barShown by remember { derivedStateOf { catchupBar.value != null } }
     val barVisible by vm.barVisible.collectAsStateWithLifecycle()
     val archiveFailed by vm.archiveFailed.collectAsStateWithLifecycle()
     val castingFollowers by vm.castingFollowers.collectAsStateWithLifecycle()
     val recording by vm.recording.collectAsStateWithLifecycle()
     val streamInfoShown by vm.streamInfoShown.collectAsStateWithLifecycle()
     var castingMarkerExpanded by remember { mutableStateOf(true) }
+    // Only this screen keeps a live channel on disk for pausing: leaving it (not picture-in-picture) ends the buffer.
+    DisposableEffect(playback) {
+        playback.setLivePlayerShown(true)
+        onDispose { playback.setLivePlayerShown(false) }
+    }
     val inPip = rememberInPictureInPicture()
     LaunchedEffect(inPip) { vm.onPipChanged(inPip) }
     // Read when the user presses Home; the view model clears it as soon as an exit starts.
@@ -304,7 +311,7 @@ fun PlayerScreen(
                 val top = if (u.overlayVisible || u.bannerVisible) 72.dp else 24.dp
                 StreamInfoCard(playback, Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = top))
             }
-            val showBar = barVisible && replaying
+            val showBar = barVisible && barShown
             if (u.overlayVisible || u.bannerVisible || showBar) {
                 Overlay(
                     ui = u,
@@ -415,15 +422,9 @@ fun PlayerScreen(
                 )
             }
             u.message?.let {
-                Text(
-                    text = it.resolve(),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Tokens.OnBackground,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = if (sleepWarningShown) 150.dp else 72.dp)
-                        .background(Tokens.SurfaceRaised, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                MessageBadge(
+                    it.resolve(),
+                    Modifier.align(Alignment.TopCenter).padding(top = if (sleepWarningShown) 150.dp else 72.dp),
                 )
             }
         }
@@ -533,6 +534,19 @@ internal fun Overlay(
             }
         }
     }
+}
+
+/** A short message over the picture. */
+@Composable
+internal fun MessageBadge(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        color = Tokens.OnBackground,
+        modifier = modifier
+            .background(Tokens.SurfaceRaised, RoundedCornerShape(10.dp))
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+    )
 }
 
 @Composable

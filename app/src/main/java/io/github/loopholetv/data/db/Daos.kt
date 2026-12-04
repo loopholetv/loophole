@@ -357,6 +357,14 @@ abstract class ChannelDao {
     abstract suspend fun channelsOf(playlistId: Long): List<ChannelEntity>
 
     /**
+     * Every channel of [playlistId], hidden or not, reduced to what matching a synced mark reads. The guide id is
+     * the source's own (`tvgId`, as marks carry it), else the one in use (`guideEpgId`, which a manual override or
+     * the matcher may set); the same-channel rule itself compares `guideEpgId`.
+     */
+    @Query("SELECT playlistId, `key`, name, COALESCE(tvgId, guideEpgId) AS guideId FROM channels WHERE playlistId = :playlistId")
+    abstract suspend fun channelIndexRows(playlistId: Long): List<ChannelIndexRow>
+
+    /**
      * Stores the matcher's guide id and re-derives `guideEpgId`: a manual override in
      * `channel_prefs` always wins, so an EPG commit never loses a manual mapping.
      */

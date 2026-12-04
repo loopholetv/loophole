@@ -70,7 +70,10 @@ fun OverlayTopBar(group: String, clock: String, modifier: Modifier = Modifier) {
 fun InfoBar(ui: PlayerUi, format: GuideFormat, modifier: Modifier = Modifier, catchup: () -> CatchupBarUi? = { null }) {
     val now = ui.now
     // Read here, not by the caller: the replayed programme's state changes every second.
-    val catchup = catchup()
+    val bar = catchup()
+    // A channel kept for pausing shows its own programme, with how far behind live the picture is.
+    val catchup = bar?.takeIf { !it.buffered }
+    val kept = bar?.takeIf { it.buffered }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         val appearance = LocalAppearance.current
         val badge = badgeFor(ui.channel.displayLogo, ui.channel.guideNumber, appearance.showLogos, appearance.showNumbers)
@@ -97,6 +100,12 @@ fun InfoBar(ui: PlayerUi, format: GuideFormat, modifier: Modifier = Modifier, ca
                         Text(rememberTexts().plural(R.plurals.common_minutes_left, now.minutesLeft(ui.at).toInt()), style = MaterialTheme.typography.bodyMedium,
                             color = Tokens.Muted)
                     }
+                }
+            }
+            if (kept != null && (kept.behindLive || kept.paused)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (kept.behindLive) Text(kept.title.resolve(), style = MaterialTheme.typography.bodyMedium, color = Tokens.AccentLight)
+                    if (kept.paused) Text(stringResource(R.string.player_paused), style = MaterialTheme.typography.bodyMedium, color = Tokens.OnBackground)
                 }
             }
             val next = ui.next

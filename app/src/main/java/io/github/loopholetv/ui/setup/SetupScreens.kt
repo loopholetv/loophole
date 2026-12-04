@@ -280,7 +280,7 @@ private fun AskPin(state: SetupState.AskPin, pad: CodePad) {
  * rather than squeezing the last column.
  */
 @Composable
-private fun CodeEntry(title: String, pad: CodePad, error: String?, body: String? = null, mask: Boolean = false) {
+internal fun CodeEntry(title: String, pad: CodePad, error: String?, body: String? = null, mask: Boolean = false) {
     Row(horizontalArrangement = Arrangement.spacedBy(64.dp), verticalAlignment = Alignment.Top) {
         Column(
             Modifier.weight(1f, fill = false).widthIn(max = 520.dp).height(padGridHeight()),
@@ -360,7 +360,7 @@ internal fun PadKeys(pad: CodePad, cancelHighlighted: Boolean = true, extra: @Co
 }
 
 @Composable
-private fun Working(text: String) {
+internal fun Working(text: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
         CircularProgressIndicator(color = Tokens.Accent, strokeWidth = 4.dp, modifier = Modifier.size(56.dp))
         Title(text)
@@ -368,7 +368,7 @@ private fun Working(text: String) {
 }
 
 @Composable
-private fun Done(message: String) {
+internal fun Done(message: String) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(28.dp),
