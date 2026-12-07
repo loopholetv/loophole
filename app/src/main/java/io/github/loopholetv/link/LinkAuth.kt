@@ -47,11 +47,13 @@ sealed interface LinkVerdict {
  * from the address it was issued to, within 30 seconds, whether that request is accepted or not.
  * No clock is shared between TVs.
  *
- * At most [MAX_OUTSTANDING] challenges are held (the oldest goes first) and [MAX_PER_REMOTE] per
- * remote (its own oldest goes first), a remote can ask for
- * [MAX_ISSUED] in [ISSUE_WINDOW_MS], and after [MAX_FAILURES] refusals within a minute a remote is
- * locked out for a minute. Nothing here logs or returns a challenge, key or signature other than to
- * the caller that asked for the challenge.
+ * At most [MAX_OUTSTANDING] challenges are held (the remote holding the most loses its oldest
+ * first) and [MAX_PER_REMOTE] per remote (its own oldest goes first). A remote can ask for
+ * [MAX_ISSUED] in [ISSUE_WINDOW_MS], and after [MAX_FAILURES] malformed or wrongly signed requests
+ * within a minute it is locked out for a minute. A request naming a challenge that is not held for
+ * it (unknown, evicted, spent, expired) is refused without counting against the remote. Nothing
+ * here logs or returns a challenge, key or signature other than to the caller that asked for the
+ * challenge.
  *
  * [group] is the group this TV holds now; [selfId] is this TV's id (null until known) and [ready]
  * says the group has been read from storage: until both hold, requests get 503 rather than a
@@ -87,7 +89,7 @@ class LinkAuth(
         outstanding[challenge] = Issued(remote, now + CHALLENGE_LIFETIME_MS)
         val mine = outstanding.entries.filter { it.value.remote == remote }
         if (mine.size > MAX_PER_REMOTE) outstanding.remove(mine.first().key)
-        while (outstanding.size > MAX_OUTSTANDING) outstanding.remove(outstanding.keys.first())
+        while (outstanding.size > MAX_OUTSTANDING) evictOne(challenge)
         challenge
     }
 
@@ -97,8 +99,10 @@ class LinkAuth(
 
     fun verify(head: LinkHead): LinkVerdict = synchronized(lock) {
         val now = clockMs()
-        // The challenge is spent by the first request that names it, whatever happens next.
-        val issued = head.challenge?.let { outstanding.remove(it) }
+        // A challenge is spent by the first request from the remote it was issued to that names it,
+        // whatever happens next. A caller that is not its owner leaves it where it is.
+        val named = head.challenge?.takeIf { CHALLENGE.matches(it) }
+        val issued = named?.let { key -> outstanding[key]?.takeIf { it.remote == head.remote }?.also { outstanding.remove(key) } }
         if (isLocked(head.remote, now)) return LinkVerdict.Refused(429)
         val self = selfId()
         if (!ready() || self == null) return LinkVerdict.Refused(503)
@@ -108,12 +112,33 @@ class LinkAuth(
         val nonce = head.nonce
         val signature = head.signature
         if (groupId == null || challenge == null || nonce == null || signature == null) return failed(head.remote, now, 401)
-        if (!NONCE.matches(nonce)) return failed(head.remote, now, 401)
+        if (named == null || !NONCE.matches(nonce)) return failed(head.remote, now, 401)
         if (!sameText(groupId, held.id)) return failed(head.remote, now, 403)
-        if (issued == null || issued.remote != head.remote || now >= issued.expiresAtMs) return failed(head.remote, now, 401)
+        // No usable challenge (unknown, evicted, spent, expired or someone else's): nothing is
+        // compared and nothing is charged, since the caller cannot tell which of these it was.
+        if (issued == null || now >= issued.expiresAtMs) return LinkVerdict.Refused(401)
         val expected = sign(held, head.method, head.path, challenge, nonce, self, head.sealedLength)
         if (!sameText(signature, expected)) return failed(head.remote, now, 401)
         LinkVerdict.Accepted(held, challenge, nonce)
+    }
+
+    /**
+     * Makes room when the table is over its overall cap: takes the oldest challenge of the remote
+     * holding the most. Among equal holders the one whose newest challenge (not counting
+     * [justIssued], which is never a candidate) is the newest goes first, so the TV that is asking
+     * now keeps its challenge.
+     */
+    private fun evictOne(justIssued: String) {
+        val count = HashMap<String, Int>()
+        val newestOther = HashMap<String, Int>()
+        outstanding.entries.forEachIndexed { index, (key, issued) ->
+            count[issued.remote] = (count[issued.remote] ?: 0) + 1
+            if (key != justIssued) newestOther[issued.remote] = index
+        }
+        val victim = newestOther.keys.maxWithOrNull(compareBy<String> { count.getValue(it) }.thenBy { newestOther.getValue(it) })
+        val key = outstanding.entries.firstOrNull { it.value.remote == victim && it.key != justIssued }?.key
+            ?: outstanding.keys.first { it != justIssued }
+        outstanding.remove(key)
     }
 
     private fun failed(remote: String, now: Long, code: Int): LinkVerdict {
@@ -161,6 +186,7 @@ class LinkAuth(
         private const val AUTH_INFO = "loophole-link-auth"
         private const val CONTEXT = "loophole-link-v2"
         private val NONCE = Regex("[0-9a-f]{32}")
+        private val CHALLENGE = Regex("[0-9a-f]{32}")
 
         /** [signature], for callers that hold no [LinkAuth] (the sending side). */
         fun sign(group: LinkGroup, method: String, path: String, challenge: String, nonce: String, recipient: String, sealedLength: Long): String {

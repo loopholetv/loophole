@@ -7,6 +7,7 @@
     Programme = Program; Stream (video) = Akış; Cast / Casting = Aktar / Aktarma; Stop casting = Aktarımı durdur;
     Copy setup = Kurulumu kopyala; Backup = Yedek; Back (remote key) = Geri; Rewind = Geri sar;
     Previous channel / Last channel = Son izlenen kanal; Companion = Telefon; Provider = Sağlayıcı.
+    Multiview = Multiview (kept); picture = görüntü; Sound (follows the selected picture) = Ses; Add / Change / Remove picture = Görüntü ekle / değiştir / kaldır; Leave Multiview = Multiview\'dan çık; connection (provider) = bağlantı; Stop casting first = Önce aktarımı durdurun.
     Link / linked TV = Bağla / Bağlı TV (Unlink = Bağlantıyı kaldır); In step = Aynı (her TV\'de aynı kalır); sync (key names only) = not shown;
     Pause live = Canlı yayını duraklat; Pause (tile) = Duraklat; Buffer = Tampon; Behind live = Canlıdan geride; Group (of linked TVs) = TV kümesi (channel Groups stay Gruplar).
     Turkish nouns after numbers stay singular, so one and other read the same.
@@ -1100,4 +1101,51 @@
         <item quantity="one">Canlıdan %1$d dk geride</item>
         <item quantity="other">Canlıdan %1$d dk geride</item>
     </plurals>
+
+    <!-- Multiview -->
+    <string name="record_stops_multiview">Bu işlem Multiview görüntülerinden birini kapatır.</string>
+    <plurals name="multiview_limit_reached">
+        <item quantity="one">Sağlayıcınız yalnızca %1$d bağlantıya izin veriyor.</item>
+        <item quantity="other">Sağlayıcınız yalnızca %1$d bağlantıya izin veriyor.</item>
+    </plurals>
+    <string name="multiview_limit_default_hint">Sağlayıcınız daha fazlasına izin veriyorsa bunu oynatma listesinin ayarlarından değiştirin.</string>
+    <plurals name="multiview_limit_recordings">
+        <item quantity="one">Bir kayıt %1$d bağlantıyı kullanıyor.</item>
+        <item quantity="other">Kayıtlar %1$d bağlantıyı kullanıyor.</item>
+    </plurals>
+    <string name="multiview_provider_refused">Sağlayıcı başka bir bağlantıyı reddetti (başka bir cihaz izliyor olabilir).</string>
+    <string name="multiview_picture_not_started">Bu görüntü başlatılamadı.</string>
+    <string name="multiview_error_denied">Sağlayıcı erişimi reddetti.</string>
+    <string name="multiview_error_not_found">Akış bulunamadı.</string>
+    <string name="multiview_error_unreachable">Sunucuya ulaşılamıyor.</string>
+    <string name="multiview_error_cant_open">Bu kanal açılamıyor.</string>
+    <string name="multiview_error_portal_limit">Portal çok fazla bağlantının kullanımda olduğunu bildiriyor. Birazdan tekrar deneyin.</string>
+    <string name="multiview_error_portal_login">Portal girişi reddetti.</string>
+    <string name="multiview_no_more_pictures">Bu TV aynı anda başka bir görüntü gösteremiyor.</string>
+    <plurals name="multiview_up_to_pictures">
+        <item quantity="one">Bu TV aynı anda en fazla %1$d görüntü gösterebilir.</item>
+        <item quantity="other">Bu TV aynı anda en fazla %1$d görüntü gösterebilir.</item>
+    </plurals>
+    <string name="multiview_one_picture_only">Bu TV aynı anda birden fazla görüntü gösteremiyor.</string>
+    <string name="multiview_channel_not_supported">Bu TV bu kanalı Multiview\'da gösteremiyor.</string>
+    <string name="multiview_format_unsupported">Bu görüntünün biçimi desteklenmiyor.</string>
+    <string name="multiview_recording_finished">Kayıt bitti</string>
+    <string name="multiview_recording_gone">Kayıt artık mevcut değil</string>
+    <string name="multiview_add_tile">Görüntü ekle</string>
+    <string name="multiview_hint">OK: Tam ekran    OK\'u basılı tutun: Seçenekler    Geri: Çık</string>
+    <string name="multiview_picture_cd">Görüntü %1$d, toplam %2$d</string>
+    <string name="multiview_sound_on_cd">Ses açık</string>
+    <string name="multiview_add_title">Multiview\'a ekle</string>
+    <string name="multiview_already_in">Zaten Multiview\'da</string>
+    <string name="multiview_rec_marker_value">REC</string>
+    <string name="multiview_picker_empty">Burada gösterilecek bir şey yok.</string>
+    <string name="multiview_quick_tile">Multiview</string>
+    <string name="multiview_stop_casting_value">Önce aktarımı durdurun</string>
+    <string name="multiview_full_screen_action">Tam ekran</string>
+    <string name="multiview_change_picture_action">Görüntüyü değiştir</string>
+    <string name="multiview_remove_picture_action">Görüntüyü kaldır</string>
+    <string name="multiview_add_picture_action">Görüntü ekle</string>
+    <string name="multiview_leave_action">Multiview\'dan çık</string>
+    <string name="multiview_closed_for_recording">Kayıt için kapatıldı</string>
+    <string name="multiview_locked_closed">Kilitli kanallar kapatıldı.</string>
 </resources>

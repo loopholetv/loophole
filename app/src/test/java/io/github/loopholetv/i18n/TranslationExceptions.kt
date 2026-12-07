@@ -21,6 +21,8 @@ object TranslationExceptions {
     val SAME_AS_ENGLISH: Map<String, Set<String>> = mapOf(
         // Product and technical terms (Xtream Codes, Passthrough, Hardware, Software, Zoom, Info, Host) and words Spanish uses as they are (Auto, Audio, Mono, Normal, General, Series).
         "es" to setOf(
+            // The feature name, written the same in every language.
+            "multiview_quick_tile",
             "common_auto_value",
             "common_no_value",
             "guide_rail_series",
@@ -47,6 +49,8 @@ object TranslationExceptions {
         ),
         // Product and technical terms (Xtream Codes, Passthrough, Codec, Mono, Zoom, Info, Export) and words French uses as they are (Auto, Audio, Guide, Films, Programmes, Genre, Playlist, Mode, Pause, Stop); film and minute are spelled the same.
         "fr" to setOf(
+            // The feature name, written the same in every language.
+            "multiview_quick_tile",
             "common_auto_value",
             "guide_rail_guide",
             "search_films",
@@ -85,6 +89,8 @@ object TranslationExceptions {
         ),
         // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Decoder, Hardware, Software, Zoom, Info, Host, Export) and words German uses as they are (Auto, Audio, Video, Live, Name, Genre, Playlist, Stereo, Mono, Normal, Filter, Download, Pause, Stop).
         "de" to setOf(
+            // The feature name, written the same in every language.
+            "multiview_quick_tile",
             "common_auto_value",
             "common_name",
             "player_video",
@@ -127,6 +133,8 @@ object TranslationExceptions {
         ),
         // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Decoder, Hardware, Software, Zoom, Info, Host, User agent) and words Italian uses as they are (Auto, Audio, Video, Account, Password, Playlist, Stereo, Mono, Download, Stop); film is spelled the same.
         "it" to setOf(
+            // The feature name, written the same in every language.
+            "multiview_quick_tile",
             "common_auto_value",
             "common_no_value",
             "common_user_agent",
@@ -163,6 +171,8 @@ object TranslationExceptions {
         ),
         // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Hardware, Software, Zoom, Info, Host, User agent, Picture-in-picture) and words Portuguese uses as they are (Auto, Mono, Normal, Linear, TVs, Download).
         "pt" to setOf(
+            // The feature name, written the same in every language.
+            "multiview_quick_tile",
             "common_auto_value",
             "common_user_agent",
             "guide_rail_tvs",
@@ -191,6 +201,8 @@ object TranslationExceptions {
         ),
         // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Decoder, Hardware, Software, Info, Host, Export) and words Dutch uses as they are (Auto, Audio, Video, Live, Films, Series, Genre, Filter, Account, Stereo, Mono, Share, Stop, Later); film is spelled the same.
         "nl" to setOf(
+            // The feature name, written the same in every language.
+            "multiview_quick_tile",
             "common_auto_value",
             "guide_rail_series",
             "search_films",
@@ -233,6 +245,8 @@ object TranslationExceptions {
         ),
         // Product and technical terms (Xtream Codes, Passthrough, Transfer, Info, Host, User agent, Test) and words Polish uses as they are (Auto, Stereo, Mono, Stop, Folder); film is spelled the same.
         "pl" to setOf(
+            // The feature name, written the same in every language.
+            "multiview_quick_tile",
             "common_auto_value",
             "common_user_agent",
             "player_tag_stereo",
@@ -254,6 +268,8 @@ object TranslationExceptions {
         ),
         // Product and technical terms (Xtream Codes, Codec, Transfer, UDP proxy, Export, Test, User agent) and words Turkish uses as they are (Video, Stereo, Mono, Normal); film is spelled the same.
         "tr" to setOf(
+            // The feature name, written the same in every language.
+            "multiview_quick_tile",
             "common_user_agent",
             "player_video",
             "player_tag_stereo",
@@ -274,6 +290,8 @@ object TranslationExceptions {
         ),
         // Product names and the file locations that keep their English label (Xtream Codes, Download).
         "ar" to setOf(
+            // The feature name, written the same in every language.
+            "multiview_quick_tile",
             "playlist_mode_xtream_action",
             "backup_download_target",
             "files_download_root",
@@ -306,6 +324,8 @@ object TranslationExceptions {
             "pause_off_value",
         ),
         "fr" to setOf(
+            // Values: shown beside the row's label, or under it when longer than a short value, and cut with an ellipsis past their column (LongTextFitTest).
+            "multiview_stop_casting_value",
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
             "common_record_now_action",
             "common_stop_recording_action",
@@ -387,6 +407,8 @@ object TranslationExceptions {
             "pause_where_tv_value",
         ),
         "it" to setOf(
+            // Values: shown beside the row's label, or under it when longer than a short value, and cut with an ellipsis past their column (LongTextFitTest).
+            "multiview_stop_casting_value",
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
             "common_stop_recording_action",
             "player_cast_stop_action",
@@ -430,6 +452,8 @@ object TranslationExceptions {
             "link_unlink_action",
         ),
         "pl" to setOf(
+            // Values: shown beside the row's label, or under it when longer than a short value, and cut with an ellipsis past their column (LongTextFitTest).
+            "multiview_stop_casting_value",
             // Buttons, tiles and option rows: a button grows to its text and then wraps to a second line, a tile label wraps within its tile, a row label wraps (LongTextFitTest).
             "common_try_again_action",
             "guide_details_remind_series_action",

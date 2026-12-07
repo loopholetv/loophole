@@ -50,6 +50,18 @@ private fun pathFor(item: QuickItem): String = when (item) {
     QuickItem.STREAM_INFO ->
         "M11,7h2v2h-2zM11,11h2v6h-2zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2z" + // not UI text
             "M12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z" // not UI text
+    QuickItem.MULTIVIEW ->
+        "M3,3v8h8V3H3zM9,9H5V5h4V9zM3,13v8h8v-8H3zM9,19H5v-4h4V19zM13,3v8h8V3H13zM19,9h-4V5h4V9zM13,13v8h8v-8H13zM19,19h-4v-4h4V19z" // not UI text
+    QuickItem.FULL_SCREEN ->
+        "M7,14H5v5h5v-2H7v-3zM5,10h2V7h3V5H5v5zM17,17h-3v2h5v-5h-2v3zM14,5v2h3v3h2V5h-5z" // not UI text
+    QuickItem.CHANGE_PICTURE ->
+        "M6.99,11L3,15l3.99,4v-3H14v-2H6.99v-3zM21,9l-3.99,-4v3H10v2h7.01v3L21,9z" // not UI text
+    QuickItem.REMOVE_PICTURE ->
+        "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z" // not UI text
+    QuickItem.ADD_PICTURE -> "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" // not UI text
+    QuickItem.PLAY_PAUSE -> "M8,5v14l11,-7zM3,5h2v14H3z" // not UI text
+    QuickItem.LEAVE ->
+        "M10.09,15.59L11.5,17l5,-5 -5,-5 -1.41,1.41L12.67,11H3v2h9.67l-2.58,2.59zM19,3H5c-1.11,0 -2,0.9 -2,2v4h2V5h14v14H5v-4H3v4c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2z" // not UI text
     QuickItem.PIP ->
         "M19,7h-8v6h8V7zM21,3H3c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,1.98 2,1.98h18c1.1,0 2,-0.88 2,-1.98V5" + // not UI text
             "c0,-1.1 -0.9,-2 -2,-2zM21,19.01H3V4.98h18v14.03z" // not UI text

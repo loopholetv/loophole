@@ -22,6 +22,18 @@ class TestLoopholeApp : LoopholeApp() {
         super.onCreate()
     }
 
+    /**
+     * Robolectric ends each test with this call. The container's player lives for the app's lifetime, and its playback
+     * thread is not a daemon: left running, it keeps the whole container (database, clients) reachable and every later
+     * test in the JVM pays for it, so the timing-sensitive player tests start to time out.
+     */
+    override fun onTerminate() {
+        val built = AppContainer::class.java.getDeclaredField("playback\$delegate").also { it.isAccessible = true }
+            .get(container) as Lazy<*>
+        if (built.isInitialized()) (built.value as? io.github.loopholetv.player.PlaybackManager)?.release()
+        super.onTerminate()
+    }
+
     /** Tests set the language themselves; a background collector changing the process default would race them. */
     override fun followLanguage() = Unit
 

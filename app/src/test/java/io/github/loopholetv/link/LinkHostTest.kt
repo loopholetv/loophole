@@ -192,6 +192,14 @@ class LinkHostTest {
         rawSigned("POST", "/l/echo", "once".toByteArray(), challenge).response.use { assertEquals(401, it.code) }
     }
 
+    @Test fun anEvictedChallengeAnswers401AndTheTvIsNotLockedOut() {
+        repeat(5) {
+            val never = "%032x".format(it + 1)
+            rawSigned("POST", "/l/echo", "x".toByteArray(), never).response.use { assertEquals(401, it.code) }
+        }
+        rawSigned("POST", "/l/echo", "x".toByteArray()).response.use { assertEquals(200, it.code) }
+    }
+
     @Test fun aSignedPathCannotBeChanged() {
         // Signed for /l/echo, sent to /l/small.
         val challenge = rawChallenge()

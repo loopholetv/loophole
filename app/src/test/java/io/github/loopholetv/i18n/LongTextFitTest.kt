@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.collectAsState
 import androidx.tv.material3.Text
@@ -15,6 +16,26 @@ import io.github.loopholetv.link.LinkState
 import io.github.loopholetv.record.storage.StorageKind
 import io.github.loopholetv.sync.LinkedTvState
 import io.github.loopholetv.sync.LinkedTvStatus
+import io.github.loopholetv.R
+import io.github.loopholetv.multiview.MultiviewUi
+import io.github.loopholetv.multiview.TileSource
+import io.github.loopholetv.multiview.TileStatus
+import io.github.loopholetv.multiview.TileUi
+import io.github.loopholetv.ui.multiview.AddCell
+import io.github.loopholetv.ui.multiview.AddPicturePicker
+import io.github.loopholetv.ui.multiview.FakePickerSource
+import io.github.loopholetv.ui.multiview.MultiviewScreen
+import io.github.loopholetv.ui.multiview.PickerMode
+import io.github.loopholetv.ui.multiview.PictureCell
+import io.github.loopholetv.ui.multiview.PickerViewModel
+import io.github.loopholetv.ui.multiview.pickerChannel
+import io.github.loopholetv.ui.multiview.pickerRecording
+import io.github.loopholetv.ui.multiview.pickerT0
+import io.github.loopholetv.data.db.ChannelScope
+import io.github.loopholetv.data.db.RecordingState
+import io.github.loopholetv.ui.player.GRID_ITEMS
+import io.github.loopholetv.ui.player.SleepWarning
+import java.time.ZoneOffset
 import io.github.loopholetv.ui.cast.LinkOffer
 import io.github.loopholetv.ui.cast.TvAction
 import io.github.loopholetv.ui.cast.TvMenu
@@ -60,6 +81,7 @@ import io.github.loopholetv.data.settings.AppearanceSettings
 import io.github.loopholetv.data.settings.TextSize
 import io.github.loopholetv.ui.setup.PadButton
 import io.github.loopholetv.ui.player.QuickValues
+import androidx.compose.ui.semantics.getOrNull
 import io.github.loopholetv.ui.player.quickEntries
 import io.github.loopholetv.ui.player.QuickItem
 import io.github.loopholetv.ui.player.QuickTile
@@ -215,7 +237,7 @@ class LongTextFitTest {
     private fun quickTilesFit(lang: String, size: TextSize): List<String> {
         // The tiles as the menu builds them: with their values, and the labels that change with the state.
         val entries = quickEntries(QuickItem.entries, QuickValues()) +
-            quickEntries(listOf(QuickItem.FAVOURITE, QuickItem.CAST, QuickItem.RECORD), QuickValues(favourite = true, casting = true, recording = true)) +
+            quickEntries(listOf(QuickItem.FAVOURITE, QuickItem.CAST, QuickItem.RECORD, QuickItem.MULTIVIEW), QuickValues(favourite = true, casting = true, recording = true)) +
             quickEntries(listOf(QuickItem.PAUSE), QuickValues(pauseOffForNow = true)) +
             quickEntries(listOf(QuickItem.PAUSE), QuickValues(pauseAvailable = true))
         val spots = entries.mapIndexed { i, entry ->
@@ -398,6 +420,150 @@ class LongTextFitTest {
             Spot("pausemsg:$k", screen, maxLines = 2) { MessageBadge(t.getValue(k)) }
         }
         return problems(lang, size, bars + messages)
+    }
+
+
+    // ---- Multiview ----
+
+    @Test fun multiviewFitsInGermanDutchPolish() = assertEquals("", multiviewProblems(listOf("de", "nl", "pl")).joinToString("\n"))
+
+    @Test fun multiviewFitsInEveryLanguage() = assertEquals("", multiviewProblems(LANGUAGES).joinToString("\n"))
+
+    private fun multiviewProblems(languages: List<String>): List<String> = buildList {
+        for (lang in languages) for (size in sizes) {
+            addAll(multiviewCellsFit(lang, size))
+            addAll(multiviewScreenFits(lang, size))
+            addAll(multiviewMenuAndTileFit(lang, size))
+            addAll(multiviewPickerFits(lang, size))
+        }
+    }
+
+    // A 2x2 grid on a 960 by 540 screen: each cell is about 430 wide.
+    private val cell = 430.dp
+    private val cellHeight = 242.dp
+
+    private fun tileUi(status: TileStatus, name: String? = "Sport 1", sound: Boolean = false, recording: Boolean = false, inProgress: Boolean = false) =
+        TileUi(1, if (recording) TileSource.Recording(1) else TileSource.Live(1, 1), status, name?.let { UiText.Raw(it) }, sound, recording, inProgress)
+
+    private fun multiviewCellsFit(lang: String, size: TextSize): List<String> {
+        val messages: List<Pair<String, TileStatus>> = listOf(
+            R.string.multiview_provider_refused, R.string.multiview_picture_not_started, R.string.multiview_error_denied,
+            R.string.multiview_error_not_found, R.string.multiview_error_unreachable, R.string.multiview_error_cant_open,
+            R.string.multiview_error_portal_limit, R.string.multiview_error_portal_login, R.string.multiview_no_more_pictures,
+            R.string.multiview_channel_not_supported, R.string.multiview_format_unsupported, R.string.multiview_recording_gone,
+        ).map { resourceName(it) to (TileStatus.Message(UiText.Res(it)) as TileStatus) } + listOf(
+            "limit:1" to TileStatus.Message(UiText.Plural(R.plurals.multiview_limit_reached, 1)),
+            "limit:3" to TileStatus.Message(UiText.Plural(R.plurals.multiview_limit_reached, 3)),
+            // The second line of the limit message: the default-limit hint, then the recordings using connections.
+            "limit:hint" to TileStatus.Message(
+                UiText.Plural(R.plurals.multiview_limit_reached, 1),
+                details = listOf(UiText.Res(R.string.multiview_limit_default_hint)),
+            ),
+            "limit:recordings" to TileStatus.Message(
+                UiText.Plural(R.plurals.multiview_limit_reached, 2),
+                details = listOf(UiText.Plural(R.plurals.multiview_limit_recordings, 1)),
+            ),
+            "closed" to TileStatus.Closed(UiText.Res(R.string.multiview_closed_for_recording)),
+            "ended" to TileStatus.Ended(UiText.Res(R.string.multiview_recording_finished)),
+        )
+        val spots = listOf(
+            // The strip: the REC dot and word, the name and the speaker all share one line.
+            Spot("cell:strip", cell, maxLines = 1, height = cellHeight) {
+                PictureCell(tileUi(TileStatus.Playing, sound = true, recording = true, inProgress = true), 1, 4, focused = true, modifier = Modifier.size(cell, cellHeight))
+            },
+            Spot("cell:stripLive", cell, maxLines = 1, height = cellHeight) {
+                PictureCell(tileUi(TileStatus.Playing, sound = true), 1, 4, focused = false, modifier = Modifier.size(cell, cellHeight))
+            },
+        ) + messages.map { (key, status) ->
+            Spot("cell:$key", cell, maxLines = 4, height = cellHeight) {
+                PictureCell(tileUi(status), 1, 4, focused = true, modifier = Modifier.size(cell, cellHeight))
+            }
+        } + listOf(
+            Spot("cell:add", cell, maxLines = 4, height = cellHeight) { AddCell(null, true, Modifier.size(cell, cellHeight)) },
+            Spot("cell:addOne", cell, maxLines = 4, height = cellHeight) {
+                AddCell(UiText.Res(R.string.multiview_one_picture_only), false, Modifier.size(cell, cellHeight))
+            },
+            Spot("cell:addUpTo2", cell, maxLines = 4, height = cellHeight) {
+                AddCell(UiText.Plural(R.plurals.multiview_up_to_pictures, 2), false, Modifier.size(cell, cellHeight))
+            },
+            Spot("cell:addUpTo3", cell, maxLines = 4, height = cellHeight) {
+                AddCell(UiText.Plural(R.plurals.multiview_up_to_pictures, 3), false, Modifier.size(cell, cellHeight))
+            },
+        )
+        return problems(lang, size, spots, maxLines = 4)
+    }
+
+    private fun multiviewScreenFits(lang: String, size: TextSize): List<String> {
+        fun tile(i: Int, sound: Boolean = false) = TileUi(i, TileSource.Live(i.toLong(), 1), TileStatus.Playing, UiText.Raw("Sport $i"), sound, false)
+        fun grid(count: Int, notice: UiText?) = MultiviewUi(List(count) { tile(it + 1, it == 0) }, 0, 0, 4, notice)
+        val notices = listOf(
+            "locked" to UiText.Res(R.string.multiview_locked_closed),
+            "noMore" to UiText.Res(R.string.multiview_no_more_pictures),
+            "upTo" to UiText.Plural(R.plurals.multiview_up_to_pictures, 2),
+        )
+        // The hint and the notice are single lines on the whole screen; the hint gives way at larger text.
+        val screens = notices.map { (key, notice) ->
+            Spot("screen:$key", 960.dp, maxLines = 1, height = 540.dp) {
+                MultiviewScreen(grid(2, notice), onFocus = {}, onOk = {}, onOptions = {}, onBack = {})
+            }
+        } + Spot("screen:four", 960.dp, maxLines = 1, height = 540.dp) {
+            MultiviewScreen(grid(4, UiText.Res(R.string.multiview_locked_closed)), onFocus = {}, onOk = {}, onOptions = {}, onBack = {})
+        }
+        // The card over the grid in the sleep timer's last 30 seconds.
+        val warning = Spot("screen:sleepWarning", screen, maxLines = 2) { SleepWarning(secondsLeft = 30) }
+        return problems(lang, size, screens + warning, maxLines = 1) + hintShownAtNormalText(lang, size)
+    }
+
+    /** At Normal and Small text the two-picture hint is shown, on one line; larger text hides it. */
+    private fun hintShownAtNormalText(lang: String, size: TextSize): List<String> {
+        if (size != TextSize.NORMAL) return emptyList()
+        val hint = strings(lang).getValue("multiview_hint")
+        val node = compose.onNodeWithTag("screen:locked", useUnmergedTree = true).fetchSemanticsNode()
+        return if (textNodes(node).any { it.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { t -> t.text } == hint }) emptyList() else listOf("$lang: the hint is not shown at Normal text")
+    }
+
+    private fun multiviewMenuAndTileFit(lang: String, size: TextSize): List<String> {
+        val menu = quickEntries(GRID_ITEMS.toList(), QuickValues())
+        val tiles = menu.mapIndexed { i, entry ->
+            Spot("gridmenu:${entry.item}:$i", null) {
+                QuickTile(entry = entry, alphas = panelAlphas(AppearanceSettings().panelOpacity), modifier = Modifier, onClick = {})
+            }
+        }
+        val stop = quickEntries(listOf(QuickItem.MULTIVIEW), QuickValues(casting = true)).single()
+        val stopTile = Spot("quicktile:stopCasting", null) {
+            QuickTile(entry = stop, alphas = panelAlphas(AppearanceSettings().panelOpacity), modifier = Modifier, onClick = {})
+        }
+        val found = problems(lang, size, tiles + stopTile, maxLines = 3)
+        // The label takes one line and the value, at most, two.
+        val value = strings(lang).getValue("multiview_stop_casting_value")
+        val node = compose.onNodeWithTag("quicktile:stopCasting", useUnmergedTree = true).fetchSemanticsNode()
+        val lines = textNodes(node).map(::layoutOf)
+        val valueLines = lines.singleOrNull { it.layoutInput.text.text == value }?.lineCount ?: 0
+        val labelLines = lines.filter { it.layoutInput.text.text != value }.sumOf { it.lineCount }
+        val shape = if (valueLines in 1..2 && labelLines == 1) emptyList() else listOf("$lang ${size.name}: the Multiview tile takes $labelLines line(s) for the label and $valueLines for \"$value\"")
+        return found + shape
+    }
+
+    private val pickerSource = FakePickerSource().apply {
+        lists[ChannelScope.All] = listOf(pickerChannel(1, "Sport 1"), pickerChannel(2, "Sport 2"), pickerChannel(3, "Sport 3"))
+        recordingRows.value = listOf(pickerRecording(5, title = "Evening film"), pickerRecording(6, title = "Live match", state = RecordingState.RECORDING))
+    }
+    private val pickerGrid = MutableStateFlow(MultiviewUi(emptyList(), null, null, 4, null))
+    private val pickerVm by lazy {
+        PickerViewModel(
+            ChannelScope.All, pickerSource, pickerGrid, PickerMode.Add, MutableStateFlow(false), { _, _ -> false },
+            clock = { pickerT0 }, zone = ZoneOffset.UTC,
+        )
+    }
+
+    private fun multiviewPickerFits(lang: String, size: TextSize): List<String> {
+        val picker = Spot("picker", 960.dp, scrolls = true, maxLines = 1, height = 540.dp) {
+            AddPicturePicker(pickerVm, onPicked = {}, onClose = {})
+        }
+        // The rows come in from the list a moment after the first frame.
+        problems(lang, size, listOf(picker), maxLines = 1)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Sport 1")).fetchSemanticsNodes().isNotEmpty() }
+        return problems(lang, size, listOf(picker), maxLines = 1)
     }
 
     private fun resourceName(id: Int): String = compose.activity.resources.getResourceEntryName(id)

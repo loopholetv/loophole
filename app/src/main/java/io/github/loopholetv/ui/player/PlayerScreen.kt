@@ -117,8 +117,16 @@ fun PlayerScreen(
     onSettings: () -> Unit = {},
     /** Replay the archive from this shown instant instead of playing live. */
     archiveFrom: Instant? = null,
+    /** Where "back to the guide" (a hidden channel, the sleep timer, the Guide button) goes; by default where Back goes. */
+    onExitToGuide: () -> Unit = onExit,
+    /** Opens the Multiview grid on a channel; null where the quick menu offers no Multiview tile. */
+    onMultiview: ((channelId: Long) -> Unit)? = null,
+    /** Whether the quick menu offers Cast to all TVs. */
+    castOffered: Boolean = true,
 ) {
-    val vm: PlayerViewModel = viewModel(factory = PlayerViewModel.factory(channelId, scope, archiveFrom))
+    val vm: PlayerViewModel = viewModel(
+        factory = PlayerViewModel.factory(channelId, scope, archiveFrom, multiview = onMultiview != null, castOffered = castOffered),
+    )
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as LoopholeApp).container }
     val playback = container.playback
@@ -171,12 +179,13 @@ fun PlayerScreen(
         if (awaitingReturn && !lifeState.isAtLeast(Lifecycle.State.RESUMED)) returned = true
     }
     val resumed = lifeState.isAtLeast(Lifecycle.State.RESUMED) && (!awaitingReturn || returned)
-    LaunchedEffect(exitToGuide, resumed) { if (shouldExit(exitToGuide, resumed)) onExit() }
+    LaunchedEffect(exitToGuide, resumed) { if (shouldExit(exitToGuide, resumed)) onExitToGuide() }
 
     val activity = LocalActivity.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     val search by rememberUpdatedState(onSearch)
     val settings by rememberUpdatedState(onSettings)
+    val multiview by rememberUpdatedState(onMultiview)
     LaunchedEffect(vm) {
         vm.events.collect { event ->
             when (event) {
@@ -199,6 +208,7 @@ fun PlayerScreen(
                     search()
                 }
                 PlayerEvent.OpenSettings -> settings()
+                is PlayerEvent.OpenMultiview -> multiview?.invoke(event.channelId)
             }
         }
     }
@@ -322,7 +332,7 @@ fun PlayerScreen(
                     format = format,
                     onGuide = {
                         vm.leave()
-                        onExit()
+                        onExitToGuide()
                     },
                     favourites = favourites,
                     onHistory = vm::showHistory,

@@ -11,6 +11,7 @@
   Pause live = إيقاف المباشر مؤقتًا؛ Pause (tile) = إيقاف مؤقت؛ Buffer (pause) = نسخة مؤقتة (وليس المخزن المؤقت للتشغيل ولا التسجيل)؛
   Behind live = خلف المباشر؛ Group (linked TVs) = مجموعة الربط.
   Previous channel (toggle) = القناة السابقة؛ Last channel (key) = آخر قناة؛ Channel up/down = قناة للأعلى/للأسفل.
+  Multiview = Multiview (اسم الميزة كما هو)؛ Picture (في Multiview) = صورة (وليس نافذة ولا شاشة)؛ Sound (يتبع الصورة المحددة) = الصوت؛ Add/Change/Remove picture = إضافة/تغيير/إزالة صورة؛ Leave Multiview = مغادرة Multiview؛ Provider connection = اتصال (مزوّد)؛ Stop casting first = أوقف البث أولًا.
 -->
 <resources>
     <!-- Languages -->
@@ -1264,4 +1265,63 @@
         <item quantity="many">خلف المباشر %1$d د</item>
         <item quantity="other">خلف المباشر %1$d د</item>
     </plurals>
+
+    <!-- Multiview -->
+    <string name="record_stops_multiview">سيؤدي هذا إلى إغلاق إحدى صور Multiview.</string>
+    <plurals name="multiview_limit_reached">
+        <item quantity="zero">لا يسمح مزوّدك بأي اتصال.</item>
+        <item quantity="one">يسمح مزوّدك باتصال واحد فقط.</item>
+        <item quantity="two">يسمح مزوّدك باتصالين فقط.</item>
+        <item quantity="few">يسمح مزوّدك بـ %1$d اتصالات فقط.</item>
+        <item quantity="many">يسمح مزوّدك بـ %1$d اتصالًا فقط.</item>
+        <item quantity="other">يسمح مزوّدك بـ %1$d اتصال فقط.</item>
+    </plurals>
+    <string name="multiview_limit_default_hint">إذا كان مزوّدك يسمح بالمزيد، فغيّر ذلك في إعدادات قائمة التشغيل.</string>
+    <plurals name="multiview_limit_recordings">
+        <item quantity="zero">لا تستخدم التسجيلات أي اتصال.</item>
+        <item quantity="one">يستخدم أحد التسجيلات اتصالًا واحدًا.</item>
+        <item quantity="two">يستخدم تسجيلان اتصالين.</item>
+        <item quantity="few">تستخدم التسجيلات %1$d اتصالات.</item>
+        <item quantity="many">تستخدم التسجيلات %1$d اتصالًا.</item>
+        <item quantity="other">تستخدم التسجيلات %1$d اتصال.</item>
+    </plurals>
+    <string name="multiview_provider_refused">رفض المزوّد اتصالًا آخر (ربما يشاهد جهاز آخر).</string>
+    <string name="multiview_picture_not_started">تعذّر بدء هذه الصورة.</string>
+    <string name="multiview_error_denied">رفض المزوّد الوصول.</string>
+    <string name="multiview_error_not_found">لم يُعثر على التدفق.</string>
+    <string name="multiview_error_unreachable">تعذّر الوصول إلى الخادم.</string>
+    <string name="multiview_error_cant_open">تعذّر فتح هذه القناة.</string>
+    <string name="multiview_error_portal_limit">تفيد البوابة بأن عددًا كبيرًا من الاتصالات قيد الاستخدام. حاول مرة أخرى بعد قليل.</string>
+    <string name="multiview_error_portal_login">رفضت البوابة تسجيل الدخول.</string>
+    <string name="multiview_no_more_pictures">لا يمكن لهذا التلفزيون عرض صورة أخرى في آن واحد.</string>
+    <plurals name="multiview_up_to_pictures">
+        <item quantity="zero">لا يمكن لهذا التلفزيون عرض أي صورة في آن واحد.</item>
+        <item quantity="one">يمكن لهذا التلفزيون عرض صورة واحدة فقط في آن واحد.</item>
+        <item quantity="two">يمكن لهذا التلفزيون عرض صورتين على الأكثر في آن واحد.</item>
+        <item quantity="few">يمكن لهذا التلفزيون عرض حتى %1$d صور في آن واحد.</item>
+        <item quantity="many">يمكن لهذا التلفزيون عرض حتى %1$d صورة في آن واحد.</item>
+        <item quantity="other">يمكن لهذا التلفزيون عرض حتى %1$d صورة في آن واحد.</item>
+    </plurals>
+    <string name="multiview_one_picture_only">لا يمكن لهذا التلفزيون عرض أكثر من صورة واحدة في آن واحد.</string>
+    <string name="multiview_channel_not_supported">لا يمكن لهذا التلفزيون عرض هذه القناة في Multiview.</string>
+    <string name="multiview_format_unsupported">تنسيق هذه الصورة غير مدعوم.</string>
+    <string name="multiview_recording_finished">انتهى التسجيل</string>
+    <string name="multiview_recording_gone">لم يعد التسجيل متاحًا</string>
+    <string name="multiview_add_tile">إضافة صورة</string>
+    <string name="multiview_hint">OK: ملء الشاشة    OK مطولًا: الخيارات    رجوع: مغادرة</string>
+    <string name="multiview_picture_cd">الصورة %1$d من %2$d</string>
+    <string name="multiview_sound_on_cd">الصوت قيد التشغيل</string>
+    <string name="multiview_add_title">إضافة إلى Multiview</string>
+    <string name="multiview_already_in">في Multiview بالفعل</string>
+    <string name="multiview_rec_marker_value">REC</string>
+    <string name="multiview_picker_empty">لا يوجد ما يُعرض هنا.</string>
+    <string name="multiview_quick_tile">Multiview</string>
+    <string name="multiview_stop_casting_value">أوقف البث أولًا</string>
+    <string name="multiview_full_screen_action">ملء الشاشة</string>
+    <string name="multiview_change_picture_action">تغيير الصورة</string>
+    <string name="multiview_remove_picture_action">إزالة الصورة</string>
+    <string name="multiview_add_picture_action">إضافة صورة</string>
+    <string name="multiview_leave_action">مغادرة Multiview</string>
+    <string name="multiview_closed_for_recording">أُغلقت بسبب تسجيل</string>
+    <string name="multiview_locked_closed">أُغلقت القنوات المقفلة.</string>
 </resources>

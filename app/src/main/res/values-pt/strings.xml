@@ -7,6 +7,7 @@
     Stop casting = Parar transmissão · Copy setup = Copiar configuração · Backup = Backup
     Group = Grupo · Programme = Programa · Show = Série · Storage = Armazenamento
     Link/linked TV = Vincular/TV vinculada (nunca "transmitir" nem "pareado") · In step = Iguais (em todas as TVs) · Pause live = Pausar TV ao vivo · Buffer (pausa) = buffer · Behind live = atrás do ao vivo · Link group = conjunto (não "Grupo" de canais)
+    Multiview = Multiview (nome mantido) · picture = imagem (uma célula da grade; nunca janela/tela/mosaico) · Sound = Som (segue a imagem selecionada) · Add/Change/Remove picture = Adicionar/Trocar/Remover imagem · Leave Multiview = Sair do Multiview · provider connection = conexão do provedor · Stop casting first = Parar transmissão primeiro · Closed for a recording = Fechada para uma gravação
 -->
 <resources>
     <!-- Languages -->
@@ -1136,4 +1137,54 @@
         <item quantity="many">%1$d min atrás do ao vivo</item>
         <item quantity="other">%1$d min atrás do ao vivo</item>
     </plurals>
+
+    <!-- Multiview -->
+    <string name="record_stops_multiview">Isso vai fechar uma das suas imagens do Multiview.</string>
+    <plurals name="multiview_limit_reached">
+        <item quantity="one">Seu provedor permite apenas %1$d conexão.</item>
+        <item quantity="many">Seu provedor permite apenas %1$d conexões.</item>
+        <item quantity="other">Seu provedor permite apenas %1$d conexões.</item>
+    </plurals>
+    <string name="multiview_limit_default_hint">Se o seu provedor permitir mais, altere isso nas configurações da lista.</string>
+    <plurals name="multiview_limit_recordings">
+        <item quantity="one">Uma gravação está usando %1$d.</item>
+        <item quantity="many">Gravações estão usando %1$d.</item>
+        <item quantity="other">Gravações estão usando %1$d.</item>
+    </plurals>
+    <string name="multiview_provider_refused">O provedor recusou outra conexão (outro dispositivo pode estar assistindo).</string>
+    <string name="multiview_picture_not_started">Não foi possível iniciar esta imagem.</string>
+    <string name="multiview_error_denied">O provedor negou o acesso.</string>
+    <string name="multiview_error_not_found">O stream não foi encontrado.</string>
+    <string name="multiview_error_unreachable">Não foi possível acessar o servidor.</string>
+    <string name="multiview_error_cant_open">Não foi possível abrir este canal.</string>
+    <string name="multiview_error_portal_limit">O portal diz que há conexões demais em uso. Tente de novo em instantes.</string>
+    <string name="multiview_error_portal_login">O portal recusou o login.</string>
+    <string name="multiview_no_more_pictures">Esta TV não consegue exibir outra imagem ao mesmo tempo.</string>
+    <plurals name="multiview_up_to_pictures">
+        <item quantity="one">Esta TV pode exibir até %1$d imagem ao mesmo tempo.</item>
+        <item quantity="many">Esta TV pode exibir até %1$d imagens ao mesmo tempo.</item>
+        <item quantity="other">Esta TV pode exibir até %1$d imagens ao mesmo tempo.</item>
+    </plurals>
+    <string name="multiview_one_picture_only">Esta TV não consegue exibir mais de uma imagem ao mesmo tempo.</string>
+    <string name="multiview_channel_not_supported">Esta TV não consegue exibir este canal no Multiview.</string>
+    <string name="multiview_format_unsupported">O formato desta imagem não é compatível.</string>
+    <string name="multiview_recording_finished">Gravação concluída</string>
+    <string name="multiview_recording_gone">A gravação não está mais disponível</string>
+    <string name="multiview_add_tile">Adicionar uma imagem</string>
+    <string name="multiview_hint">OK: Tela cheia    Segure OK: Opções    Voltar: Sair</string>
+    <string name="multiview_picture_cd">Imagem %1$d de %2$d</string>
+    <string name="multiview_sound_on_cd">Som ligado</string>
+    <string name="multiview_add_title">Adicionar ao Multiview</string>
+    <string name="multiview_already_in">Já está no Multiview</string>
+    <string name="multiview_rec_marker_value">REC</string>
+    <string name="multiview_picker_empty">Nada para mostrar aqui.</string>
+    <string name="multiview_quick_tile">Multiview</string>
+    <string name="multiview_stop_casting_value">Parar transmissão primeiro</string>
+    <string name="multiview_full_screen_action">Tela cheia</string>
+    <string name="multiview_change_picture_action">Trocar imagem</string>
+    <string name="multiview_remove_picture_action">Remover imagem</string>
+    <string name="multiview_add_picture_action">Adicionar imagem</string>
+    <string name="multiview_leave_action">Sair do Multiview</string>
+    <string name="multiview_closed_for_recording">Fechada para uma gravação</string>
+    <string name="multiview_locked_closed">Os canais bloqueados foram fechados.</string>
 </resources>

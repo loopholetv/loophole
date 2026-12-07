@@ -5,7 +5,9 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import io.github.loopholetv.LoopholeApp
 import io.github.loopholetv.MainActivity
+import io.github.loopholetv.settleMainLooper
 import io.github.loopholetv.player.PlaylistStreamResolver
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +44,8 @@ class CastWiringTest {
     }
 
     private val app = ApplicationProvider.getApplicationContext<LoopholeApp>()
+
+    @After fun settleUi() = settleMainLooper()
 
     /** Runs the main looper until [done], letting IO threads (the id load, sockets) finish meanwhile. */
     private fun eventually(done: () -> Boolean) {

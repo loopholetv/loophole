@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.NavOptions
 import androidx.navigation.navOptions
@@ -104,6 +105,8 @@ import io.github.loopholetv.ui.theme.Tokens
 import io.github.loopholetv.ui.theme.appDialog
 import io.github.loopholetv.ui.vod.FilmScreen
 import io.github.loopholetv.ui.vod.MoviesScreen
+import io.github.loopholetv.ui.multiview.MultiviewRoute
+import io.github.loopholetv.ui.multiview.pickerHost
 import io.github.loopholetv.ui.recordings.RecordingPlayerScreen
 import io.github.loopholetv.ui.recordings.RecordingsScreen
 import io.github.loopholetv.ui.vod.ShowScreen
@@ -126,6 +129,12 @@ object Routes {
     /** A show's page; the key is encoded like a film's. */
     const val SHOW = "show/{playlistId}/{key}"
     const val PLAYER = "player/{channelId}?scope={scope}&archiveFrom={archiveFrom}"
+    /**
+     * The Multiview grid, entered from the live player of [ARG_CHANNEL_ID]. A picture shown full screen is a state of
+     * this entry, so the back stack never holds a second [PLAYER].
+     */
+    const val MULTIVIEW = "multiview/{channelId}?scope={scope}"
+
     /** The full-screen add/edit playlist form opened from Settings; `edit` is a playlist id. */
     const val PLAYLIST_FORM = "playlist-form?edit={edit}"
     /** The other TVs on the home network: a right-side panel like Settings. */
@@ -208,6 +217,15 @@ object Routes {
         navArgument(ARG_ARCHIVE_FROM) { type = NavType.LongType; defaultValue = NO_ARCHIVE },
     )
 
+    val multiviewArguments = listOf(
+        navArgument(ARG_CHANNEL_ID) { type = NavType.LongType },
+        navArgument(ARG_SCOPE) { type = NavType.StringType; nullable = true; defaultValue = null },
+    )
+
+    /** Concrete grid route: the channel it was entered from and that player's scope (omitted for all channels). */
+    fun multiview(channelId: Long, scope: ChannelScope): String =
+        "multiview/$channelId" + if (scope != ChannelScope.All) "?scope=${encodeKey(scope.toArg())}" else ""
+
     /** "Add playlist" without [editId]; editing that playlist with it. */
     fun playlistForm(editId: Long? = null): String =
         "playlist-form" + if (editId != null) "?edit=$editId" else ""
@@ -257,6 +275,41 @@ fun searchFromPlayerOptions(): NavOptions = navOptions {
 fun handoverToRecordingOptions(): NavOptions = navOptions {
     popUpTo(Routes.PLAYER) { inclusive = true }
     launchSingleTop = true
+}
+
+/** Into the Multiview grid from the live player, which stays under it; a second quick press adds nothing. */
+fun NavController.openMultiview(channelId: Long, scope: ChannelScope) {
+    navigate(Routes.multiview(channelId, scope)) { launchSingleTop = true }
+}
+
+/**
+ * Out of the grid to the live player on [channelId]: the grid and the player under it are replaced by one fresh
+ * player entry, whose view model plays the channel (the old one stopped when the grid began and would not tune again).
+ */
+fun NavController.leaveMultiview(channelId: Long, scope: ChannelScope) {
+    navigate(Routes.player(channelId, scope)) {
+        popUpTo(Routes.PLAYER) { inclusive = true }
+        launchSingleTop = true
+    }
+}
+
+/**
+ * How a channel opened from outside the player (a reminder, a notification, a failed take-over) is shown: over the
+ * grid it replaces the grid and the player under it, so there is still one player entry.
+ */
+fun openChannelOptions(currentRoute: String?): NavOptions = navOptions {
+    if (currentRoute == Routes.MULTIVIEW) popUpTo(Routes.PLAYER) { inclusive = true }
+    launchSingleTop = true
+}
+
+/**
+ * Opens [channelId] in the player from outside it (a reminder, a failed take-over): any overlay drawn over the screen is
+ * closed first, so over the grid the channel replaces the grid and the player under it, and a player never lands on top
+ * of the grid.
+ */
+fun NavController.openChannelOverEverything(channelId: Long) {
+    while (isOverlayRoute(currentDestination?.route) && popBackStack()) Unit
+    navigate(Routes.player(channelId, ChannelScope.All), openChannelOptions(currentDestination?.route))
 }
 
 /** Destinations drawn over the screen below them: a handover closes them first. */
@@ -368,7 +421,10 @@ class PhoneHandoffOnce {
  * playing (a stream from the provider is never shared, and following a cast would cut it off).
  */
 fun holdsAutoJoin(route: String?): Boolean =
-    isFirstStartRoute(route) || route == Routes.VOD_PLAYER || route == Routes.RECORDING_PLAYER
+    isFirstStartRoute(route) || route == Routes.VOD_PLAYER || route == Routes.RECORDING_PLAYER || route == Routes.MULTIVIEW
+
+/** Whether a cast invitation may show on [route]: not over the grid, where it could not be answered without leaving it. */
+fun invitesShowOn(route: String?): Boolean = route != Routes.MULTIVIEW
 
 /**
  * Holds joining a cast on its own ([hold] true) while [routes] is on a screen [holdsOn] names, or
@@ -451,10 +507,7 @@ private fun AppNavContent(
     val openChannel: suspend (ChannelRef) -> Unit = remember(navController, container) {
         { ref ->
             val channel = container.db.channelDao().byKey(ref.playlistId, ref.key)
-            if (channel != null) {
-                while (isOverlayRoute(navController.currentDestination?.route) && navController.popBackStack()) Unit
-                navController.navigate(Routes.player(channel.id, ChannelScope.All)) { launchSingleTop = true }
-            }
+            if (channel != null) navController.openChannelOverEverything(channel.id)
         }
     }
     LaunchedEffect(playChannel) {
@@ -472,9 +525,7 @@ private fun AppNavContent(
         coordinator.takeFailed.filterNotNull().collect {
             val failed = coordinator.consumeTakeFailed() ?: return@collect
             Toast.makeText(toastContext, currentTexts.get(R.string.common_recording_start_failed), Toast.LENGTH_SHORT).show()
-            failed.channelId?.let { id ->
-                navController.navigate(Routes.player(id, ChannelScope.All)) { launchSingleTop = true }
-            }
+            failed.channelId?.let { id -> navController.openChannelOverEverything(id) }
         }
     }
     val cast = container.castController
@@ -530,7 +581,10 @@ private fun AppNavContent(
         }
     }
     // Not in picture-in-picture, which shows the video alone.
-    val invite = cast.invite.collectAsStateWithLifecycle().value?.takeIf { !inPip }
+    val onGrid by remember(navController) {
+        navController.currentBackStackEntryFlow.map { !invitesShowOn(it.destination.route) }
+    }.collectAsStateWithLifecycle(false)
+    val invite = cast.invite.collectAsStateWithLifecycle().value?.takeIf { !inPip && !onGrid }
     // While the invitation shows it has the remote; the screen underneath keeps its focus.
     val inviteKeys = remember(cast) {
         InviteKeys(onWatch = { cast.invite.value?.let { cast.join(it.peer.id) } }, onIgnore = cast::ignoreInvite)
@@ -710,15 +764,35 @@ private fun AppNavContent(
             }
             composable(Routes.PLAYER, arguments = Routes.playerArguments) { entry ->
                 val args = entry.arguments
+                val playerScope = channelScopeFromArg(args?.getString(Routes.ARG_SCOPE))
                 PlayerScreen(
                     channelId = args?.getLong(Routes.ARG_CHANNEL_ID) ?: 0L,
-                    scope = channelScopeFromArg(args?.getString(Routes.ARG_SCOPE)),
+                    scope = playerScope,
                     archiveFrom = archiveFromArg(args?.getLong(Routes.ARG_ARCHIVE_FROM, NO_ARCHIVE)),
                     // Only while this entry is resumed: a second Back during the exit fade must not
                     // pop the guide too.
                     onExit = dropUnlessResumed { navController.popBackStack() },
                     onSearch = dropUnlessResumed { navController.navigate(Routes.SEARCH, searchFromPlayerOptions()) },
                     // A dialog destination: the video keeps playing underneath.
+                    onSettings = dropUnlessResumed { navController.navigate(Routes.settings()) { launchSingleTop = true } },
+                    // Only while this entry is the one showing: a second press of the tile must not stack a second grid.
+                    onMultiview = { id ->
+                        if (navController.currentDestination?.route == Routes.PLAYER) navController.openMultiview(id, playerScope)
+                    },
+                )
+            }
+            composable(Routes.MULTIVIEW, arguments = Routes.multiviewArguments) { entry ->
+                val args = entry.arguments
+                val scope = channelScopeFromArg(args?.getString(Routes.ARG_SCOPE))
+                // Leaving acts only while this entry is the one showing: a second Back during the exit must not stack a second player.
+                val onGrid = { navController.currentDestination?.route == Routes.MULTIVIEW }
+                MultiviewRoute(
+                    channelId = args?.getLong(Routes.ARG_CHANNEL_ID) ?: 0L,
+                    scope = scope,
+                    onLeave = { id -> if (onGrid()) navController.leaveMultiview(id, scope) },
+                    onExitToGuide = { if (onGrid()) navController.returnToGuide() },
+                    picker = remember(scope, container) { pickerHost(scope, container.multiview.ui) },
+                    onSearch = dropUnlessResumed { navController.navigate(Routes.SEARCH, searchFromPlayerOptions()) },
                     onSettings = dropUnlessResumed { navController.navigate(Routes.settings()) { launchSingleTop = true } },
                 )
             }

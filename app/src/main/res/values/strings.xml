@@ -1108,4 +1108,51 @@
         <item quantity="one">%1$d min behind live</item>
         <item quantity="other">%1$d min behind live</item>
     </plurals>
+
+    <!-- Multiview -->
+    <string name="record_stops_multiview">This will close one of your Multiview pictures.</string>
+    <plurals name="multiview_limit_reached">
+        <item quantity="one">Your provider allows only %1$d connection.</item>
+        <item quantity="other">Your provider allows only %1$d connections.</item>
+    </plurals>
+    <string name="multiview_limit_default_hint">If your provider allows more, change this in the playlist\'s settings.</string>
+    <plurals name="multiview_limit_recordings">
+        <item quantity="one">A recording is using %1$d.</item>
+        <item quantity="other">Recordings are using %1$d.</item>
+    </plurals>
+    <string name="multiview_provider_refused">The provider refused another connection (another device may be watching).</string>
+    <string name="multiview_picture_not_started">This picture couldn\'t start.</string>
+    <string name="multiview_error_denied">The provider denied access.</string>
+    <string name="multiview_error_not_found">The stream wasn\'t found.</string>
+    <string name="multiview_error_unreachable">Can\'t reach the server.</string>
+    <string name="multiview_error_cant_open">Can\'t open this channel.</string>
+    <string name="multiview_error_portal_limit">The portal says too many connections are in use. Try again in a moment.</string>
+    <string name="multiview_error_portal_login">The portal refused the login.</string>
+    <string name="multiview_no_more_pictures">This TV can\'t show another picture at once.</string>
+    <plurals name="multiview_up_to_pictures">
+        <item quantity="one">This TV can show up to %1$d picture at once.</item>
+        <item quantity="other">This TV can show up to %1$d pictures at once.</item>
+    </plurals>
+    <string name="multiview_one_picture_only">This TV can\'t show more than one picture at once.</string>
+    <string name="multiview_channel_not_supported">This TV can\'t show this channel in Multiview.</string>
+    <string name="multiview_format_unsupported">This picture\'s format isn\'t supported.</string>
+    <string name="multiview_recording_finished">Recording finished</string>
+    <string name="multiview_recording_gone">Recording no longer available</string>
+    <string name="multiview_add_tile">Add a picture</string>
+    <string name="multiview_hint">OK: Full screen    Hold OK: Options    Back: Leave</string>
+    <string name="multiview_picture_cd">Picture %1$d of %2$d</string>
+    <string name="multiview_sound_on_cd">Sound on</string>
+    <string name="multiview_add_title">Add to Multiview</string>
+    <string name="multiview_already_in">Already in Multiview</string>
+    <string name="multiview_rec_marker_value">REC</string>
+    <string name="multiview_picker_empty">Nothing to show here.</string>
+    <string name="multiview_quick_tile">Multiview</string>
+    <string name="multiview_stop_casting_value">Stop casting first</string>
+    <string name="multiview_full_screen_action">Full screen</string>
+    <string name="multiview_change_picture_action">Change picture</string>
+    <string name="multiview_remove_picture_action">Remove picture</string>
+    <string name="multiview_add_picture_action">Add picture</string>
+    <string name="multiview_leave_action">Leave Multiview</string>
+    <string name="multiview_closed_for_recording">Closed for a recording</string>
+    <string name="multiview_locked_closed">Locked channels were closed.</string>
 </resources>

@@ -187,8 +187,49 @@ class AppContainer(context: Context) {
             runner = recordingRunner,
             hostOfChannel = { id -> db.channelDao().byId(id)?.let { providerHostOf(it.playlistId) } },
             hostOfVod = { ref -> if (ref.kind == io.github.loopholetv.data.vod.VodKind.RECORDING) null else providerHostOf(ref.playlistId) },
+            tiles = { multiviewIfBuilt()?.uses().orEmpty() },
         )
     }
+
+    private val multiviewLazy = lazy {
+        val tileHttp = io.github.loopholetv.multiview.TileHttp.newClient(http)
+        val decoders = io.github.loopholetv.multiview.DecoderBudget(io.github.loopholetv.multiview.readDecoderEnv(appContext))
+        io.github.loopholetv.multiview.MultiviewController(
+            scope = mainScope,
+            claims = io.github.loopholetv.multiview.CoordinatorClaims(recordingCoordinator),
+            resolver = directResolver,
+            tileFactory = io.github.loopholetv.multiview.ExoTilePlayerFactory(
+                appContext, tileHttp, engineParts.colourPolicy,
+                audioDelayMs = { settingsSnapshot.current.playback.audioDelayMs },
+            ) { io.github.loopholetv.multiview.tileByteTarget(Runtime.getRuntime().maxMemory(), decoders.cap) },
+            decoderBudget = decoders,
+            playback = playback,
+            channelOf = { id -> db.channelDao().byId(id) },
+            hostOf = { channel -> providerHostOf(channel.playlistId) },
+            evictPlayerIdle = {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    http.connectionPool.evictAll()
+                    castUpstreamHttp.connectionPool.evictAll()
+                }
+            },
+            evictTileIdle = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { tileHttp.connectionPool.evictAll() } },
+            recordings = io.github.loopholetv.multiview.RoomRecordingTileSource(db.recordDao(), recordingsRoute),
+            softwareDecoderExists = { mime -> io.github.loopholetv.multiview.softwareDecoderExists(mime) },
+            locks = io.github.loopholetv.multiview.PinTileLocks(parentalLock, db.lockDao()),
+        ).also { grid -> mainScope.launch { grid.playing.collect { tilesPlayingFlow.value = it } } }
+    }
+
+    private val tilesPlayingFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Whether any Multiview picture plays; false while the grid is not built. The screen is kept on while it is true. */
+    val tilesPlaying: kotlinx.coroutines.flow.StateFlow<Boolean> = tilesPlayingFlow
+
+    /** The grid of live pictures; built only when Multiview is chosen. */
+    val multiview: io.github.loopholetv.multiview.MultiviewController by multiviewLazy
+
+    /** The grid, or null while Multiview has never been chosen: nothing is built to ask. */
+    fun multiviewIfBuilt(): io.github.loopholetv.multiview.MultiviewController? =
+        if (multiviewLazy.isInitialized()) multiviewLazy.value else null
 
     /** [castController], read at call time: it is built on first use, on the main thread. */
     private val lateCast = object : io.github.loopholetv.cast.CastControls {
@@ -224,6 +265,8 @@ class AppContainer(context: Context) {
             startLock = io.github.loopholetv.record.PowerStartWakeLock(appContext),
             isUnlocked = { parentalLock.isUnlocked },
             noPin = { parentalLock.state.value is io.github.loopholetv.data.parental.LockState.NoPin },
+            // Asked only once Multiview has been chosen: nothing is built to answer it.
+            multiview = io.github.loopholetv.multiview.ControllerHooks { multiviewIfBuilt() },
         ).also { c -> recordingRunner.runGate = { id, fromArchive -> c.startBudgeted(id, fromArchive) } }
     }
 
@@ -629,7 +672,10 @@ class AppContainer(context: Context) {
 
     /** Stops playback after a chosen duration; ticks and expiry run on the main thread. */
     val sleepTimer: io.github.loopholetv.player.SleepTimer by lazy {
-        io.github.loopholetv.player.SleepTimer(mainScope, onExpire = { playback.stop() })
+        io.github.loopholetv.player.SleepTimer(
+            mainScope,
+            onExpire = io.github.loopholetv.multiview.sleepExpiry(playback) { multiviewIfBuilt() },
+        )
     }
 
     /** Lets the guide keep its current preview after the player closes. */

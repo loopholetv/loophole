@@ -14,6 +14,10 @@ import io.github.loopholetv.data.db.isChannelLockedNow
 import io.github.loopholetv.data.db.isChannelLocked
 import io.github.loopholetv.data.db.isVodLocked
 import io.github.loopholetv.data.vod.VodRef
+import io.github.loopholetv.multiview.ConnectionGate
+import io.github.loopholetv.multiview.GateResult
+import io.github.loopholetv.multiview.LearnedLimits
+import io.github.loopholetv.multiview.MultiviewHooks
 import io.github.loopholetv.player.Playback
 import io.github.loopholetv.player.PreviewHold
 import kotlinx.coroutines.CancellationException
@@ -101,6 +105,21 @@ private class HoldWait(val id: Long, val answer: CompletableDeferred<PromptChoic
 /** A play the gate allowed, on [playlistId], that the player may not show yet. */
 private class PendingPlay(val playlistId: Long, val channelId: Long?, val at: Instant)
 
+/** The answer to [RecordingCoordinator.claimTile]. */
+sealed interface TileClaim {
+    /** The channel is locked: the picture must not open. */
+    data object Locked : TileClaim
+
+    /** The tile is counted as a connection on its provider; its registration has run. */
+    data object Granted : TileClaim
+
+    /** Recordings and pictures already hold every connection the provider gives. */
+    data class Refused(val reason: GateResult.AtLimit) : TileClaim
+
+    /** The channel's playlist is unknown: the tile opens without a count. */
+    data object UnknownProvider : TileClaim
+}
+
 /** A decision, and whether a warning already pending on the provider is what leaves no room. */
 private class Decision(val start: StartDecision, val heldByWarning: Boolean)
 
@@ -141,6 +160,10 @@ class RecordingCoordinator(
     private val isUnlocked: () -> Boolean = { false },
     /** No PIN is set, so nothing is locked: a user play looks up no lock and goes ahead as without locks. */
     private val noPin: () -> Boolean = { false },
+    /** The grid of live pictures, asked to give way to a recording. */
+    private val multiview: MultiviewHooks = MultiviewHooks.NONE,
+    /** What providers taught this session about their real limits. */
+    private val learned: LearnedLimits = LearnedLimits(),
 ) : AlarmHandler {
     private val dao = db.recordDao()
     private val channels = db.channelDao()
@@ -269,6 +292,8 @@ class RecordingCoordinator(
     suspend fun beforeUserPlay(channel: ChannelEntity, live: Boolean = true): Boolean {
         // A locked channel is refused without asking anything. The row is read fresh: the passed entity may be stale.
         if (lookUpLocks() && locks.isChannelLocked(channel.playlistId, channel.key)) return false
+        // A full-screen play from anywhere never overlaps a grid of pictures: they let go first, and this waits.
+        multiview.releaseAll()
         // A newer play makes any question still open stale: its caller goes on with false.
         cancelQuestion()
         // Without a recording nothing is looked up, so the play goes ahead without suspending.
@@ -284,6 +309,7 @@ class RecordingCoordinator(
     suspend fun beforeUserPlayVod(ref: VodRef): Boolean {
         // Every film and episode start passes here, so this is the one place a locked one is refused.
         if (lookUpLocks() && locks.isVodLocked(ref.kind, ref.playlistId, ref.key)) return false
+        multiview.releaseAll()
         cancelQuestion()
         val allowed = nothingRecording() || run {
             val playlist = playlists.byId(ref.playlistId) ?: return@run true
@@ -291,6 +317,83 @@ class RecordingCoordinator(
         }
         if (allowed) pendingPlay.set(PendingPlay(ref.playlistId, null, clock()))
         return allowed
+    }
+
+    // Multiview pictures
+
+    /**
+     * Counts a live picture of [channel] as a connection on its provider when recordings, pictures and
+     * any player, cast or preview still holding a stream are below the provider's limit; [register] then
+     * runs inside the same lock, so no other decision can look before the picture is counted. A locked
+     * channel is refused first, as for a play, from a fresh read. Never prompts and never stops a
+     * recording. A play the gate allowed a moment ago is forgotten only when the picture is granted.
+     */
+    suspend fun claimTile(channel: ChannelEntity, register: suspend () -> Unit): TileClaim {
+        if (lookUpLocks() && locks.isChannelLocked(channel.playlistId, channel.key)) return TileClaim.Locked
+        watchLimits()
+        return budget.withLock {
+            val playlist = playlists.byId(channel.playlistId) ?: return@withLock TileClaim.UnknownProvider
+            val host = providerHost(playlist)
+            val limit = playlist.effectiveConnections()
+            val held = heldOn(host, exceptTileOf = null)
+            val default = playlist.connectionsAllowed?.takeIf { it > 0 } == null &&
+                playlist.accountMaxConnections?.takeIf { it > 0 } == null
+            val r = ConnectionGate.decide(limit, learned.valueFor(host, limit), held.recordings, held.tiles, default, held.others)
+            when (r) {
+                GateResult.Granted -> {
+                    // The grid replaced the player: a play still waiting to be shown is not a player now.
+                    pendingPlay.set(null)
+                    register()
+                    TileClaim.Granted
+                }
+                is GateResult.AtLimit -> TileClaim.Refused(r)
+            }
+        }
+    }
+
+    /**
+     * The provider of [channel] refused a connection the gate allowed: what worked is what is held
+     * without that picture, whether or not it is still registered, so the order of release and call
+     * does not matter. Pictures of [notOpened] channels hold a slot but no connection yet, so they are left out.
+     */
+    suspend fun learnRefusal(channel: ChannelEntity, notOpened: Set<Long> = emptySet()) {
+        budget.withLock {
+            val playlist = playlists.byId(channel.playlistId) ?: return@withLock
+            val host = providerHost(playlist)
+            val held = heldOn(host, exceptTileOf = channel.id, alsoExcept = notOpened)
+            learned.learn(host, held.recordings + held.tiles + held.others, playlist.effectiveConnections())
+        }
+    }
+
+    private class Held(val recordings: Int, val tiles: Int, val others: Int)
+
+    /**
+     * What holds [host] now: recordings (running, reserved or held by a warning), pictures (leaving out one
+     * of [exceptTileOf]'s channel) and other streams (a player, cast or preview). Called with [budget] held.
+     */
+    private suspend fun heldOn(host: String, exceptTileOf: Long?, alsoExcept: Set<Long> = emptySet()): Held {
+        val recordings = recordingsOn(host).size + warningTakes.values.count { it.host == host }
+        val here = uses.current().filter { it.host == host }
+        var tiles = here.count { it.what == Use.MULTIVIEW && it.channelId !in alsoExcept }
+        if (exceptTileOf != null && here.any { it.what == Use.MULTIVIEW && it.channelId == exceptTileOf }) tiles--
+        return Held(recordings, tiles, here.count { it.what != Use.RECORDING && it.what != Use.MULTIVIEW })
+    }
+
+    private val limitsSeen = ConcurrentHashMap<Long, Int>()
+    private val watchingLimits = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Forgets a learned limit as soon as its playlist's limit is seen to change, even if it changes back. */
+    private fun watchLimits() {
+        if (!watchingLimits.compareAndSet(false, true)) return
+        scope.launch {
+            playlists.all().collect { list ->
+                for (p in list) {
+                    val now = p.effectiveConnections()
+                    val before = limitsSeen.put(p.id, now)
+                    if (before != null && before != now) learned.forget(providerHost(p))
+                }
+            }
+        }
     }
 
     // User plays
@@ -580,8 +683,11 @@ class RecordingCoordinator(
                 // A live buffer reads the provider through its own connection: it lets go, completely, before the recorder asks.
                 playback.endBuffer()
                 evictIdle()
+                // A picture of the grid gives up its connection, and the call returns only once it has, before the
+                // recorder asks for its own. The player under the grid is not signalled: nobody is handed over.
+                val inGrid = releaseForRecording(r, t, d)
                 beginRun(r, t, fromArchive)
-                scope.launch { handOverOnceRecording(r.id, watched) }
+                if (!inGrid) scope.launch { handOverOnceRecording(r.id, watched) }
             }
             StartDecision.OverLimit -> {
                 giveUp(r.id, RecordingState.MISSED, RecordingReason.CLASH)
@@ -589,6 +695,21 @@ class RecordingCoordinator(
             }
         }
         return true
+    }
+
+    /**
+     * Frees what a grid of pictures holds on [t]'s provider for recording [r]: the picture of the recorded channel
+     * becomes the recording's picture, else the picture the grid chooses closes. True when the grid was involved.
+     */
+    private suspend fun releaseForRecording(r: RecordingEntity, t: Target, d: StartDecision): Boolean {
+        if (d is StartDecision.TakeWatched && multiview.liveTileOn(d.channelId)) {
+            multiview.convertToRecording(d.channelId, r.id)
+            return true
+        }
+        if (d is StartDecision.Warn && d.stops == Use.MULTIVIEW) {
+            return multiview.closeOneLiveTileOn(t.host)
+        }
+        return false
     }
 
     private suspend fun warnThenTake(

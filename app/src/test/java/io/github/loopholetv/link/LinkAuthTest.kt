@@ -6,7 +6,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 
+@RunWith(RobolectricTestRunner::class)
 class LinkAuthTest {
     private var now = 1_000_000L
     private var held: LinkGroup? = LinkGroup("group-1", ByteArray(32) { 5 }, emptyList())
@@ -134,6 +138,8 @@ class LinkAuthTest {
     @Test fun aChallengeBelongsToTheRemoteThatAskedForIt() {
         val (c, sig) = signed(remote = "10.0.0.2")
         assertEquals(401, refusedWith(auth.verify(head(c, sig, remote = "10.0.0.3"))))
+        // The foreign attempt did not spend it.
+        assertTrue(auth.verify(head(c, sig, remote = "10.0.0.2")) is LinkVerdict.Accepted)
     }
 
     @Test fun signatureCoversMethodPathChallengeGroupAndLength() {
@@ -219,19 +225,6 @@ class LinkAuthTest {
         assertTrue(auth.verify(head(c2, s2, remote = "10.0.0.9")) is LinkVerdict.Accepted)
     }
 
-    @Test fun outstandingChallengesAreCapped() {
-        val (first, firstSig) = signed(remote = "10.1.0.0")
-        var lastC = ""
-        var lastSig = ""
-        for (i in 1..70) {
-            val (c, s) = signed(remote = "10.1.0.$i")
-            lastC = c
-            lastSig = s
-        }
-        assertEquals(401, refusedWith(auth.verify(head(first, firstSig, remote = "10.1.0.0"))))
-        assertTrue(auth.verify(head(lastC, lastSig, remote = "10.1.0.70")) is LinkVerdict.Accepted)
-    }
-
     @Test fun oneRemoteCanAskForTwentyChallengesInTenSeconds() {
         repeat(20) { assertNotNull(auth.challenge("10.0.0.5")) }
         assertNull(auth.challenge("10.0.0.5"))
@@ -252,5 +245,184 @@ class LinkAuthTest {
         val refused = auth.verify(head(c, s))
         assertFalse(refused.toString(), s in refused.toString())
         assertFalse(refused.toString(), c in refused.toString())
+    }
+
+    private fun badSignature() = "0".repeat(64)
+
+    private fun assertNeverLocked(remote: String) {
+        val (c, s) = signed(remote = remote)
+        assertTrue(auth.verify(head(c, s, remote = remote)) is LinkVerdict.Accepted)
+        assertNotNull(auth.challenge(remote))
+    }
+
+    @Test fun anUnknownChallengeIsRefusedWithoutCharge() {
+        repeat(10) {
+            val unknown = "%032x".format(it + 1)
+            assertEquals(401, refusedWith(auth.verify(head(unknown, auth.signature(group, "POST", "/l/thing", unknown, nonce, "tv-self", 40)))))
+        }
+        assertNeverLocked("10.0.0.2")
+    }
+
+    @Test fun anExpiredChallengeIsRefusedWithoutCharge() {
+        val expired = (1..10).map { signed() }
+        now += 30_001
+        for ((c, s) in expired) assertEquals(401, refusedWith(auth.verify(head(c, s))))
+        assertNeverLocked("10.0.0.2")
+    }
+
+    @Test fun aSpentChallengeIsRefusedWithoutCharge() {
+        val (c, s) = signed()
+        assertTrue(auth.verify(head(c, s)) is LinkVerdict.Accepted)
+        repeat(10) { assertEquals(401, refusedWith(auth.verify(head(c, s)))) }
+        assertNeverLocked("10.0.0.2")
+    }
+
+    @Test fun aForeignChallengeIsRefusedWithoutCharge() {
+        val (c, s) = signed(remote = "10.0.0.2")
+        repeat(10) { assertEquals(401, refusedWith(auth.verify(head(c, s, remote = "10.0.0.3")))) }
+        assertNeverLocked("10.0.0.3")
+        assertTrue(auth.verify(head(c, s, remote = "10.0.0.2")) is LinkVerdict.Accepted)
+    }
+
+    @Test fun aMalformedChallengeHeaderIsCharged() {
+        for ((i, bad) in listOf("abc", "A".repeat(32), "g".repeat(32), "a".repeat(33)).withIndex()) {
+            val remote = "10.2.0.$i"
+            repeat(5) { assertEquals(bad, 401, refusedWith(auth.verify(head(bad, badSignature(), remote = remote)))) }
+            assertEquals(bad, 429, refusedWith(auth.verify(head(bad, badSignature(), remote = remote))))
+        }
+    }
+
+    @Test fun aMissingChallengeNonceSignatureOrGroupIsCharged() {
+        val cases: List<(String) -> LinkHead> = listOf(
+            { r -> head(null, badSignature(), remote = r) },
+            { r -> head("a".repeat(32), null, remote = r) },
+            { r -> head("a".repeat(32), badSignature(), remote = r, nonce = null) },
+            { r -> head("a".repeat(32), badSignature(), remote = r, groupId = null) },
+        )
+        cases.forEachIndexed { i, make ->
+            val remote = "10.3.0.$i"
+            repeat(5) { assertEquals(401, refusedWith(auth.verify(make(remote)))) }
+            assertEquals(429, refusedWith(auth.verify(make(remote))))
+        }
+    }
+
+    @Test fun aValidChallengeWithAWrongSignatureIsCharged() {
+        val c = auth.challenge("10.0.0.2")!!
+        assertEquals(401, refusedWith(auth.verify(head(c, badSignature()))))
+    }
+
+    @Test fun fiveBadSignaturesLockTheRemote() {
+        repeat(5) {
+            val c = auth.challenge("10.0.0.2")!!
+            assertEquals(401, refusedWith(auth.verify(head(c, badSignature()))))
+        }
+        assertEquals(429, refusedWith(auth.verify(head("f".repeat(32), badSignature()))))
+        assertNull(auth.challenge("10.0.0.2"))
+        now += 60_001
+        assertNeverLocked("10.0.0.2")
+    }
+
+    @Test fun aWrongGroupIsRefusedWith403AndCharged() {
+        repeat(5) {
+            val (c, s) = signed()
+            assertEquals(403, refusedWith(auth.verify(head(c, s, groupId = "group-9"))))
+        }
+        assertNull(auth.challenge("10.0.0.2"))
+    }
+
+    @Test fun aLockedRemoteGets429BeforeAnythingElse() {
+        val (mine, mineSig) = signed(remote = "10.0.0.2")
+        repeat(5) {
+            val c = auth.challenge("10.0.0.3")!!
+            auth.verify(head(c, badSignature(), remote = "10.0.0.3"))
+        }
+        // A foreign challenge, an unknown one and a malformed one all answer 429 from a locked remote.
+        assertEquals(429, refusedWith(auth.verify(head(mine, mineSig, remote = "10.0.0.3"))))
+        assertEquals(429, refusedWith(auth.verify(head("f".repeat(32), mineSig, remote = "10.0.0.3"))))
+        assertEquals(429, refusedWith(auth.verify(head("bad", mineSig, remote = "10.0.0.3"))))
+        assertTrue(auth.verify(head(mine, mineSig, remote = "10.0.0.2")) is LinkVerdict.Accepted)
+    }
+
+    @Test fun theSignatureIsNeverComparedForAnUnknownChallenge() {
+        val verdicts = mutableSetOf<Int>()
+        repeat(10) {
+            val unknown = "%032x".format(it + 100)
+            val right = auth.signature(group, "POST", "/l/thing", unknown, nonce, "tv-self", 40)
+            verdicts += refusedWith(auth.verify(head(unknown, right)))
+            verdicts += refusedWith(auth.verify(head(unknown, badSignature())))
+        }
+        assertEquals(setOf(401), verdicts)
+        assertNeverLocked("10.0.0.2")
+    }
+
+    @Test fun anEvictedChallengeIsNeverChargedFiveTimesOver() {
+        // A TV that asks for more than its share loses its oldest challenge each time.
+        repeat(5) {
+            val tv = (1..LinkAuth.MAX_PER_REMOTE + 1).map { signed(remote = "10.0.0.2") }
+            val (evicted, evictedSig) = tv.first()
+            assertEquals(401, refusedWith(auth.verify(head(evicted, evictedSig))))
+            now += LinkAuth.ISSUE_WINDOW_MS + 1
+        }
+        assertNeverLocked("10.0.0.2")
+    }
+
+    @Test fun globalEvictionTakesFromTheBiggestHolder() {
+        val attackers = (1..8).map { a -> a to (1..LinkAuth.MAX_PER_REMOTE).map { signed(remote = "10.4.0.$a") } }
+        val (tvC, tvS) = signed(remote = "10.0.0.2")
+        assertTrue(auth.verify(head(tvC, tvS)) is LinkVerdict.Accepted)
+        val lost = mutableListOf<Pair<Int, Int>>()
+        for ((a, list) in attackers) list.forEachIndexed { i, (c, s) ->
+            if (auth.verify(head(c, s, remote = "10.4.0.$a")) !is LinkVerdict.Accepted) lost += a to i
+        }
+        // The holder whose newest challenge is the newest loses its oldest.
+        assertEquals(listOf(8 to 0), lost)
+    }
+
+    @Test fun aLegitimateTvAskingLastIsNotEvictedByATie() {
+        val others = (1..LinkAuth.MAX_OUTSTANDING).map { signed(remote = "10.5.0.$it") }
+        val (tvC, tvS) = signed(remote = "10.0.0.2")
+        assertTrue(auth.verify(head(tvC, tvS)) is LinkVerdict.Accepted)
+        val lost = others.withIndex().filter { (i, p) -> auth.verify(head(p.first, p.second, remote = "10.5.0.${i + 1}")) !is LinkVerdict.Accepted }
+        assertEquals(listOf(LinkAuth.MAX_OUTSTANDING - 1), lost.map { it.index })
+    }
+
+    @Test fun aLegitimateTvAskingBeforeAttackersSurvivesATie() {
+        val (tvC, tvS) = signed(remote = "10.0.0.2")
+        repeat(70) { signed(remote = "10.6.0.${it + 1}") }
+        assertTrue(auth.verify(head(tvC, tvS)) is LinkVerdict.Accepted)
+    }
+
+    @Test fun nineAttackerAddressesCannotEvictALegitimateSingleChallenge() {
+        val (tvC, tvS) = signed(remote = "10.0.0.2")
+        for (a in 1..9) repeat(LinkAuth.MAX_PER_REMOTE) { signed(remote = "10.7.0.$a") }
+        assertTrue(auth.verify(head(tvC, tvS)) is LinkVerdict.Accepted)
+    }
+
+    @Test fun outstandingChallengesAreCapped() {
+        val asked = (1..70).map { i -> i to signed(remote = "10.1.0.$i") }
+        val last = asked.last()
+        assertTrue(auth.verify(head(last.second.first, last.second.second, remote = "10.1.0.${last.first}")) is LinkVerdict.Accepted)
+        val refused = asked.dropLast(1).filter { (i, p) ->
+            val v = auth.verify(head(p.first, p.second, remote = "10.1.0.$i"))
+            v is LinkVerdict.Refused && v.code == 401
+        }.map { it.first }
+        assertEquals((64..69).toList(), refused)
+        // None of them was charged: every remote can still use a fresh challenge.
+        assertNeverLocked("10.1.0.1")
+    }
+
+    @Test fun noLogLineOrToStringCarriesAChallengeKeyOrSignature() {
+        ShadowLog.clear()
+        val (c, s) = signed()
+        val keyHex = group.key.joinToString("") { "%02x".format(it) }
+        val heads = listOf(head(c, s), head("f".repeat(32), s), head(c, badSignature()), head("bad", null))
+        val shown = StringBuilder()
+        for (h in heads) {
+            shown.append(h.toString()).append(auth.verify(h).toString())
+        }
+        shown.append(auth.verify(head(c, s)).toString())
+        ShadowLog.getLogs().forEach { shown.append(it.msg) }
+        for (secret in listOf(c, s, keyHex, "f".repeat(32))) assertFalse(secret in shown)
+        assertTrue(ShadowLog.getLogs().isEmpty())
     }
 }

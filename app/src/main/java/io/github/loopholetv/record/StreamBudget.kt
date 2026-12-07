@@ -1,6 +1,6 @@
 package io.github.loopholetv.record
 
-enum class Use { PREVIEW, PLAYER, CAST, RECORDING }
+enum class Use { PREVIEW, PLAYER, CAST, RECORDING, MULTIVIEW }
 
 data class StreamUse(val host: String, val what: Use, val channelId: Long? = null)
 
@@ -23,7 +23,7 @@ fun decideStart(host: String, limit: Int, uses: List<StreamUse>, watchingSameCha
     }
     val others = here.filter { it.what != Use.RECORDING }
     if (others.isNotEmpty() && others.all { it.what == Use.PREVIEW }) return StartDecision.TakePreview
-    val busy = others.firstOrNull { it.what == Use.PLAYER || it.what == Use.CAST }
+    val busy = others.firstOrNull { it.what == Use.PLAYER || it.what == Use.CAST || it.what == Use.MULTIVIEW }
     if (busy != null) return StartDecision.Warn(busy.what)
     return StartDecision.OverLimit
 }

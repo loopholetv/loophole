@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -96,6 +97,21 @@ import io.github.loopholetv.data.db.LockCounts
 import io.github.loopholetv.data.settings.AppSettings
 import io.github.loopholetv.sync.LinkedTvState
 import io.github.loopholetv.sync.LinkedTvStatus
+import io.github.loopholetv.data.db.ChannelScope
+import io.github.loopholetv.multiview.MultiviewUi
+import io.github.loopholetv.multiview.TileSource
+import io.github.loopholetv.multiview.TileStatus
+import io.github.loopholetv.multiview.TileUi
+import io.github.loopholetv.ui.multiview.AddPicturePicker
+import io.github.loopholetv.ui.multiview.FakePickerSource
+import io.github.loopholetv.ui.multiview.MULTIVIEW_ROOT_TAG
+import io.github.loopholetv.ui.multiview.MULTIVIEW_TILE_TAG
+import io.github.loopholetv.ui.multiview.MultiviewScreen
+import io.github.loopholetv.ui.multiview.PickerMode
+import io.github.loopholetv.ui.multiview.PickerViewModel
+import io.github.loopholetv.ui.multiview.multiviewMenuItems
+import io.github.loopholetv.ui.multiview.pickerChannel
+import io.github.loopholetv.ui.multiview.pickerT0
 import io.github.loopholetv.ui.link.LinkCodeScreen
 import io.github.loopholetv.ui.link.LinkEntryScreen
 import io.github.loopholetv.ui.player.MessageBadge
@@ -622,5 +638,157 @@ class RtlTest {
         val english = ReminderOverlay(base, { _, _ -> }).build(ReminderPrompt(1, "News One", "Evening Show", Instant.parse("2026-01-01T20:00:00Z"), 5))
         assertEquals(View.LAYOUT_DIRECTION_LTR, english.layoutDirection)
         assertTrue(card.findViewWithTag<View>("watch") is Button)
+    }
+
+    // ---- Multiview ----
+
+    private val arabicName = "قناة الأخبار"
+
+    private var multiview by mutableStateOf(MultiviewUi.EMPTY)
+    private var multiviewLanguage by mutableStateOf(AppLanguage.ARABIC)
+    private var multiviewSize by mutableStateOf(TextSize.NORMAL)
+    private val gridFocus = mutableListOf<Int?>()
+
+    private fun multiviewTile(i: Int, name: String? = "Sport $i", sound: Boolean = false, status: TileStatus = TileStatus.Playing, inProgress: Boolean = false) =
+        TileUi(i, TileSource.Live(i.toLong(), 1), status, name?.let { UiText.Raw(it) }, sound, recording = false, inProgress = inProgress)
+
+    private fun multiviewOf(tiles: List<TileUi>) = MultiviewUi(tiles, 0, tiles.indexOfFirst { it.hasSound }.takeIf { it >= 0 }, 4, null)
+
+    private fun showMultiview(language: AppLanguage, tiles: List<TileUi>, size: TextSize = TextSize.NORMAL) {
+        multiview = multiviewOf(tiles)
+        multiviewLanguage = language
+        multiviewSize = size
+        compose.setContent {
+            LoopholeTheme(appearance(multiviewLanguage, multiviewSize)) {
+                MultiviewScreen(multiview, onFocus = { gridFocus += it }, onOk = {}, onOptions = {}, onBack = {})
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun cellBounds(i: Int) = compose.onNodeWithTag(MULTIVIEW_TILE_TAG + i).fetchSemanticsNode().boundsInRoot
+
+    private fun pressOnGrid(key: Key) {
+        compose.onNodeWithTag(MULTIVIEW_ROOT_TAG).requestFocus()
+        compose.onNodeWithTag(MULTIVIEW_ROOT_TAG).performKeyInput { pressKey(key) }
+        compose.waitForIdle()
+    }
+
+    @Test fun multiviewGridMirrors() {
+        showMultiview(AppLanguage.ARABIC, listOf(multiviewTile(1, arabicName, sound = true), multiviewTile(2), multiviewTile(3), multiviewTile(4)))
+        val first = cellBounds(0)
+        val second = cellBounds(1)
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        for (i in 0..3) assertTrue("picture ${i + 1} is inside the screen: ${cellBounds(i)} in $screen", screen.contains(cellBounds(i).topLeft) && screen.contains(cellBounds(i).bottomRight))
+        assertTrue("picture 1 is at the right: $first $second", first.left > second.left)
+        assertEquals("picture 1 is in the top row", first.top, second.top, 0.5f)
+        assertTrue("picture 3 is below picture 1 and picture 4 is at its left", cellBounds(2).top > first.top && cellBounds(2).left > cellBounds(3).left)
+        // The strip starts at the right edge: the name hugs it and the speaker is at the far end.
+        val name = textBounds(arabicName)
+        val speaker = compose.onNodeWithContentDescription(arabicText(R.string.multiview_sound_on_cd), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the name is at the start (right) edge: $name in $first", first.right - name.right < first.width / 12)
+        assertTrue("the speaker is at the end (left): $speaker in $first", speaker.right <= name.left + 0.5f && speaker.left - first.left < first.width / 12)
+    }
+
+    @Test fun multiviewFocusMovesByPhysicalDirection() {
+        showMultiview(AppLanguage.ARABIC, listOf(multiviewTile(1, sound = true), multiviewTile(2), multiviewTile(3)))
+        // Three pictures and the add tile: 1 and 2 on top (1 at the right), 3 and the add tile below (3 at the right).
+        pressOnGrid(Key.DirectionLeft)
+        assertEquals("Left goes to the cell drawn on the left", listOf<Int?>(1), gridFocus)
+        pressOnGrid(Key.DirectionDown)
+        assertEquals("Down from the top left cell is the add tile", listOf<Int?>(1, null), gridFocus)
+        pressOnGrid(Key.DirectionRight)
+        assertEquals("Right goes to the cell drawn on the right", listOf<Int?>(1, null, 2), gridFocus)
+    }
+
+    @Test fun tileNamesAndMessagesUseContentDirection() {
+        val tiles = listOf(
+            multiviewTile(1, "Sport One", sound = true), multiviewTile(2, arabicName),
+            multiviewTile(3, status = TileStatus.Message(UiText.Res(R.string.multiview_provider_refused))), multiviewTile(4),
+        )
+        showMultiview(AppLanguage.ARABIC, tiles)
+        assertEquals("a Latin name reads left to right", ResolvedTextDirection.Ltr, paragraphDirection("Sport One"))
+        assertEquals("an Arabic name reads right to left", ResolvedTextDirection.Rtl, paragraphDirection(arabicName))
+        assertEquals("a message reads right to left", ResolvedTextDirection.Rtl, paragraphDirection(arabicText(R.string.multiview_provider_refused)))
+        multiviewLanguage = AppLanguage.ENGLISH
+        compose.waitForIdle()
+        assertEquals("a Latin name reads left to right", ResolvedTextDirection.Ltr, paragraphDirection("Sport One"))
+        assertEquals("an Arabic name still reads right to left", ResolvedTextDirection.Rtl, paragraphDirection(arabicName))
+    }
+
+    @Test fun recBadgeAndSpeakerStayFixedSize() {
+        showMultiview(AppLanguage.ENGLISH, listOf(multiviewTile(1, "Live", sound = true, inProgress = true), multiviewTile(2)))
+        fun marks(): List<Pair<Int, Int>> {
+            val badge = compose.activity.getString(R.string.player_recording_badge)
+            val sound = compose.activity.getString(R.string.multiview_sound_on_cd)
+            return listOf(badge, sound).map { d -> compose.onNodeWithContentDescription(d, useUnmergedTree = true).fetchSemanticsNode().size.let { it.width to it.height } }
+        }
+        val english = marks()
+        assertEquals("the badge is round", english[0].first, english[0].second)
+        multiviewLanguage = AppLanguage.ARABIC
+        compose.waitForIdle()
+        val badge = arabicText(R.string.player_recording_badge)
+        val sound = arabicText(R.string.multiview_sound_on_cd)
+        fun arabicMarks() = listOf(badge, sound).map { d -> compose.onNodeWithContentDescription(d, useUnmergedTree = true).fetchSemanticsNode().size.let { it.width to it.height } }
+        assertEquals("the same size in Arabic", english, arabicMarks())
+        multiviewSize = TextSize.EXTRA_LARGE
+        compose.waitForIdle()
+        assertEquals("the same size at the largest text", english, arabicMarks())
+    }
+
+    private fun showPicker(source: FakePickerSource) {
+        val vm = PickerViewModel(
+            ChannelScope.All, source, MutableStateFlow(MultiviewUi.EMPTY), PickerMode.Add, MutableStateFlow(false), { _, _ -> false },
+            clock = { pickerT0 }, zone = ZoneOffset.UTC,
+        )
+        compose.setContent { LoopholeTheme(appearance(AppLanguage.ARABIC)) { AddPicturePicker(vm, onPicked = {}, onClose = {}) } }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(arabicName)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun pickerSource() = FakePickerSource().apply {
+        lists[ChannelScope.All] = listOf(pickerChannel(1, arabicName), pickerChannel(2, "قناة الرياضة"))
+    }
+
+    @Test fun pickerTabsAndListsAreRightAligned() {
+        showPicker(pickerSource())
+        val tabs = listOf(R.string.common_channels, R.string.common_favourites, R.string.player_row_history, R.string.common_recordings)
+            .map { textBounds(arabicText(it)) }
+        assertTrue("the first tab is at the right and the rest follow to the left: $tabs", tabs.zipWithNext().all { (a, b) -> a.left > b.left })
+        // The groups sit at the start (right) and the rows to their left.
+        val groups = textBounds(arabicText(R.string.common_all_channels))
+        val rows = textBounds(arabicName)
+        assertTrue("the groups are at the right of the rows: $groups $rows", groups.left > rows.left)
+        // Arabic names are flush with the right edge of their row.
+        val row = compose.onNodeWithText(arabicName, useUnmergedTree = true).fetchSemanticsNode()
+        val layout = mutableListOf<TextLayoutResult>()
+        row.config[SemanticsActions.GetTextLayoutResult].action!!(layout)
+        assertTrue("the name is right-aligned", layout.single().getLineRight(0) >= row.size.width - 1f)
+        assertTrue("the title is right-aligned in its line", textBounds(arabicText(R.string.multiview_add_title)).right > rows.right)
+    }
+
+    @Test fun pickerFocusMovesTowardTheGroupsWithTheRightKey() {
+        showPicker(pickerSource())
+        val groupsLabel = arabicText(R.string.common_all_channels)
+        compose.onNodeWithText(arabicName).requestFocus()
+        compose.onNodeWithText(arabicName).performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        compose.onNodeWithText(groupsLabel).assertIsFocused()
+        compose.onNodeWithText(groupsLabel).performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        compose.onAllNodes(isFocused()).assertCountEquals(1)
+        compose.onNode(isFocused()).assert(hasText(arabicName).or(hasAnyDescendant(hasText(arabicName))).or(hasText("قناة الرياضة")).or(hasAnyDescendant(hasText("قناة الرياضة"))))
+    }
+
+    @Test fun multiviewMenuMirrors() {
+        val tile = multiviewTile(1, sound = true)
+        val items = multiviewMenuItems(tile, canAdd = true)
+        val menu = items.map { QuickEntry(it, UiText.Raw(it.name), null) }
+        showTiles(AppLanguage.ARABIC, menu, items[1])
+        assertTileFocused(items[1])
+        assertTrue("the first item is at the right", tileLeft(items[0]) > tileLeft(items[1]))
+        assertTrue("the last item is at the left", tileLeft(items[1]) > tileLeft(items.last()))
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        assertTileFocused(items[2])
     }
 }

@@ -39,6 +39,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import okhttp3.mockwebserver.SocketPolicy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -216,6 +217,29 @@ private fun assertPlaybackError(channelId: Long, english: String, actual: Playba
     assertEquals(channelId, error.channelId)
     assertEquals(english, error.message.resolve(EnglishTexts))
 }
+
+/**
+ * The main dispatcher without the stall watchdog's 15 s wait. The test player's auto-advancing clock moves the main looper's
+ * clock whenever its playback thread idles, so while a test waits for a real load on another thread those 15 s pass in
+ * milliseconds and the watchdog re-opens the stream. Every other delay is the main dispatcher's own.
+ */
+/** The player's stall wait, which is private to it. */
+private const val STALL_TIMEOUT_MS = 15_000L
+
+@OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
+private class NoStallDispatcher : kotlinx.coroutines.CoroutineDispatcher(), kotlinx.coroutines.Delay {
+    private val main = Dispatchers.Main
+    override fun isDispatchNeeded(context: kotlin.coroutines.CoroutineContext) = main.isDispatchNeeded(context)
+    override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) = main.dispatch(context, block)
+    override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: kotlinx.coroutines.CancellableContinuation<Unit>) {
+        if (timeMillis == STALL_TIMEOUT_MS) return
+        (main as kotlinx.coroutines.Delay).scheduleResumeAfterDelay(timeMillis, continuation)
+    }
+    override fun invokeOnTimeout(timeMillis: Long, block: Runnable, context: kotlin.coroutines.CoroutineContext) =
+        (main as kotlinx.coroutines.Delay).invokeOnTimeout(timeMillis, block, context)
+}
+
+private fun noStallScope() = CoroutineScope(SupervisorJob() + NoStallDispatcher())
 
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -525,11 +549,11 @@ class PlaybackManagerTest {
     // ---- Play-time resolution ----
 
     /** Replaces the default manager with one that resolves through [resolver]. */
-    private fun managerWith(resolver: StreamResolver): PlaybackManager {
+    private fun managerWith(resolver: StreamResolver, scope: CoroutineScope = MainScope()): PlaybackManager {
         manager.release()
         exo = TestExoPlayerBuilder(context).build()
         seam = SeamPlayer(exo)
-        manager = PlaybackManager(context, OkHttpClient(), seam, clock = { nowMs }, resolver = resolver)
+        manager = PlaybackManager(context, OkHttpClient(), seam, clock = { nowMs }, resolver = resolver, scope = scope)
         return manager
     }
 
@@ -813,7 +837,7 @@ class PlaybackManagerTest {
         try {
             val fake = FakeResolver { hls.url("/stream/7").toString() }
             fake.remint = true
-            managerWith(fake)
+            managerWith(fake, noStallScope())
             manager.play(channel(7, "/unused"))
             RobolectricUtil.runMainLooperUntil {
                 exo.currentMediaItem?.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
@@ -2798,7 +2822,7 @@ class PlaybackManagerTest {
             seam = SeamPlayer(exo)
             manager = PlaybackManager(
                 context, OkHttpClient(), seam, clock = { nowMs }, resolver = CastingResolver(fake, host),
-                retryDelay = { ms -> retryDelays += ms },
+                retryDelay = { ms -> retryDelays += ms }, scope = noStallScope(),
             )
             manager.play(channel(1, "/live/1.ts"))
             RobolectricUtil.runMainLooperUntil { requests.get() >= 1 }

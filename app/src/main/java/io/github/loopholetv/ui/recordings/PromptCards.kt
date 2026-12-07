@@ -43,6 +43,7 @@ internal fun warningDetail(t: Texts, w: RecordPrompt.Warning): String {
 internal fun warningStops(t: Texts, stops: Use): String? = when (stops) {
     Use.PLAYER -> t.get(R.string.record_stops_player)
     Use.CAST -> t.get(R.string.record_stops_cast)
+    Use.MULTIVIEW -> t.get(R.string.record_stops_multiview)
     else -> null
 }
 

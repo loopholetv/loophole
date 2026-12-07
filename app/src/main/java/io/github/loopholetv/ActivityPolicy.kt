@@ -18,7 +18,7 @@ fun shouldEnterPipOnLeave(pipOnHome: Boolean, playerShowing: Boolean, state: Pla
  */
 fun shouldCloseAbovePlayerForPip(inPip: Boolean, currentRoute: String?): Boolean =
     inPip && currentRoute != null && currentRoute != Routes.PLAYER && currentRoute != Routes.VOD_PLAYER &&
-        currentRoute != Routes.RECORDING_PLAYER
+        currentRoute != Routes.RECORDING_PLAYER && currentRoute != Routes.MULTIVIEW
 
 /**
  * When the sleep timer stops playback while the picture-in-picture window is open, the window is

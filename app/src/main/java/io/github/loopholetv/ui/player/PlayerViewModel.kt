@@ -117,6 +117,10 @@ class PlayerViewModel(
     programmeLookup: ProgrammeLookup? = null,
     /** Replay the archive from this shown instant instead of playing live. */
     private val archiveFrom: Instant? = null,
+    /** The player is the live player a grid of pictures can start from: the quick menu lists Multiview. */
+    private val multiviewOffered: Boolean = false,
+    /** Whether the quick menu lists the cast tile; false for the player a Multiview picture opens full screen. */
+    private val castOffered: Boolean = true,
     elapsedMs: () -> Long = SystemClock::elapsedRealtime,
     /** Times on the catch-up bar. */
     format: GuideFormat = GuideFormat(true, ZoneId.systemDefault()),
@@ -231,6 +235,8 @@ class PlayerViewModel(
             quickItems(
                 pipSupported, startOver = catchup.startOverOffered(_ui.value?.channel), previous = _previousAvailable.value,
                 pause = pauseLiveOn,
+                multiview = multiviewTileOffered(multiviewOffered, inPip, replaying = playback.mode.value is PlayMode.Archive),
+                cast = castOffered,
             )
         },
         sleepTimer = sleepTimer,
@@ -266,6 +272,10 @@ class PlayerViewModel(
             override fun extendRecording() = bookRecording { schedule.extend(it, EXTEND_STEP_MIN) }
             override fun openOptions() { _ui.value?.channel?.let(::openOptions) }
             override fun pauseLive() = this@PlayerViewModel.pauseLive()
+            override fun startMultiview() {
+                _ui.value?.channel?.id?.let { _events.trySend(PlayerEvent.OpenMultiview(it)) }
+            }
+            override fun multiviewBlockedByCast() = showMessage(UiText.Res(R.string.multiview_stop_casting_value))
             override fun showStreamInfo() { _streamInfoShown.value = true }
             override fun saveAspect(mode: AspectMode) {
                 val c = _ui.value?.channel ?: return
@@ -1035,7 +1045,13 @@ class PlayerViewModel(
         private const val KEY_HANDED_OFF = "handedOff"
 
         /** [archiveFrom]: replay the archive from this shown instant instead of playing live. */
-        fun factory(channelId: Long, scope: ChannelScope, archiveFrom: Instant? = null): ViewModelProvider.Factory =
-            playerViewModelFactory(channelId, scope, archiveFrom)
+        fun factory(
+            channelId: Long,
+            scope: ChannelScope,
+            archiveFrom: Instant? = null,
+            multiview: Boolean = false,
+            castOffered: Boolean = true,
+        ): ViewModelProvider.Factory =
+            playerViewModelFactory(channelId, scope, archiveFrom, multiview, castOffered)
     }
 }

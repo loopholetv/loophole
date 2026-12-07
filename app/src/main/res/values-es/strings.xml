@@ -7,6 +7,7 @@
   Programme = programa; Cast = emitir; Stop casting = Dejar de emitir; Copy setup = Copiar configuración;
   Backup = Copia de seguridad; Phone = teléfono; Remote = control remoto; Clash = conflicto/se solapa; Restore = Restaurar; Padding = margen; Lock = Bloquear;
   Link/linked TV = Enlazar/enlazado (no "vinculado", que es el teléfono; no "unido", que es emitir); In step = Al día (mismos favoritos y Mi lista en todos los TV); sync = (solo en nombres); Pause live = Pausar TV en directo / Pausa; Buffer = búfer (no "margen"); Behind live = de retraso; Group (de TV enlazados) = conjunto (no "grupo", que es de canales); Phone page = página del teléfono.
+  Multiview = Multiview (nombre propio, igual en todas partes); picture (una celda de Multiview) = vista (no "imagen", que es imagen en imagen; no "pantalla"; no "canal"); Add/Change/Remove a picture = Añadir/Cambiar/Quitar vista (quitar no es borrar); Full screen = Pantalla completa; Sound follows the selected picture = Sonido; Leave Multiview = Salir de Multiview (Salir; "Cerrar" solo para vistas cerradas por una grabación o un bloqueo); Provider connection = conexión del proveedor (conexión/conexiones); Stop casting first = Deja de emitir antes (emitir).
 -->
 <resources>
     <!-- Languages -->
@@ -1138,4 +1139,54 @@
         <item quantity="many">%1$d min de retraso</item>
         <item quantity="other">%1$d min de retraso</item>
     </plurals>
+
+    <!-- Multiview -->
+    <string name="record_stops_multiview">Esto cerrará una de tus vistas de Multiview.</string>
+    <plurals name="multiview_limit_reached">
+        <item quantity="one">Tu proveedor solo permite %1$d conexión.</item>
+        <item quantity="many">Tu proveedor solo permite %1$d de conexiones.</item>
+        <item quantity="other">Tu proveedor solo permite %1$d conexiones.</item>
+    </plurals>
+    <string name="multiview_limit_default_hint">Si tu proveedor permite más, cámbialo en los ajustes de la lista.</string>
+    <plurals name="multiview_limit_recordings">
+        <item quantity="one">Una grabación está usando %1$d.</item>
+        <item quantity="many">Las grabaciones están usando %1$d.</item>
+        <item quantity="other">Las grabaciones están usando %1$d.</item>
+    </plurals>
+    <string name="multiview_provider_refused">El proveedor rechazó otra conexión (puede que otro dispositivo esté viendo).</string>
+    <string name="multiview_picture_not_started">Esta vista no pudo iniciarse.</string>
+    <string name="multiview_error_denied">El proveedor denegó el acceso.</string>
+    <string name="multiview_error_not_found">No se encontró la señal.</string>
+    <string name="multiview_error_unreachable">No se puede conectar con el servidor.</string>
+    <string name="multiview_error_cant_open">No se puede abrir este canal.</string>
+    <string name="multiview_error_portal_limit">El portal indica que hay demasiadas conexiones en uso. Inténtalo de nuevo en un momento.</string>
+    <string name="multiview_error_portal_login">El portal rechazó el inicio de sesión.</string>
+    <string name="multiview_no_more_pictures">Este TV no puede mostrar otra vista a la vez.</string>
+    <plurals name="multiview_up_to_pictures">
+        <item quantity="one">Este TV puede mostrar hasta %1$d vista a la vez.</item>
+        <item quantity="many">Este TV puede mostrar hasta %1$d de vistas a la vez.</item>
+        <item quantity="other">Este TV puede mostrar hasta %1$d vistas a la vez.</item>
+    </plurals>
+    <string name="multiview_one_picture_only">Este TV no puede mostrar más de una vista a la vez.</string>
+    <string name="multiview_channel_not_supported">Este TV no puede mostrar este canal en Multiview.</string>
+    <string name="multiview_format_unsupported">El formato de esta vista no es compatible.</string>
+    <string name="multiview_recording_finished">Grabación terminada</string>
+    <string name="multiview_recording_gone">Grabación ya no disponible</string>
+    <string name="multiview_add_tile">Añadir una vista</string>
+    <string name="multiview_hint">OK: Pantalla completa    Mantén OK: Opciones    Atrás: Salir</string>
+    <string name="multiview_picture_cd">Vista %1$d de %2$d</string>
+    <string name="multiview_sound_on_cd">Sonido activado</string>
+    <string name="multiview_add_title">Añadir a Multiview</string>
+    <string name="multiview_already_in">Ya está en Multiview</string>
+    <string name="multiview_rec_marker_value">REC</string>
+    <string name="multiview_picker_empty">No hay nada que mostrar aquí.</string>
+    <string name="multiview_quick_tile">Multiview</string>
+    <string name="multiview_stop_casting_value">Deja de emitir antes</string>
+    <string name="multiview_full_screen_action">Pantalla completa</string>
+    <string name="multiview_change_picture_action">Cambiar vista</string>
+    <string name="multiview_remove_picture_action">Quitar vista</string>
+    <string name="multiview_add_picture_action">Añadir vista</string>
+    <string name="multiview_leave_action">Salir de Multiview</string>
+    <string name="multiview_closed_for_recording">Cerrada por una grabación</string>
+    <string name="multiview_locked_closed">Se cerraron los canales bloqueados.</string>
 </resources>

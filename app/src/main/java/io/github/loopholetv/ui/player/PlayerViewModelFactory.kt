@@ -17,7 +17,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** Builds [PlayerViewModel] from the app container (see [PlayerViewModel.factory]). */
-internal fun playerViewModelFactory(channelId: Long, scope: ChannelScope, archiveFrom: Instant?): ViewModelProvider.Factory =
+internal fun playerViewModelFactory(channelId: Long, scope: ChannelScope, archiveFrom: Instant?, multiview: Boolean = false, castOffered: Boolean = true): ViewModelProvider.Factory =
     viewModelFactory {
         initializer {
             val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as LoopholeApp
@@ -49,6 +49,8 @@ internal fun playerViewModelFactory(channelId: Long, scope: ChannelScope, archiv
                 pipGate = c.pipGate,
                 remote = c.settingsStore.settings.map { it.remote },
                 archiveFrom = archiveFrom,
+                multiviewOffered = multiview,
+                castOffered = castOffered,
                 format = format(),
                 cast = c.castController,
                 beforePlay = { ch, live -> c.recordingCoordinator.beforeUserPlay(ch, live) },

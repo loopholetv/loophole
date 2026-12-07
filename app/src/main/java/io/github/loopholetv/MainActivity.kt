@@ -290,6 +290,8 @@ class MainActivity : ComponentActivity() {
             c.castController.onForeground(false)
             c.phoneServer.onForeground(false)
             c.playback.stop()
+            // The grid's pictures are let go of too and the set is kept, to open again when the app is back.
+            io.github.loopholetv.multiview.releaseGridOnStop({ c.multiviewIfBuilt() }, c.mainScope)
             c.sleepTimer.cancel()
             c.parentalLock.onLeftApp()
             displayModes.restore()

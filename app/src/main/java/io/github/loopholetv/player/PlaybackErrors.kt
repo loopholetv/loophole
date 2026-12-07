@@ -19,10 +19,14 @@ private val UNREACHABLE_ERROR_CODES = setOf(
  * A user-facing message for a playback failure. Built only from [channelName] and fixed text, so it
  * never contains the stream URL (Media3 exception messages often do).
  */
-fun errorMessage(channelName: String, error: PlaybackException): UiText {
+fun errorMessage(channelName: String, error: PlaybackException): UiText = channelError(channelName, errorReason(error))
+
+/** The reason text of a playback failure, with no channel name: the same mapping [errorMessage] uses. */
+@StringRes
+fun errorReason(error: PlaybackException): Int {
     val causes = generateSequence<Throwable>(error) { it.cause }.take(MAX_CAUSE_DEPTH).toList()
     val httpCode = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-    val reason = when {
+    return when {
         httpCode == 401 || httpCode == 403 -> R.string.player_error_denied
         httpCode == 404 -> R.string.player_error_not_found
         httpCode == 429 || httpCode == 458 || httpCode == 509 -> R.string.player_error_limit
@@ -30,7 +34,6 @@ fun errorMessage(channelName: String, error: PlaybackException): UiText {
         error.errorCode in UNREACHABLE_ERROR_CODES || causes.any(::isUnreachable) -> R.string.player_error_unreachable
         else -> GENERIC
     }
-    return channelError(channelName, reason)
 }
 
 /** The message for a stream that failed for no particular reason. */

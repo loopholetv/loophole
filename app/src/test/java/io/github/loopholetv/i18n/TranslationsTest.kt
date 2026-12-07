@@ -39,14 +39,17 @@ class TranslationsTest {
     }
 
     /** The texts of linked TVs and pause live, held to every rule in each of [languages]. */
-    private fun newTextProblems(vararg languages: String): List<String> = buildList {
-        val missingInEnglish = LINKED_TVS_AND_PAUSE_LIVE.filter { it !in english.strings && it !in english.plurals }
+    private fun newTextProblems(vararg languages: String): List<String> = newTextProblems(LINKED_TVS_AND_PAUSE_LIVE, *languages)
+
+    /** The texts in [names], held to every rule in each of [languages]. */
+    private fun newTextProblems(names: Set<String>, vararg languages: String): List<String> = buildList {
+        val missingInEnglish = names.filter { it !in english.strings && it !in english.plurals }
         missingInEnglish.forEach { add("$it is not in English") }
         for (lang in languages) {
             val tr = translations[lang] ?: error("values-$lang/strings.xml is missing")
             fun only(file: StringsFile) = StringsFile(
-                file.strings.filterKeys { it in LINKED_TVS_AND_PAUSE_LIVE },
-                file.plurals.filterKeys { it in LINKED_TVS_AND_PAUSE_LIVE },
+                file.strings.filterKeys { it in names },
+                file.plurals.filterKeys { it in names },
                 file.untranslatable,
             )
             val en = only(english)
@@ -65,10 +68,21 @@ class TranslationsTest {
 
     @Test fun polishTurkishArabicHaveTheNewStrings() = assertEquals("", newTextProblems("pl", "tr", "ar").joinToString("\n"))
 
+    @Test fun spanishPortugueseItalianHaveTheMultiviewStrings() = assertEquals("", newTextProblems(MULTIVIEW, "es", "pt", "it").joinToString("\n"))
+
+    @Test fun frenchGermanDutchHaveTheMultiviewStrings() = assertEquals("", newTextProblems(MULTIVIEW, "fr", "de", "nl").joinToString("\n"))
+
+    @Test fun polishTurkishArabicHaveTheMultiviewStrings() = assertEquals("", newTextProblems(MULTIVIEW, "pl", "tr", "ar").joinToString("\n"))
+
     @Test fun allNineLanguagesCompleteNoPendingNames() {
         assertComplete(*LANGUAGES.toTypedArray())
         assertEquals(emptySet<String>(), TranslationExceptions.PENDING_TRANSLATION)
-        assertEquals("", newTextProblems(*LANGUAGES.toTypedArray()).joinToString("\n"))
+        assertEquals("", newTextProblems(LINKED_TVS_AND_PAUSE_LIVE + MULTIVIEW, *LANGUAGES.toTypedArray()).joinToString("\n"))
+    }
+
+    @Test fun pendingListHoldsOnlyRealEnglishNames() {
+        val listed = TranslationExceptions.PENDING_TRANSLATION
+        assertEquals("listed but not in English", emptySet<String>(), listed - english.strings.keys - english.plurals.keys)
     }
 
     @Test fun pendingListIsEmptyForTheRelease() {
@@ -180,9 +194,90 @@ class TranslationsTest {
         val all = StringsXml.file().readText()
         val start = all.indexOf(NEW_TEXTS_START)
         assertTrue("the section of linked TVs and pause live is missing", start >= 0)
-        val section = "<resources>" + all.substring(start)
+        val end = all.indexOf("<!-- Multiview -->").takeIf { it > start } ?: all.length
+        val section = "<resources>" + all.substring(start, end) + "</resources>"
         val problems = englishRuleProblems(section, all.substring(0, start) + "</resources>", sources)
         assertEquals("", problems.joinToString("\n"))
+    }
+
+    /**
+     * The rules the English texts of Multiview follow: its area prefix, plurals for counts, the
+     * name's suffix for buttons and short values, plain text, positional placeholders, every name
+     * used, one wording per meaning (no text repeated, here or in strings.xml), and the feature's
+     * own words (a picture is never a window; the name is always written Multiview).
+     */
+    private fun multiviewRuleProblems(pendingXml: String, mainXml: String, sources: String, pluralNames: Set<String>): List<String> = buildList {
+        val raw = StringsXml.rawTexts(pendingXml)
+        val names = Regex("""<(?:string|plurals) name="([^"]+)"""").findAll(pendingXml).map { it.groupValues[1] }.toList()
+        val mainNames = Regex("""<(?:string|plurals) name="([^"]+)"""").findAll(mainXml).map { it.groupValues[1] }.toSet()
+        val mainTexts = StringsXml.rawTexts(mainXml).values.map { it.trim() }.toSet()
+        for (name in names.groupBy { it }.filterValues { it.size > 1 }.keys) add("$name appears twice")
+        for (name in names.filter { it in mainNames }) add("$name is in both English files")
+        for (name in names) {
+            if (!name.startsWith("multiview_") && name != "record_stops_multiview") add("$name has no area prefix")
+            if (!Regex("""R\.(string|plurals)\.$name\b""").containsMatchIn(sources)) add("$name is not used in src/main")
+            for (word in listOf("action", "tab", "value", "cd")) {
+                if (Regex("""(^|_)$word(_|${'$'})""").containsMatchIn(name) && !name.endsWith("_$word")) add("$name has `$word` inside, not at the end")
+            }
+        }
+        for (name in pluralNames) if (raw.keys.none { it.startsWith("$name/") }) add("$name counts and must be a plural")
+        if (Regex("""<(?:string|item)[^>]*>[^<]*<(?!/)""").containsMatchIn(pendingXml) || "CDATA" in pendingXml) add("markup inside a text")
+        val byText = raw.entries.groupBy { it.value.trim() }
+        for ((text, entries) in byText) {
+            if (entries.size > 1) add("one text, two names: ${entries.joinToString { it.key }}")
+            if (text in mainTexts) add("${entries.first().key} repeats a text of strings.xml")
+        }
+        for ((key, text) in raw) {
+            val name = key.substringBefore('/')
+            val isPlural = '/' in key
+            val isPosition = Regex("""%\d+\${'$'}d of %\d+\${'$'}d""").containsMatchIn(text)
+            if (!isPlural && !isPosition && Regex("""%\d+\${'$'}\d*d""").containsMatchIn(text)) add("$name counts but is not a plural")
+            if (isPlural && key.endsWith("/other") && !Regex("""%\d+\${'$'}d""").containsMatchIn(text)) add("$name has no count in its other form")
+            if (Regex("""%(?!\d+\${'$'}[sd]|%)""").containsMatchIn(text)) add("$name has a placeholder without a position")
+            if ('<' in text || '>' in text || '&' in text) add("$name has markup characters")
+            val lower = text.lowercase()
+            for (word in listOf("window", "tile", "multi-view", "multi view")) if (word in lower) add("$name says `$word`, not the feature's word")
+            if (Regex("""(?i)multiview""").findAll(text).any { it.value != "Multiview" }) add("$name does not write Multiview as a name")
+        }
+    }
+
+    @Test fun newMultiviewStringsFollowTheRules() {
+        val marker = "<!-- Multiview -->"
+        val xml = StringsXml.file().readText()
+        assertTrue("the Multiview section is missing", marker in xml)
+        val section = "<resources>" + xml.substringAfter(marker)
+        val rest = xml.substringBefore(marker) + "</resources>"
+        val main = StringsXml.file().parentFile.parentFile.parentFile
+        val sources = File(main, "java").walkTopDown().filter { it.extension == "kt" }.joinToString("\n") { it.readText() }
+        val problems = multiviewRuleProblems(
+            section,
+            rest,
+            sources,
+            setOf("multiview_limit_reached", "multiview_limit_recordings", "multiview_up_to_pictures"),
+        )
+        assertEquals("", problems.joinToString("\n"))
+    }
+
+    @Test fun multiviewRulesCatchEachFault() {
+        fun problems(vararg items: String, plurals: Set<String> = emptySet()) = multiviewRuleProblems(
+            "<resources>${items.joinToString("")}</resources>",
+            "<resources><string name=\"player_recording\">Recording</string></resources>",
+            "R.string.multiview_ok R.string.record_stops_multiview R.string.multiview_other",
+            plurals,
+        )
+        assertEquals(emptyList<String>(), problems("""<string name="multiview_ok">Leave Multiview</string>""", """<string name="record_stops_multiview">Closes a picture.</string>"""))
+        assertTrue(problems("""<string name="odd_ok">x</string>""").any { "area prefix" in it })
+        assertTrue(problems("""<string name="multiview_unused">x</string>""").any { "not used" in it })
+        assertTrue(problems("""<string name="multiview_ok">%1${'$'}d tries</string>""").any { "not a plural" in it })
+        assertTrue(problems("""<string name="multiview_ok">x</string>""", plurals = setOf("multiview_ok")).any { "must be a plural" in it })
+        assertEquals(emptyList<String>(), problems("""<string name="multiview_ok">Picture %1${'$'}d of %2${'$'}d</string>"""))
+        assertTrue(problems("""<string name="multiview_ok">%s</string>""").any { "without a position" in it })
+        assertTrue(problems("""<string name="multiview_ok_action_x">x</string>""").any { "inside" in it })
+        assertTrue(problems("""<string name="multiview_ok"><b>x</b></string>""").any { "markup" in it })
+        assertTrue(problems("""<string name="multiview_ok">Recording</string>""").any { "repeats a text" in it })
+        assertTrue(problems("""<string name="multiview_ok">Same</string><string name="multiview_other">Same</string>""").any { "two names" in it })
+        assertTrue(problems("""<string name="multiview_ok">Close this window</string>""").any { "not the feature's word" in it })
+        assertTrue(problems("""<string name="multiview_ok">Leave multiview</string>""").any { "as a name" in it })
     }
 
     @Test fun englishRulesCatchEachFault() {
@@ -419,6 +514,46 @@ class TranslationsTest {
             "pause_unavailable_value",
             "pause_off_value",
             "pause_behind_live",
+        )
+
+        /** The texts of Multiview, which every language translates. */
+        val MULTIVIEW: Set<String> = setOf(
+            "record_stops_multiview",
+            "multiview_limit_reached",
+            "multiview_limit_default_hint",
+            "multiview_limit_recordings",
+            "multiview_provider_refused",
+            "multiview_picture_not_started",
+            "multiview_error_denied",
+            "multiview_error_not_found",
+            "multiview_error_unreachable",
+            "multiview_error_cant_open",
+            "multiview_error_portal_limit",
+            "multiview_error_portal_login",
+            "multiview_no_more_pictures",
+            "multiview_up_to_pictures",
+            "multiview_one_picture_only",
+            "multiview_channel_not_supported",
+            "multiview_format_unsupported",
+            "multiview_recording_finished",
+            "multiview_recording_gone",
+            "multiview_add_tile",
+            "multiview_hint",
+            "multiview_picture_cd",
+            "multiview_sound_on_cd",
+            "multiview_add_title",
+            "multiview_already_in",
+            "multiview_rec_marker_value",
+            "multiview_picker_empty",
+            "multiview_quick_tile",
+            "multiview_stop_casting_value",
+            "multiview_full_screen_action",
+            "multiview_change_picture_action",
+            "multiview_remove_picture_action",
+            "multiview_add_picture_action",
+            "multiview_leave_action",
+            "multiview_closed_for_recording",
+            "multiview_locked_closed",
         )
 
         /** Every translation the app ships, as `values-<tag>`. */

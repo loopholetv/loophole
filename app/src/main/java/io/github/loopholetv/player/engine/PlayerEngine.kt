@@ -9,15 +9,23 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.metadata.MetadataOutput
+import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import io.github.loopholetv.data.settings.BufferPreset
+import io.github.loopholetv.data.settings.Passthrough
 import io.github.loopholetv.player.AudioDelay
 
 /**
@@ -121,4 +129,74 @@ private class EngineRenderersFactory(
         enableAudioTrackPlaybackParams: Boolean,
     ): AudioSink? = super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
         ?.let { PolicyAudioSink(it, sinkPolicy) }
+}
+
+/** Whether a video decoder may be used in a picture tile: hardware accelerated and not software-only. */
+fun isTileCodec(hardwareAccelerated: Boolean, softwareOnly: Boolean): Boolean = hardwareAccelerated && !softwareOnly
+
+/**
+ * Drops video decoders that [isTileCodec] refuses, so a software decoder never takes the CPU from the other
+ * pictures. Audio lists pass through. With no decoder left the renderer reports an unsupported format.
+ */
+class TileCodecSelector(private val base: MediaCodecSelector) : MediaCodecSelector {
+    override fun getDecoderInfos(
+        mimeType: String,
+        requiresSecureDecoder: Boolean,
+        requiresTunnelingDecoder: Boolean,
+    ): List<MediaCodecInfo> {
+        val infos = base.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+        return if (MimeTypes.isVideo(mimeType)) infos.filter { isTileCodec(it.hardwareAccelerated, it.softwareOnly) } else infos
+    }
+}
+
+/** The sink policy of a tile player: compressed audio is always decoded, never passed through. */
+fun tileSinkPolicy(): SinkPolicy = SinkPolicy().apply {
+    passthrough = Passthrough.OFF
+    decodeDtsToPcm = true
+}
+
+/** Keeps the MediaCodec video renderer and drops extension video and text renderers, which a tile never needs. */
+private class TileRenderersFactory(private val inner: RenderersFactory) : RenderersFactory {
+    override fun createRenderers(
+        eventHandler: Handler,
+        videoRendererEventListener: VideoRendererEventListener,
+        audioRendererEventListener: AudioRendererEventListener,
+        textRendererOutput: TextOutput,
+        metadataRendererOutput: MetadataOutput,
+    ): Array<Renderer> = inner.createRenderers(
+        eventHandler, videoRendererEventListener, audioRendererEventListener, textRendererOutput, metadataRendererOutput,
+    ).filter {
+        when (it.trackType) {
+            C.TRACK_TYPE_VIDEO -> it is MediaCodecVideoRenderer
+            C.TRACK_TYPE_TEXT -> false
+            else -> true
+        }
+    }.toTypedArray()
+}
+
+/**
+ * Builds the player of one picture tile. It shares [buildEnginePlayer]'s renderers (a new decoder per output
+ * surface is kept) with hardware-only video decoders, no tunnelling, no frame-rate matching, no audio focus
+ * of its own (the grid gives it to the picture with sound), no wake lock and [loadControl] for buffering.
+ * Its audio sink always follows [tileSinkPolicy]; a caller cannot change it.
+ */
+fun buildTilePlayer(
+    context: Context,
+    colourPolicy: ColourPolicy,
+    loadControl: LoadControl,
+): ExoPlayer {
+    val renderers = EngineRenderersFactory(context.applicationContext, tileSinkPolicy(), colourPolicy)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        .setEnableDecoderFallback(true)
+        .setMediaCodecSelector(TileCodecSelector(PolicyCodecSelector(CodecPolicy(), ::ffmpegSupports)))
+    val audio = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
+    return ExoPlayer.Builder(context.applicationContext, TileRenderersFactory(renderers))
+        .setLooper(Looper.getMainLooper())
+        .setAudioAttributes(audio, /* handleAudioFocus = */ false)
+        .setHandleAudioBecomingNoisy(false)
+        .setLoadControl(loadControl)
+        .build()
 }

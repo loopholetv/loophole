@@ -44,6 +44,9 @@ enum class QuickItem(@StringRes val labelRes: Int) {
     /** Labelled "Stop casting" while this TV casts. */
     CAST(R.string.player_quick_cast),
     CHANNELS(R.string.common_channels),
+
+    /** Opens the grid of several pictures; says "Stop casting first" while this TV casts. */
+    MULTIVIEW(R.string.multiview_quick_tile),
     PREVIOUS(R.string.player_quick_previous),
 
     /** Pauses a channel kept on disk; says so when this one is not kept. Offered while Pause live TV is on. */
@@ -67,7 +70,24 @@ enum class QuickItem(@StringRes val labelRes: Int) {
     /** Shows the decoded stream's details over the video. */
     STREAM_INFO(R.string.player_quick_stream_info),
     SETTINGS(R.string.common_settings),
+
+    // The grid's own menu (never in the player's list, see [GRID_ITEMS]).
+    FULL_SCREEN(R.string.multiview_full_screen_action),
+    CHANGE_PICTURE(R.string.multiview_change_picture_action),
+    REMOVE_PICTURE(R.string.multiview_remove_picture_action),
+    ADD_PICTURE(R.string.multiview_add_picture_action),
+    PLAY_PAUSE(R.string.player_transport_play_pause_action),
+    LEAVE(R.string.multiview_leave_action),
 }
+
+/** The tiles that belong to the grid's menu only. */
+val GRID_ITEMS: Set<QuickItem> = setOf(
+    QuickItem.FULL_SCREEN, QuickItem.CHANGE_PICTURE, QuickItem.REMOVE_PICTURE,
+    QuickItem.ADD_PICTURE, QuickItem.PLAY_PAUSE, QuickItem.LEAVE,
+)
+
+/** The Multiview tile shows in the live player only: not for a replayed archive, not in picture-in-picture. */
+fun multiviewTileOffered(offered: Boolean, inPip: Boolean, replaying: Boolean): Boolean = offered && !inPip && !replaying
 
 /** The small label over the video while this TV casts to [followers] other TVs. */
 fun castingLabel(followers: Int): UiText =
@@ -79,11 +99,22 @@ fun audioDelayValue(ms: Int): UiText = audioDelayUiText(ms)
 /**
  * The tiles shown; picture-in-picture only where the device supports it, Watch from start only
  * while a channel with catch-up plays live ([startOver]), Previous channel only once there is
- * one to go back to ([previous]), Pause only while Pause live TV is on ([pause]).
+ * one to go back to ([previous]), Pause only while Pause live TV is on ([pause]), Multiview only
+ * where the live player offers it ([multiview]), Cast only where a cast can be started ([cast]).
  */
-fun quickItems(pipSupported: Boolean, startOver: Boolean = false, previous: Boolean = false, pause: Boolean = false): List<QuickItem> =
+fun quickItems(
+    pipSupported: Boolean,
+    startOver: Boolean = false,
+    previous: Boolean = false,
+    pause: Boolean = false,
+    multiview: Boolean = false,
+    cast: Boolean = true,
+): List<QuickItem> =
     QuickItem.entries.filter {
         when (it) {
+            in GRID_ITEMS -> false
+            QuickItem.MULTIVIEW -> multiview
+            QuickItem.CAST -> cast
             QuickItem.PAUSE -> pause
             QuickItem.PIP -> pipSupported
             QuickItem.START_OVER -> startOver
@@ -112,6 +143,9 @@ sealed interface PlayerEvent {
     data object EnterPip : PlayerEvent
     data object OpenSearch : PlayerEvent
     data object OpenSettings : PlayerEvent
+
+    /** Open the Multiview grid, starting from [channelId]. */
+    data class OpenMultiview(val channelId: Long) : PlayerEvent
 }
 
 /** What the tiles and lists show. */
@@ -132,7 +166,7 @@ data class QuickValues(
 )
 
 private const val KEY_AUTO = "auto"
-private const val KEY_OFF = "off"
+internal const val KEY_OFF = "off"
 private const val KEY_DEFAULT = "default"
 private const val KEY_STOP = "stop"
 private const val KEY_EXTEND = "extend"
@@ -161,6 +195,7 @@ fun quickEntries(items: List<QuickItem>, v: QuickValues): List<QuickEntry> = ite
             QuickEntry(item, UiText.Res(if (v.favourite) R.string.common_remove_favourite_action else R.string.common_add_favourite_action), null)
         QuickItem.CAST -> QuickEntry(item, UiText.Res(if (v.casting) R.string.player_cast_stop_action else item.labelRes), null)
         QuickItem.RECORD -> QuickEntry(item, UiText.Res(if (v.recording) R.string.player_recording else item.labelRes), null)
+        QuickItem.MULTIVIEW -> QuickEntry(item, UiText.Res(item.labelRes), if (v.casting) UiText.Res(R.string.multiview_stop_casting_value) else null)
         QuickItem.PAUSE -> QuickEntry(item, UiText.Res(item.labelRes), when {
             v.pauseAvailable -> null
             v.pauseOffForNow -> UiText.Res(R.string.pause_off_value)
@@ -219,6 +254,15 @@ fun quickChoices(item: QuickItem, v: QuickValues): List<QuickChoice> = when (ite
     else -> emptyList()
 }
 
+/** Applies a row of the sleep list: Off cancels the timer, a preset starts it; anything else does nothing. */
+fun applySleepChoice(timer: SleepTimer?, key: String) {
+    if (key == KEY_OFF) {
+        timer?.cancel()
+    } else {
+        key.toIntOrNull()?.takeIf { it in SLEEP_PRESETS_MIN }?.let { timer?.start(it) }
+    }
+}
+
 /** The track selection a list row stands for; null when it no longer matches a track. */
 private fun trackChoice(item: QuickItem, key: String, tracks: PlayerTracks): Pair<TrackType, TrackChoice>? {
     fun pick(type: TrackType, options: List<TrackOption>) =
@@ -260,6 +304,12 @@ internal interface QuickMenuHost {
 
     /** Pauses the picture of the channel kept on disk (or says it is not kept) and shows the bar. */
     fun pauseLive() {}
+
+    /** Opens the Multiview grid on the channel playing. */
+    fun startMultiview() {}
+
+    /** Multiview was chosen while this TV casts: say to stop casting first. */
+    fun multiviewBlockedByCast() {}
 
     /** Shows the stream info card over the video. */
     fun showStreamInfo()
@@ -338,6 +388,14 @@ internal class QuickMenuController(
             QuickItem.SETTINGS -> close { host.send(PlayerEvent.OpenSettings) }
             QuickItem.PIP -> close { host.send(PlayerEvent.EnterPip) }
             QuickItem.CHANNELS -> close(host::showChannels)
+            // While casting, the tile only says so; the menu stays on its tiles.
+            QuickItem.MULTIVIEW -> if (host.values().casting) {
+                open = o.copy(focus = item, panel = null)
+                host.multiviewBlockedByCast()
+                refresh()
+            } else {
+                close(host::startMultiview)
+            }
             QuickItem.PREVIOUS -> close(host::previousChannel)
             QuickItem.START_OVER -> close(host::watchFromStart)
             QuickItem.PAUSE -> close(host::pauseLive)
@@ -380,11 +438,7 @@ internal class QuickMenuController(
             QuickItem.VIDEO, QuickItem.AUDIO, QuickItem.SUBTITLES ->
                 trackChoice(item, key, playback.tracks.value)?.let { (type, choice) -> playback.selectTrack(type, choice) }
             QuickItem.ASPECT -> AspectMode.entries.firstOrNull { it.name == key }?.let(host::saveAspect)
-            QuickItem.SLEEP -> if (key == KEY_OFF) {
-                sleepTimer?.cancel()
-            } else {
-                key.toIntOrNull()?.takeIf { it in SLEEP_PRESETS_MIN }?.let { sleepTimer?.start(it) }
-            }
+            QuickItem.SLEEP -> applySleepChoice(sleepTimer, key)
             QuickItem.RECORD -> when (key) {
                 KEY_STOP -> host.stopRecording()
                 KEY_EXTEND -> host.extendRecording()

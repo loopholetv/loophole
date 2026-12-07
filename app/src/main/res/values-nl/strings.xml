@@ -8,6 +8,7 @@
     Companion = Telefoon (telefoonpagina); Stream = stream.
     Verbonden tv's (link/linked TV) = verbinden / verbonden / "Verbinding verbreken" (nooit "koppelen" = telefoon, nooit "casten"); in step = gelijk (houden);
     Pause live = Live-tv pauzeren / Pauze; buffer = buffer (op schijf, niet "opname"); behind live = achter live; group (gekoppelde tv's): geen zelfstandig naamwoord; omschrijven met 'tv's waarmee hij verbonden is' (niet 'groep' = zendergroep, niet 'set' = tv-set).
+    Multiview (nl) = Multiview (eigennaam, overal gelijk); picture = beeld/beelden (één vakje in Multiview; niet "venster", "scherm" of "tegel"); add/change/remove a picture = Beeld toevoegen / wijzigen / verwijderen (verwijderen = uit het raster halen); sound (volgt het gekozen beeld) = Geluid; Leave Multiview = Multiview verlaten ("Terug: Verlaten"); provider connection = verbinding van de aanbieder; Stop casting first = Stop eerst met casten; Closed for a recording = Gesloten voor een opname (anders dan "Vergrendelde zenders zijn gesloten.").
 -->
 <resources>
     <!-- Languages -->
@@ -1097,4 +1098,51 @@
         <item quantity="one">%1$d min achter live</item>
         <item quantity="other">%1$d min achter live</item>
     </plurals>
+
+    <!-- Multiview -->
+    <string name="record_stops_multiview">Hierdoor wordt een van je Multiview-beelden gesloten.</string>
+    <plurals name="multiview_limit_reached">
+        <item quantity="one">Je aanbieder staat maar %1$d verbinding toe.</item>
+        <item quantity="other">Je aanbieder staat maar %1$d verbindingen toe.</item>
+    </plurals>
+    <string name="multiview_limit_default_hint">Staat je aanbieder er meer toe, wijzig dit dan in de instellingen van de afspeellijst.</string>
+    <plurals name="multiview_limit_recordings">
+        <item quantity="one">Een opname gebruikt er %1$d.</item>
+        <item quantity="other">Opnames gebruiken er %1$d.</item>
+    </plurals>
+    <string name="multiview_provider_refused">De aanbieder weigerde nog een verbinding (mogelijk kijkt een ander apparaat).</string>
+    <string name="multiview_picture_not_started">Dit beeld kon niet starten.</string>
+    <string name="multiview_error_denied">De aanbieder weigerde de toegang.</string>
+    <string name="multiview_error_not_found">De stream is niet gevonden.</string>
+    <string name="multiview_error_unreachable">De server is niet bereikbaar.</string>
+    <string name="multiview_error_cant_open">Deze zender kan niet worden geopend.</string>
+    <string name="multiview_error_portal_limit">De portal meldt dat er te veel verbindingen in gebruik zijn. Probeer het zo meteen opnieuw.</string>
+    <string name="multiview_error_portal_login">De portal heeft de login geweigerd.</string>
+    <string name="multiview_no_more_pictures">Deze tv kan geen extra beeld tegelijk tonen.</string>
+    <plurals name="multiview_up_to_pictures">
+        <item quantity="one">Deze tv kan maximaal %1$d beeld tegelijk tonen.</item>
+        <item quantity="other">Deze tv kan maximaal %1$d beelden tegelijk tonen.</item>
+    </plurals>
+    <string name="multiview_one_picture_only">Deze tv kan niet meer dan één beeld tegelijk tonen.</string>
+    <string name="multiview_channel_not_supported">Deze tv kan deze zender niet in Multiview tonen.</string>
+    <string name="multiview_format_unsupported">Het formaat van dit beeld wordt niet ondersteund.</string>
+    <string name="multiview_recording_finished">Opname afgelopen</string>
+    <string name="multiview_recording_gone">Opname niet meer beschikbaar</string>
+    <string name="multiview_add_tile">Beeld toevoegen</string>
+    <string name="multiview_hint">OK: Volledig scherm    Houd OK ingedrukt: Opties    Terug: Verlaten</string>
+    <string name="multiview_picture_cd">Beeld %1$d van %2$d</string>
+    <string name="multiview_sound_on_cd">Geluid aan</string>
+    <string name="multiview_add_title">Aan Multiview toevoegen</string>
+    <string name="multiview_already_in">Al in Multiview</string>
+    <string name="multiview_rec_marker_value">REC</string>
+    <string name="multiview_picker_empty">Hier is niets om te tonen.</string>
+    <string name="multiview_quick_tile">Multiview</string>
+    <string name="multiview_stop_casting_value">Stop eerst met casten</string>
+    <string name="multiview_full_screen_action">Volledig scherm</string>
+    <string name="multiview_change_picture_action">Beeld wijzigen</string>
+    <string name="multiview_remove_picture_action">Beeld verwijderen</string>
+    <string name="multiview_add_picture_action">Beeld toevoegen</string>
+    <string name="multiview_leave_action">Multiview verlaten</string>
+    <string name="multiview_closed_for_recording">Gesloten voor een opname</string>
+    <string name="multiview_locked_closed">Vergrendelde zenders zijn gesloten.</string>
 </resources>
