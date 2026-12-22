@@ -20,7 +20,22 @@
 > [!IMPORTANT]
 > **Loophole is a player only. It contains no channels.** Add the playlist from your own IPTV subscription.
 
-Loophole plays live channels and a programme guide from the playlists you give it: an M3U link, a local M3U file, an Xtream Codes account or a MAC (Stalker) portal, with XMLTV guides. It is written in Kotlin with Compose for TV and Media3.
+Loophole plays live channels, films, series and a programme guide from the playlists you give it: an M3U link, a local M3U file, an Xtream Codes account or a MAC (Stalker) portal, with XMLTV guides. It records too. It is written in Kotlin with Compose for TV and Media3.
+
+## Why Loophole
+
+Loophole is built for a home with several TVs, several people watching and a provider that allows only one or two connections.
+
+- **Everything included, free.** Loophole has no premium tier, no ads, no tracking, no account, and no limit on how many TVs you install it on. It is open source under GPL-3.0.
+- **One connection, every TV.** *Cast to all TVs* shares what one TV is playing with every other Loophole TV in the house over your home network. All of them together use a single connection to your provider.
+- **Your TVs work as one.** Link them, and favourites, My list and profiles stay the same on all of them. To set up a new TV, copy the whole setup (playlists, logins, channel edits, settings) from another TV with a 4-digit code instead of typing it again.
+- **Set it up from your phone.** The TV serves its own web page to your phone or laptop. There you can add playlists, rename and hide channels, manage recordings, and back up and restore, for every linked TV from one page. It stays on your home network.
+- **A real recorder.** Record one programme or a whole series to a USB drive, or straight to a network folder on your NAS or computer (SMB or NFS). A recording that failed can be recorded again from catch-up, and recordings made on your other TVs play over the network.
+- **Pause any channel.** On channels with catch-up you can rewind through the provider's archive. Channels without catch-up can be paused and rewound from a buffer on the TV, still on one connection.
+- **Multiview with recordings.** Watch up to four pictures at once, mixing live channels and recordings. A recording plays from the TV and uses no connection, so even a one-connection account can show a live channel next to recordings.
+- **Profiles with a proper Kids mode.** Everyone gets their own favourites, history, progress and My list. In a Kids profile, locked channels and films stay hidden even from someone who knows the PIN, and leaving the profile needs the PIN.
+- **Made for the remote and for TV boxes.** You get a TV guide with a live preview and buttons you can remap. Settings cover what TV boxes often get wrong: auto frame rate, passthrough, DTS to PCM, audio delay, decoders per channel, and built-in decoders for MP2, AC3 and DTS sound.
+- **Ten languages**, including Arabic, which reads right to left.
 
 ## Screenshots
 
@@ -81,7 +96,7 @@ Loophole plays live channels and a programme guide from the playlists you give i
 - **Guides per playlist:** Settings → EPG lists each playlist's own guide (which you can turn off) and any extra guide links you add. You choose how many past days to keep (*Automatic* keeps as many as your channels' catch-up goes back, up to a week), and can clear the guide.
 - **Scheduled updates:** playlists and guides update on a schedule and at app start, and the guide can also update after each playlist update.
 - **Search:** find channels and programmes from the side menu, with the on-screen keyboard or voice where the TV offers it.
-- **Parental controls:** set a 4-digit PIN in Settings → *Parental controls*, then lock groups, channels, films and shows from their options menus. Locked ones are hidden everywhere until the PIN is entered, and stay open for a time you choose.
+- **Parental controls:** set a 4-digit PIN in Settings → *Parental controls*, then lock groups, channels, films and shows from their options menus. Locked ones are hidden everywhere until the PIN is entered, and stay open for a time you choose. *Forgot PIN?* removes the PIN and every lock. Inside a Kids profile the TV doesn't offer it; use *Forgot PIN* on the phone page of a phone paired with that TV instead.
 - **Profiles:** give each person in the house a name and a colour (Settings → Profiles). Once there are two, Loophole asks *Who's watching?* at start, and *Switch profile* in the side menu changes it later: playback stops and you land on the guide. Each profile has its own favourites, channel history, film and episode progress, *Continue watching* and *My list*; playlists, locks and PIN, settings, reminders and recordings are shared. With one profile nothing changes. A *Kids* profile is watch-only: locked channels, films and shows stay hidden even after a parent has typed the PIN, there is no Settings, TVs panel, Recordings, Record or Remind, and leaving it asks for the PIN (it needs a PIN to be turned on). Profiles are the same on your linked TVs; a TV running an older version of Loophole shares only the original profile.
 - **Appearance:** Settings → Appearance sets the theme (Dark teal, Slate blue, Light or Black), text size, guide row height, whether channel logos and numbers show, how see-through the player panel is, and how long it stays up before hiding.
 - **Languages:** Loophole speaks English, Spanish, French, German, Italian, Portuguese (Brazilian), Dutch, Polish, Turkish and Arabic. It follows the TV's language unless you pick one in Settings → Appearance → *Language*, and switches at once. In Arabic the screens read right to left, while the guide's timeline stays left to right. The translations were made with machine translation, so fixes are welcome: open an issue on GitHub.
@@ -119,6 +134,14 @@ Enter the portal address and the MAC address your provider registered (usually s
 - **Start and exit:** optionally reopen the last channel on start, and optionally confirm before Back leaves the app.
 - **Open on start or wake:** optionally open Loophole when the TV starts, or when it wakes from standby (Settings → General). On Android 10 and later both need *Display over other apps*, and waking works while Loophole is still running in the background.
 - **Back up and restore:** Settings → General → *Back up to a file* saves your playlists, channel edits, profiles, favourites and settings to a `.loophole` file on a USB drive or in Download, with an optional password. *Restore from a file* brings it back, and the phone page has *Download backup* and *Restore backup* too.
+
+### Recording and reminders
+
+- **From the guide:** open a programme for *Record*, *Record series*, *Remind me* or *Remind series*. A series follows the programme's title on that channel, and the guide marks what is booked.
+- **Where recordings go:** choose in Settings → *Recordings & reminders* → *Where to record*. It can be a network folder on a NAS or computer (SMB or NFS), a USB drive, or the TV's internal storage (small on most TVs). *Test* checks the location and free space is shown. *Start early* and *End late* pad every recording, and *Keep recording in standby* carries on while the TV is in standby.
+- **Connections allowed:** each playlist says how many streams your provider allows; an Xtream account fills this in by itself. Recordings, watching and Multiview stay within that number. When a recording holds the only connection, Loophole asks before stopping it.
+- **Recordings in the side menu:** recordings are listed as *Recording now*, *Scheduled*, *Done* and *Not completed*, and clashes are shown first. You can play a recording while it is still recording. You can change a booking's padding or channel, keep only the last few episodes of a series, or retry a failed recording. If the channel has catch-up, *Record from catch-up* records a missed programme again. *Other TVs* lists the recordings on your other Loophole TVs and plays them over your home network.
+- **Reminders:** a reminder pops up a few minutes before the start (you choose how many in *Remind me before*), so you can switch to the channel. With *Switch automatically* on, Loophole switches by itself if you don't answer. Outside Loophole the reminder shows over other apps when *Pop-ups over other apps* is allowed, and as a notification otherwise.
 
 ### Remote control
 
