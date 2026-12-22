@@ -7,8 +7,14 @@ import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.SyncMarkEntity
 import io.github.loopholetv.data.db.addXtreamPlaylist
 import io.github.loopholetv.data.db.channel
+import io.github.loopholetv.data.db.highestStamp
+import io.github.loopholetv.data.profile.ProfileRepository
+import io.github.loopholetv.data.profile.ProfilesSignal
+import java.security.SecureRandom
 import io.github.loopholetv.data.db.inMemoryDb
 import io.github.loopholetv.data.db.insertChannels
+import io.github.loopholetv.data.profile.ProfileId
+import io.github.loopholetv.data.profile.ProfileMerger
 import io.github.loopholetv.data.vod.VodLibraryRepository
 import io.github.loopholetv.data.vod.VodRepository
 import io.github.loopholetv.data.repo.FavouritesRepository
@@ -55,14 +61,24 @@ internal class SyncTestTv(
     private val added = AtomicLong(0)
     val on = MutableStateFlow(initiallyOn)
     val signal = StampSignal()
-    val writer = MarkWriter(db, SyncClock({ id }, { wallMs }, { db.syncMarkDao().maxStamp() }), onStamp = signal::fire)
+    val clock = SyncClock({ id }, { wallMs }, { db.highestStamp() })
+    val profilesSignal = ProfilesSignal()
+    val profiles = ProfileRepository(db, clock, { false }, profilesSignal, SecureRandom(), now = { wallMs })
+    val writer = MarkWriter(db, clock, onStamp = signal::fire)
     val favourites = FavouritesRepository(db, writer) { Instant.ofEpochMilli(added.incrementAndGet()) }
     val library = VodLibraryRepository(db, VodRepository(db) { Instant.ofEpochMilli(added.get()) }, writer) {
         Instant.ofEpochMilli(added.incrementAndGet())
     }
     val applier = MarkApplier(db, MarkResolver(), favourites, library) { wallMs }
     val filter = SyncLockFilter(db.lockDao(), MarkResolver())
-    val exchange = SyncExchange(db.syncMarkDao(), applier, filter, { ResolutionIndex.load(db) }, { on.value }, { wallMs })
+    /** The profile in use on this TV; records that would move it are held back. */
+    @Volatile var active: ProfileId = ProfileId.MAIN
+    val merger = ProfileMerger(db, profiles, { wallMs }, { active })
+    var afterHook: suspend (ProfileId) -> Unit = { merger.run(it) }
+    val exchange = SyncExchange(
+        db.syncMarkDao(), applier, filter, { ResolutionIndex.load(db) }, { on.value }, profiles, { wallMs },
+        activeProfile = { active }, afterProfiles = { afterHook(it) },
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val server = LocalHttpServer(scope, allow = { true }, maxPerRemote = 16)
@@ -92,6 +108,7 @@ internal class SyncTestTv(
     ) = SyncService(
         scope, db.syncMarkDao(), applier, exchange, via, peers, held, on, signal,
         locks = db.lockDao().lockSignature(), clockMs = clockMs, nowMs = { wallMs }, tuning = tuning,
+        profilesSignal = profilesSignal, highestStamp = db::highestStamp,
     )
 
     /** The one Xtream playlist this test world shares: the same tag on every TV. */
@@ -103,7 +120,7 @@ internal class SyncTestTv(
         db.insertChannels(*keys.mapIndexed { i, k -> channel(playlistId, k, i + 1, "Channel $k") }.toTypedArray())
     }
 
-    suspend fun favourite(playlistId: Long, key: String) = favourites.toggle(db.channelDao().byKey(playlistId, key)!!)
+    suspend fun favourite(playlistId: Long, key: String) = favourites.toggle(ProfileId.MAIN, db.channelDao().byKey(playlistId, key)!!)
 
     suspend fun favouriteKeys(): Set<String> = db.setupDao().favourites().map { it.channelKey }.toSet()
 
@@ -137,4 +154,4 @@ internal fun awaitTrue(timeoutMs: Long = 10_000, what: String = "condition", con
 }
 
 internal fun markFor(tag: String, key: String, present: Boolean = true, stampMs: Long = 1_699_000_000_000L, node: String = "tv-x", name: String? = null) =
-    SyncMarkEntity(SyncKind.FAVOURITE, tag, key, present, stamp = stampAt(stampMs), stampNode = node, name = name)
+    SyncMarkEntity(SyncKind.FAVOURITE, "main", tag, key, present, stamp = stampAt(stampMs), stampNode = node, name = name)

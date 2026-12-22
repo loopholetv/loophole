@@ -11,7 +11,9 @@ import androidx.room.RoomDatabase
 import androidx.work.WorkManager
 import io.github.loopholetv.data.db.ALL_MIGRATIONS
 import io.github.loopholetv.data.db.LOCK_STATE_SEED
+import io.github.loopholetv.data.db.PROFILES_SEED
 import io.github.loopholetv.data.db.AppDatabase
+import io.github.loopholetv.data.db.highestStamp
 import io.github.loopholetv.data.db.isChannelLocked
 import io.github.loopholetv.data.db.isChannelLockedNow
 import io.github.loopholetv.data.repo.EpgRepository
@@ -63,6 +65,7 @@ class AppContainer(context: Context) {
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .addMigrations(*ALL_MIGRATIONS)
             .addCallback(LOCK_STATE_SEED)
+            .addCallback(PROFILES_SEED)
             .build()
     }
 
@@ -288,6 +291,15 @@ class AppContainer(context: Context) {
         )
     }
 
+    /**
+     * Why other TVs' setup and link requests are refused and nothing may start: a picture-in-picture window, the
+     * "who is watching" page, a Kids profile. The Kids reason is on until the profile in use is known (it is cleared
+     * when [kidsBinding] starts), so nothing is taken before that.
+     */
+    val holds: io.github.loopholetv.setup.HoldReasons = io.github.loopholetv.setup.HoldReasons(
+        setOf(io.github.loopholetv.setup.HoldReasons.Reason.KIDS),
+    )
+
     /** Shows a booked reminder in Loophole, over another app or as a notification, when its alarm fires. */
     val reminders: io.github.loopholetv.record.Reminders by lazy {
         io.github.loopholetv.record.Reminders(
@@ -309,6 +321,8 @@ class AppContainer(context: Context) {
             lockedNow = { ref ->
                 with(db.lockDao()) { isChannelLockedNow(parentalLock.isUnlocked, ref.playlistId, ref.key) }
             },
+            // Nothing opens before a profile is chosen.
+            canPlay = { !holds.has(io.github.loopholetv.setup.HoldReasons.Reason.PICKER) },
         )
     }
 
@@ -443,6 +457,55 @@ class AppContainer(context: Context) {
     /** Says that a mark was written here, so the sync service sends it on. */
     private val syncStamps = io.github.loopholetv.sync.StampSignal()
 
+    /** Issues the stamps of marks and profile changes; always above every stamp held in either table. */
+    private val syncClock: io.github.loopholetv.sync.SyncClock by lazy {
+        io.github.loopholetv.sync.SyncClock(
+            nodeId = { castSelfIdLoaded.orEmpty() },
+            wallMs = System::currentTimeMillis,
+            highestSeen = db::highestStamp,
+        )
+    }
+
+    /** Says that a profile was changed here, so the sync service sends it on. */
+    private val profilesSignal = io.github.loopholetv.data.profile.ProfilesSignal()
+
+    /** The profiles of this TV: add, rename, recolour, Kids, delete. */
+    val profileRepository: io.github.loopholetv.data.profile.ProfileRepository by lazy {
+        io.github.loopholetv.data.profile.ProfileRepository(
+            db, syncClock, parentalLock::hasPin, profilesSignal, java.security.SecureRandom(),
+            ready = { castSelfId.await() },
+            originalLabel = { appLocale.texts().get(R.string.profile_main_name) },
+        )
+    }
+
+    /** Merges profiles of the same name and clears what deleted or merged profiles held. */
+    val profileMerger: io.github.loopholetv.data.profile.ProfileMerger by lazy {
+        io.github.loopholetv.data.profile.ProfileMerger(db, profileRepository, active = ::currentProfile)
+    }
+
+    /** The profile in use, whether it is a Kids profile, and whether Kids was left without the PIN. */
+    val profiles: io.github.loopholetv.data.profile.ProfileSession by lazy {
+        io.github.loopholetv.data.profile.ProfileSession(
+            profileRepository, settingsStore, parentalLock::hasPin, parentalScope,
+            applyDeferred = { profileMerger.run(it) },
+        )
+    }
+
+    /** The profile in use right now; a screen takes it once when it opens, a long-lived writer reads it per write. */
+    fun currentProfile(): io.github.loopholetv.data.profile.ProfileId = profiles.activeId.value
+
+    /** Changes the profile while the app runs: closes playback exactly as leaving the player does, relocks, then sets it. */
+    val profileSwitcher: io.github.loopholetv.ui.profile.ProfileSwitcher by lazy {
+        io.github.loopholetv.ui.profile.ProfileSwitcher(
+            stopPlayback = { playback.stop() },
+            endBuffer = { playback.endBuffer() },
+            releaseMultiview = { multiviewIfBuilt()?.releaseAllAndForget() },
+            relock = { parentalLock.relock() },
+            current = ::currentProfile,
+            setProfile = { profiles.switchTo(it) },
+        )
+    }
+
     /**
      * Writes the sync mark that goes with each favourite and My list change, linked or not; a write made before
      * this TV's id is known waits for it.
@@ -450,11 +513,7 @@ class AppContainer(context: Context) {
     val syncMarks: io.github.loopholetv.sync.MarkWriter by lazy {
         io.github.loopholetv.sync.MarkWriter(
             db,
-            io.github.loopholetv.sync.SyncClock(
-                nodeId = { castSelfIdLoaded.orEmpty() },
-                wallMs = System::currentTimeMillis,
-                highestSeen = { db.syncMarkDao().maxStamp() },
-            ),
+            syncClock,
             ready = { castSelfId.await() },
             onStamp = syncStamps::fire,
         )
@@ -510,7 +569,10 @@ class AppContainer(context: Context) {
      * are retried after every playlist update and new playlist ([afterPlaylistChange]).
      */
     val markApplier: io.github.loopholetv.sync.MarkApplier by lazy {
-        io.github.loopholetv.sync.MarkApplier(db, io.github.loopholetv.sync.MarkResolver(), favourites, vodLibrary)
+        io.github.loopholetv.sync.MarkApplier(
+            db, io.github.loopholetv.sync.MarkResolver(), favourites, vodLibrary,
+            profiles = io.github.loopholetv.sync.DbProfileResolver(db.profileDao()),
+        )
     }
 
     /** Waiting marks may match now that a playlist was added, updated or turned on. A failure is logged by code only. */
@@ -594,7 +656,10 @@ class AppContainer(context: Context) {
     val refreshScheduler: RefreshScheduler by lazy { RefreshScheduler(WorkManager.getInstance(appContext)) }
 
     /** Adds channels watched for 10 s to History; started once at app level. */
-    val historyRecorder: HistoryRecorder by lazy { HistoryRecorder(playback.state, db.channelDao()::byId, history::record) }
+    val historyRecorder: HistoryRecorder by lazy {
+        // A viewing is recorded for the profile in use when it began, even if the write lands after a switch.
+        HistoryRecorder(playback.state, db.channelDao()::byId, record = { watcher, channel -> history.record(watcher, channel) }, profile = ::currentProfile)
+    }
 
     /** Writes channel/group/playlist edits into the channel table's derived columns. */
     val channelOverlay: io.github.loopholetv.data.repo.ChannelOverlay by lazy { io.github.loopholetv.data.repo.ChannelOverlay(db) }
@@ -617,7 +682,17 @@ class AppContainer(context: Context) {
      * Completes once locked channels are hidden again after the previous run. Started by
      * [LoopholeApp] at process start; the first screen waits for it before reading channels.
      */
-    val parentalReady: kotlinx.coroutines.Deferred<Unit> by lazy { parentalScope.async { parentalLock.startLocked() } }
+    val parentalReady: kotlinx.coroutines.Deferred<Unit> by lazy { parentalScope.async {
+        parentalLock.startLocked()
+        profiles.load()
+        // The lock knows about Kids before this completes, so nothing reads it first.
+        kidsBinding.start()
+    } }
+
+    /** Keeps the lock's Kids flags and the Kids hold on other TVs' requests in step with the profile in use. */
+    val kidsBinding: io.github.loopholetv.data.profile.KidsBinding by lazy {
+        io.github.loopholetv.data.profile.KidsBinding(profiles, parentalLock, holds, parentalScope)
+    }
 
     /** Local M3U files; last-good copies in filesDir/sources/<playlistId>.m3u. */
     internal val localM3u: io.github.loopholetv.data.repo.LocalM3uOpener by lazy { io.github.loopholetv.data.repo.LocalM3uOpener(appContext.contentResolver, java.io.File(appContext.filesDir, "sources")) }
@@ -812,6 +887,9 @@ class AppContainer(context: Context) {
             filter = io.github.loopholetv.sync.SyncLockFilter(db.lockDao(), io.github.loopholetv.sync.MarkResolver()),
             index = { io.github.loopholetv.sync.ResolutionIndex.load(db) },
             enabled = { syncEnabled.value },
+            profiles = profileRepository,
+            activeProfile = ::currentProfile,
+            afterProfiles = { profileMerger.run(it) },
         )
     }
 
@@ -828,6 +906,8 @@ class AppContainer(context: Context) {
             enabled = syncEnabled,
             stamps = syncStamps,
             locks = db.lockDao().lockSignature(),
+            profilesSignal = profilesSignal,
+            highestStamp = db::highestStamp,
         )
     }
 
@@ -995,6 +1075,10 @@ class AppContainer(context: Context) {
                 ready = { parentalReady.await() },
                 settings = { settingsStore.current().parental },
                 matches = { parentalLock.matches(it) },
+                // No phone can open locked things while a Kids profile is in use.
+                allowUnlock = { !parentalLock.kids },
+                // The TV's own Forgot PIN: the PIN and every lock go, and the Kids binding clears the exit flag.
+                forgot = { parentalLock.removeAll() },
             ),
         ).also {
             playlistApi.register(it)
@@ -1111,7 +1195,7 @@ class AppContainer(context: Context) {
     }
     /** The phone page's channel and group routes, through the same repositories as the TV's editor. */
     private val channelsApi: io.github.loopholetv.phone.ChannelsApi by lazy {
-        io.github.loopholetv.phone.ChannelsApi(db, channelEdits, favourites)
+        io.github.loopholetv.phone.ChannelsApi(db, channelEdits, favourites, profiles = { profileRepository.liveNow() }) { currentProfile() }
     }
     /** The phone page's recordings and reminders, through the same schedule and runner as the TV's Recordings screen. */
     private val recordingsApi: io.github.loopholetv.phone.RecordingsApi by lazy {
@@ -1157,6 +1241,13 @@ class AppContainer(context: Context) {
             startLocked = parentalLock::startLocked,
             lockForImport = parentalLock::lockForImport,
             marks = syncMarks,
+            profiles = profileRepository,
+            merger = profileMerger,
+            activeProfile = ::currentProfile,
+            isKids = { profiles.isKids.value },
+            kidsAtExit = { profiles.kidsAtExit.value },
+            leaveMissingProfile = { profileSwitcher.switchTo(io.github.loopholetv.data.profile.ProfileId.MAIN) },
+            refreshKids = { profiles.refresh() },
         )
     }
 
@@ -1191,6 +1282,7 @@ class AppContainer(context: Context) {
             hasPin = parentalLock::hasPin,
             isUnlocked = { parentalLock.isUnlocked },
             checkPin = parentalLock::check,
+            holds = holds,
         ).also { it.register() }
     }
 
@@ -1212,6 +1304,7 @@ class AppContainer(context: Context) {
             // The name this TV announces to the others.
             selfName = { castController.selfAnnounce().name },
             clock = android.os.SystemClock::elapsedRealtime,
+            holds = holds,
         ).also { it.register() }
     }
 

@@ -150,6 +150,17 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun activeProfileAndKidsAtExitRoundTripWithDefaults() = runTest {
+        val store = SettingsStore(dataStore(backgroundScope))
+        assertEquals("main", store.current().activeProfile)
+        assertFalse(store.current().kidsAtExit)
+        store.update { it.copy(activeProfile = "0123456789abcdef", kidsAtExit = true) }
+        assertEquals("0123456789abcdef", store.current().activeProfile)
+        assertEquals(true, store.current().kidsAtExit)
+        assertFalse(store.current().toString().contains("0123456789abcdef"))
+    }
+
+    @Test
     fun recordSettingsRoundTrip() = runTest {
         val store = SettingsStore(dataStore(backgroundScope))
         val changed = AppSettings(

@@ -47,11 +47,12 @@ object TranslationExceptions {
             "record_field_host",
             "record_connections_auto_value",
         ),
-        // Product and technical terms (Xtream Codes, Passthrough, Codec, Mono, Zoom, Info, Export) and words French uses as they are (Auto, Audio, Guide, Films, Programmes, Genre, Playlist, Mode, Pause, Stop); film and minute are spelled the same.
+        // Product and technical terms (Xtream Codes, Passthrough, Codec, Mono, Zoom, Info, Export) and words French uses as they are (Orange, Auto, Audio, Guide, Films, Programmes, Genre, Playlist, Mode, Pause, Stop); film and minute are spelled the same.
         "fr" to setOf(
             // The feature name, written the same in every language.
             "multiview_quick_tile",
             "common_auto_value",
+            "profile_colour_4_value",
             "guide_rail_guide",
             "search_films",
             "search_programmes",
@@ -87,11 +88,12 @@ object TranslationExceptions {
             "pause_minutes_value/one",
             "pause_minutes_value/other",
         ),
-        // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Decoder, Hardware, Software, Zoom, Info, Host, Export) and words German uses as they are (Auto, Audio, Video, Live, Name, Genre, Playlist, Stereo, Mono, Normal, Filter, Download, Pause, Stop).
+        // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Decoder, Hardware, Software, Zoom, Info, Host, Export) and words German uses as they are (Orange, Auto, Audio, Video, Live, Name, Genre, Playlist, Stereo, Mono, Normal, Filter, Download, Pause, Stop).
         "de" to setOf(
             // The feature name, written the same in every language.
             "multiview_quick_tile",
             "common_auto_value",
+            "profile_colour_4_value",
             "common_name",
             "player_video",
             "player_audio",
@@ -199,11 +201,12 @@ object TranslationExceptions {
             "cast_tvs_title",
             "files_download_root",
         ),
-        // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Decoder, Hardware, Software, Info, Host, Export) and words Dutch uses as they are (Auto, Audio, Video, Live, Films, Series, Genre, Filter, Account, Stereo, Mono, Share, Stop, Later); film is spelled the same.
+        // Product and technical terms (Xtream Codes, Passthrough, Codec, Bitrate, Decoder, Hardware, Software, Info, Host, Export) and words Dutch uses as they are (Kids, Auto, Audio, Video, Live, Films, Series, Genre, Filter, Account, Stereo, Mono, Share, Stop, Later); film is spelled the same.
         "nl" to setOf(
             // The feature name, written the same in every language.
             "multiview_quick_tile",
             "common_auto_value",
+            "profile_kids_label",
             "guide_rail_series",
             "search_films",
             "player_video",
@@ -405,6 +408,8 @@ object TranslationExceptions {
             "link_another_action",
             // Values: shown beside the row's label, or under it when longer than a short value, and cut with an ellipsis past their column (LongTextFitTest).
             "pause_where_tv_value",
+            // A reason shown under the name field: it wraps over two lines in the panel at every text size (LongTextFitTest).
+            "profile_name_invalid_value",
         ),
         "it" to setOf(
             // Values: shown beside the row's label, or under it when longer than a short value, and cut with an ellipsis past their column (LongTextFitTest).

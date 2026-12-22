@@ -1148,4 +1148,43 @@
     <string name="multiview_leave_action">Multiview\'dan çık</string>
     <string name="multiview_closed_for_recording">Kayıt için kapatıldı</string>
     <string name="multiview_locked_closed">Kilitli kanallar kapatıldı.</string>
+
+    <!-- Profiles -->
+    <string name="profile_picker_title">Kim izliyor?</string>
+    <string name="profile_main_name">Ana</string>
+    <string name="profile_avatar_description">%1$s profili</string>
+    <string name="profile_colour_0_value">Mavi</string>
+    <string name="profile_colour_1_value">Mor</string>
+    <string name="profile_colour_2_value">Pembe</string>
+    <string name="profile_colour_3_value">Kırmızı</string>
+    <string name="profile_colour_4_value">Turuncu</string>
+    <string name="profile_colour_6_value">Yeşil</string>
+    <string name="profile_colour_7_value">Turkuaz</string>
+    <string name="profile_name_duplicate_value">%1$s (2)</string>
+    <string name="profile_this_profile_value">(bu profil)</string>
+    <string name="profile_switch_action">Profil değiştir</string>
+    <string name="profile_leave_kids_prompt">Çocuk profilinden çıkmak için PIN girin</string>
+    <string name="profile_peer_update_line">Tüm profilleri paylaşmak için %1$s cihazında Loophole\'u güncelleyin.</string>
+    <string name="kids_settings_unavailable_message">Ayarlar kullanılamıyor</string>
+    <string name="kids_no_playlist_hint">Henüz oynatma listesi yok. Bir yetişkinden eklemesini isteyin.</string>
+    <string name="profile_settings_title">Profiller</string>
+    <string name="profile_add_action">Profil ekle</string>
+    <plurals name="profile_add_limit_value">
+        <item quantity="one">En fazla %1$d profiliniz olabilir</item>
+        <item quantity="other">En fazla %1$d profiliniz olabilir</item>
+    </plurals>
+    <string name="profile_colour_label">Renk</string>
+    <string name="profile_kids_label">Çocuk</string>
+    <string name="profile_kids_hint">Yalnızca izleme. Ayarlar ve Kayıtlar yok, kilitli öğeler gizli kalır. Çıkmak için PIN gerekir.</string>
+    <string name="profile_kids_needs_pin_value">Bu TV\'de PIN gerekir</string>
+    <string name="profile_kids_set_pin_first_value">Önce PIN belirleyin</string>
+    <string name="profile_kids_last_nonkids_value">En az bir profil Çocuk olmamalı</string>
+    <string name="profile_delete_action">Profili sil</string>
+    <string name="profile_delete_confirm">%1$s silinsin mi? Favorileri, Listem, kaldığı yerler ve geçmişi kaldırılır.</string>
+    <string name="profile_first_hint">Şimdiye kadarki her şey Ana profilde. Adını değiştirebilirsiniz.</string>
+    <string name="profile_name_taken_value">Bu ada sahip başka bir profil var</string>
+    <string name="profile_name_invalid_value">Bu ad kullanılamaz</string>
+    <string name="profile_name_empty_value">Bir ad yazın</string>
+    <string name="profile_delete_unavailable_value">Bu profil silinemez</string>
+    <string name="profile_name_characters_value">Adlar gizli veya denetim karakterleri içeremez</string>
 </resources>

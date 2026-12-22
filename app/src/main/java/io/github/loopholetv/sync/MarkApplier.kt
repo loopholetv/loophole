@@ -21,7 +21,9 @@ data class ApplyResult(val applied: Int, val unresolved: Int, val ignored: Int)
 /**
  * Applies marks that came from other TVs to this TV's favourites and My list. A mark is stored with the stamp and
  * TV it arrived with (never stamped again, never sent on from here) and applied to the one local item it resolves
- * to, through the repositories' own write path, in the same transaction. Nothing is shown: the applier knows no
+ * to, through the repositories' own write path, in the same transaction. The row is written for the profile the
+ * mark names, never for the one being watched: a mark for a deleted or unknown profile is dropped, and one for a
+ * profile that was merged into another goes to the winner under its own stamp. Nothing is shown: the applier knows no
  * screen. A mark that matches nothing is kept and tried again by [retryUnresolved].
  *
  * Marks go in batches of [BATCH] per transaction, over one index of the local items.
@@ -31,6 +33,7 @@ class MarkApplier(
     private val resolver: MarkResolver,
     private val favourites: FavouritesRepository,
     private val library: VodLibraryRepository,
+    private val profiles: ProfileResolver = DbProfileResolver(db.profileDao()),
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     /** Applying and retrying never overlap. */
@@ -49,7 +52,16 @@ class MarkApplier(
         for (batch in marks.chunked(BATCH)) {
             val now = nowMs()
             db.withTransaction {
-                for (mark in batch) {
+                val known = HashMap<String, ProfileTarget>()
+                for (incoming in batch) {
+                    val mark = when (val target = known.getOrPut(incoming.profileId) { profiles.resolve(incoming.profileId) }) {
+                        is ProfileTarget.Live -> incoming
+                        is ProfileTarget.Redirect -> incoming.copy(profileId = target.winner)
+                        ProfileTarget.Dropped -> {
+                            ignored++
+                            continue
+                        }
+                    }
                     val item = resolver.resolve(mark, index) as? Resolution.Item
                     val stored = store(mark, item, index, now)
                     when {
@@ -80,7 +92,10 @@ class MarkApplier(
             val local = index ?: ResolutionIndex.load(db).also { index = it }
             val now = nowMs()
             db.withTransaction {
+                val known = HashMap<String, ProfileTarget>()
                 for (mark in page) {
+                    // Only a profile that still exists here gets its row; a merged or deleted one is the profiles' own upkeep.
+                    if (known.getOrPut(mark.profileId) { profiles.resolve(mark.profileId) } !is ProfileTarget.Live) continue
                     val item = resolver.resolve(mark, local) as? Resolution.Item ?: continue
                     if (settle(mark, item, local, now)) settled++
                 }
@@ -127,7 +142,7 @@ class MarkApplier(
     private suspend fun newerLocalMark(mark: SyncMarkEntity, item: Resolution.Item, index: ResolutionIndex): Boolean {
         val tag = index.tagOf(item.playlistId) ?: return false
         if (tag == mark.tag && item.key == mark.itemKey) return false
-        val own = db.syncMarkDao().get(mark.kind, tag, item.key) ?: return false
+        val own = db.syncMarkDao().get(MarkKey(mark.kind, mark.profileId, tag, item.key)) ?: return false
         return MarkMerge.compare(own, mark) > 0
     }
 

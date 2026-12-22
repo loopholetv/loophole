@@ -11,6 +11,7 @@ import io.github.loopholetv.data.db.addPlaylist
 import io.github.loopholetv.data.db.channel
 import io.github.loopholetv.data.db.insertChannels
 import io.github.loopholetv.data.db.loadAll
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.xtream.NEVER_EXPIRES
 import io.github.loopholetv.data.xtream.XtreamClient
 import io.github.loopholetv.data.xtream.XtreamCredentials
@@ -573,14 +574,14 @@ class PlaylistRepositoryTest {
         val favourites = io.github.loopholetv.data.repo.FavouritesRepository(db, writer)
         val library = io.github.loopholetv.data.vod.VodLibraryRepository(db, io.github.loopholetv.data.vod.VodRepository(db) { Instant.EPOCH }, writer) { Instant.EPOCH }
         val channel = channels(id).first()
-        favourites.toggle(channel)
-        library.setInMyList(io.github.loopholetv.data.vod.TitleKind.FILM, id, "film", true)
+        favourites.toggle(ProfileId.MAIN, channel)
+        library.setInMyList(ProfileId.MAIN, io.github.loopholetv.data.vod.TitleKind.FILM, id, "film", true)
         val before = db.syncMarkDao().above(0, 10)
         assertEquals(2, before.size)
 
         repo.delete(id)
 
-        assertEquals("the favourite went with its playlist", 0, db.favouriteDao().refs().first().size)
+        assertEquals("the favourite went with its playlist", 0, db.favouriteDao().refs("main").first().size)
         assertEquals(before, db.syncMarkDao().above(0, 10))
         assertTrue(before.all { it.present && it.tag == tag })
     }

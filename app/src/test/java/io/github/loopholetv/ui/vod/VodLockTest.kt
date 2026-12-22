@@ -9,6 +9,7 @@ import io.github.loopholetv.data.db.ShowEntity
 import io.github.loopholetv.data.db.addPlaylist
 import io.github.loopholetv.data.db.inMemoryDb
 import io.github.loopholetv.data.parental.LockState
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.ChannelEdits
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.vod.TitleKind
@@ -61,7 +62,7 @@ class VodLockTest {
 
     private fun show(p: Long, key: String, group: String) = ShowEntity(p, key, key, group, group, null, Instant.EPOCH, 0)
 
-    private fun browse(kind: VodKind) = main.keep(VodBrowseViewModel(kind, repo, library, edits))
+    private fun browse(kind: VodKind) = main.keep(VodBrowseViewModel(kind, repo, library, ProfileId.MAIN, edits))
 
     @Test fun categoryLockHidesRowAfterRelock() = runTest {
         val a = db.addPlaylist("A")
@@ -161,8 +162,8 @@ class VodLockTest {
         db.vodWriteDao().insertShows(listOf(show(a, "s1", "Crime")))
         val progress = VodProgressRepository(db.vodProgressDao()) { now }
         val writes = mutableListOf<String>()
-        val filmVm = main.keep(FilmViewModel(a, "f1", repo, progress, library, writeLocked = { writes += "film:$it" }))
-        val showVm = main.keep(ShowViewModel(a, "s1", repo, progress, library, writeLocked = { writes += "show:$it" }))
+        val filmVm = main.keep(FilmViewModel(a, "f1", repo, progress, library, ProfileId.MAIN, writeLocked = { writes += "film:$it" }))
+        val showVm = main.keep(ShowViewModel(a, "s1", repo, progress, library, ProfileId.MAIN, writeLocked = { writes += "show:$it" }))
 
         filmVm.setLocked(true) { false }
         showVm.setLocked(true) { false }

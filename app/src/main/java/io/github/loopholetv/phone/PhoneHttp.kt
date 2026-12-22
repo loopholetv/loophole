@@ -150,6 +150,6 @@ internal fun forwardedRestAllowed(rest: String): Boolean {
 }
 
 private const val MAX_FORWARD_REST = 512
-private val REFUSED_FIRST_SEGMENTS = listOf("backup", "forget", "pair", "link", "tv")
+private val REFUSED_FIRST_SEGMENTS = listOf("backup", "forget", "pair", "link", "tv", "parental")
 
 private const val JSON_TYPE = "application/json; charset=utf-8"

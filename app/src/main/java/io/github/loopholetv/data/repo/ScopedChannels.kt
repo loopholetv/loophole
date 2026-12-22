@@ -8,6 +8,7 @@ import io.github.loopholetv.data.db.ChannelScope
 import io.github.loopholetv.data.db.FavouriteDao
 import io.github.loopholetv.data.db.label
 import io.github.loopholetv.data.db.AppDatabase
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.UiText
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -26,39 +27,39 @@ fun AppDatabase.channelListChanges(): Flow<Unit> =
  */
 class ScopedChannels(private val channelDao: ChannelDao, private val favouriteDao: FavouriteDao) {
 
-    /** [scope]'s channels. A legacy `Group(0, …)` lists nothing: [resolve] it first. */
-    fun pages(scope: ChannelScope): PagingSource<Int, ChannelEntity> = when (scope) {
+    /** [scope]'s channels; Favourites are [profile]'s. A legacy `Group(0, …)` lists nothing: [resolve] it first. */
+    fun pages(profile: ProfileId, scope: ChannelScope): PagingSource<Int, ChannelEntity> = when (scope) {
         ChannelScope.All -> channelDao.allChannels()
-        ChannelScope.Favourites -> favouriteDao.channels()
+        ChannelScope.Favourites -> favouriteDao.channels(profile.value)
         is ChannelScope.Group -> channelDao.groupChannels(scope.playlistId, scope.title)
     }
 
     /** The channel after (direction >= 0) or before [current] in [scope], wrapping; null when it is empty. */
-    suspend fun neighbour(current: ChannelEntity, scope: ChannelScope, direction: Int): ChannelEntity? =
+    suspend fun neighbour(profile: ProfileId, current: ChannelEntity, scope: ChannelScope, direction: Int): ChannelEntity? =
         when (val s = resolveLegacy(scope)) {
             ChannelScope.All -> channelDao.neighbour(current, null, direction)
-            ChannelScope.Favourites -> favouriteDao.neighbour(current, direction)
+            ChannelScope.Favourites -> favouriteDao.neighbour(profile.value, current, direction)
             is ChannelScope.Group -> channelDao.neighbour(current, s, direction)
         }
 
     /** Up to [each] channels either side of [current] in [scope], without wrapping, [current] between them. */
-    suspend fun around(current: ChannelEntity, scope: ChannelScope, each: Int): List<ChannelEntity> =
+    suspend fun around(profile: ProfileId, current: ChannelEntity, scope: ChannelScope, each: Int): List<ChannelEntity> =
         when (val s = resolveLegacy(scope)) {
             ChannelScope.All -> channelDao.around(current, null, each)
-            ChannelScope.Favourites -> favouriteDao.around(current, each)
+            ChannelScope.Favourites -> favouriteDao.around(profile.value, current, each)
             is ChannelScope.Group -> channelDao.around(current, s, each)
         }
 
     /**
      * Whether [channel] is listed in [scope]: it is visible (read from the database, not the
      * possibly stale row) and, for a group, of that playlist and original group title; for
-     * Favourites, a favourite. A legacy `Group(0, …)` never contains anything: [resolve] it first.
+     * Favourites, a favourite of [profile]. A legacy `Group(0, …)` never contains anything: [resolve] it first.
      */
-    suspend fun contains(channel: ChannelEntity, scope: ChannelScope): Boolean {
+    suspend fun contains(profile: ProfileId, channel: ChannelEntity, scope: ChannelScope): Boolean {
         if (!channelDao.isVisible(channel.id)) return false
         return when (scope) {
             ChannelScope.All -> true
-            ChannelScope.Favourites -> favouriteDao.contains(channel.playlistId, channel.key)
+            ChannelScope.Favourites -> favouriteDao.contains(profile.value, channel.playlistId, channel.key)
             is ChannelScope.Group -> channel.playlistId == scope.playlistId && channel.groupTitle == scope.title
         }
     }

@@ -35,8 +35,13 @@ class WritePathGuardTest {
         )),
         "setup/SetupImport.kt" to ("setup import and restore replace the rows; additions are marked, removals never" to listOf(
             "import io.github.loopholetv.data.db.FavouriteEntity",
-            "dao.insertFavourites(",
-            "FavouriteEntity(ids[f.playlist], f.key, position = i + 1L, addedAt = Instant.ofEpochMilli(f.addedAtMs))",
+            "dao.insertFavourites(replaced + carried)",
+            "FavouriteEntity(ids[f.playlist], f.key, f.profile, position = position, addedAt = Instant.ofEpochMilli(f.addedAtMs))",
+            "private fun replacedFavourites(b: SetupBundle, ids: LongArray, named: Set<String>): List<FavouriteEntity> {",
+            // Listed twice on purpose: the scan counts one match per mention, and this line mentions FavouriteEntity twice.
+            "private fun carriedFavourites(old: List<FavouriteEntity>, named: Set<String>, carriedTo: Map<Long, Long>): List<FavouriteEntity> =",
+            "private fun carriedFavourites(old: List<FavouriteEntity>, named: Set<String>, carriedTo: Map<Long, Long>): List<FavouriteEntity> =",
+            "private fun favouriteIdentities(favourites: List<FavouriteEntity>, old: List<PlaylistEntity>): Set<HeldFavourite> {",
         )),
         "setup/SetupExport.kt" to ("reads the favourites to send them" to listOf(
             "import io.github.loopholetv.data.db.FavouriteEntity",
@@ -45,15 +50,21 @@ class WritePathGuardTest {
         "data/db/MaintenanceDao.kt" to ("re-key: moves a favourite to its new key after a source edit; the caller marks the new key" to listOf(
             "@Query(\"UPDATE OR IGNORE favourites SET channelKey = :to WHERE playlistId = :playlistId AND channelKey = :from\")",
         )),
+        "data/db/ProfileRowsDao.kt" to ("a merged profile's rows move to the winner and a deleted profile's rows go; the marks follow with their own stamps" to listOf(
+            "@Query(\"UPDATE OR IGNORE favourites SET profileId = :to, position = position + :offset WHERE profileId = :from\")",
+            "@Query(\"UPDATE OR IGNORE vod_my_list SET profileId = :to WHERE profileId = :from\")",
+            "@Query(\"DELETE FROM favourites WHERE profileId = :profileId\")",
+            "@Query(\"DELETE FROM vod_my_list WHERE profileId = :profileId\")",
+        )),
         "data/db/Daos.kt" to ("the setup DAO reads the favourites and inserts them on replace-all (marked by the importer)" to listOf(
             "abstract suspend fun favourites(): List<FavouriteEntity>",
             "abstract suspend fun insertFavourites(rows: List<FavouriteEntity>)",
             "abstract suspend fun insertFavourites(rows: List<FavouriteEntity>)",
         )),
         "sync/MarkWriter.kt" to ("writes marks only; reads the rows to reconcile them and to mark a re-key" to listOf(
-            "if (!db.favouriteDao().contains(playlistId, key)) return",
-            "if (!db.vodLibraryDao().isInList(TitleKind.FILM, playlistId, key)) return",
-            "for (row in db.vodLibraryDao().myListRows()) {",
+            "val holders = db.favouriteDao().profilesHolding(playlistId, key).mapNotNull(ProfileId::parse)",
+            "val holders = db.vodLibraryDao().profilesHoldingTitle(TitleKind.FILM, playlistId, key).mapNotNull(ProfileId::parse)",
+            "for (row in db.vodLibraryDao().allMyListRows()) {",
         )),
         "data/repo/PlaylistRepository.kt" to ("playlist delete, My list clean-up and re-key (see the calls allowed below)" to listOf(
             "private val vodLibrary = db.vodLibraryDao()",
@@ -132,8 +143,8 @@ class WritePathGuardTest {
         )
         for (source in caught) assertTrue(source, matchedLines(source).isNotEmpty())
         val fine = listOf(
-            "favourites.toggle(channel)",
-            "library.setInMyList(kind, p, k, true)",
+            "favourites.toggle(profile, channel)",
+            "library.setInMyList(profile, kind, p, k, true)",
             "@Query(\"SELECT * FROM favourites ORDER BY position\")",
             "@Query(\"SELECT EXISTS(SELECT 1 FROM vod_my_list)\")",
             "val favouriteRefs: Flow<Set<ChannelRef>>",

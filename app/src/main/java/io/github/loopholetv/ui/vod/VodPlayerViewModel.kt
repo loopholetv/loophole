@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.episodeNameText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -61,6 +62,8 @@ class VodPlayerViewModel(
     private val playback: Playback,
     private val items: suspend (VodRef) -> VodPlayable?,
     private val progress: VodProgressRepository,
+    /** Whose progress is read and saved: the profile in use when the player opened. */
+    private val profile: ProfileId,
     private val next: suspend (VodRef) -> VodRef?,
     private val label: suspend (VodRef) -> UiText?,
     private val autoPlay: () -> Boolean,
@@ -296,7 +299,7 @@ class VodPlayerViewModel(
         viewModelScope.launch {
             try {
                 val from = try {
-                    resumeFrom(progress.get(n)) ?: 0L
+                    resumeFrom(progress.get(profile, n)) ?: 0L
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -338,7 +341,7 @@ class VodPlayerViewModel(
         viewModelScope.launch {
             withContext(NonCancellable) {
                 try {
-                    if (ended) progress.recordEnd(r, positionMs, durationMs) else progress.record(r, positionMs, durationMs)
+                    if (ended) progress.recordEnd(profile, r, positionMs, durationMs) else progress.record(profile, r, positionMs, durationMs)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

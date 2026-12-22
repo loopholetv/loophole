@@ -4,6 +4,7 @@ import androidx.media3.common.Player
 import androidx.paging.testing.asPagingSourceFactory
 import androidx.paging.testing.asSnapshot
 import io.github.loopholetv.cast.CastControls
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.i18n.resolve
@@ -44,6 +45,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -898,6 +900,54 @@ class GuideViewModelTest {
         runCurrent()
         assertEquals(ChannelScope.All, vm.selectedScope.value)
         assertEquals(ChannelScope.All, vm.pages.value!!.scope)
+    }
+
+    /** A guide wired the way its factory wires it: every favourites lambda is bound to [profile]. */
+    private fun guideFor(profile: ProfileId, store: Map<ProfileId, MutableStateFlow<List<ChannelEntity>>>): GuideViewModel {
+        val mine = store.getValue(profile)
+        return GuideViewModel(
+            groupRows = groupRows,
+            channelPages = { scope ->
+                when (scope) {
+                    ChannelScope.Favourites -> mine.value
+                    else -> all
+                }.asPagingSourceFactory()()
+            },
+            favouriteCount = mine.map { it.size },
+            favouriteRefs = mine.map { list -> list.map { it.ref }.toSet() },
+            toggleFavourite = { c ->
+                val added = mine.value.none { it.id == c.id }
+                mine.value = if (added) mine.value + c else mine.value.filterNot { it.id == c.id }
+                added
+            },
+            programmes = { keys, _, _ -> flowOf(shiftedRows(keys)) },
+            latestStop = { null },
+            playback = playback,
+            clock = { now },
+            zone = ZoneOffset.UTC,
+            playlistsOn = playlistsOn,
+            initialScope = { ChannelScope.Favourites },
+        )
+    }
+
+    @Test fun favouritesGroupAndFallBackFollowTheProfileTheScreenOpenedWith() = runTest {
+        val second = ProfileId.parse("0123456789abcdef")!!
+        val store = mapOf(
+            ProfileId.MAIN to MutableStateFlow(listOf(all[2], all[1])),
+            second to MutableStateFlow(emptyList<ChannelEntity>()),
+        )
+        val ofMain = guideFor(ProfileId.MAIN, store)
+        val ofSecond = guideFor(second, store)
+        runCurrent()
+        assertEquals(ChannelScope.Favourites, ofMain.selectedScope.value)
+        assertEquals("an empty Favourites falls back to All channels", ChannelScope.All, ofSecond.selectedScope.value)
+        assertEquals(2, ofMain.groups.value.first { it.scope == ChannelScope.Favourites }.count)
+        assertEquals(0, ofSecond.groups.value.first { it.scope == ChannelScope.Favourites }.count)
+
+        ofSecond.toggleFavourite(all[0])
+        runCurrent()
+        assertEquals(listOf(all[0].id), store.getValue(second).value.map { it.id })
+        assertEquals(listOf(all[2].id, all[1].id), store.getValue(ProfileId.MAIN).value.map { it.id })
     }
 
     @Test fun rememberedEmptyFavouritesFallsBackToAll() = runTest {

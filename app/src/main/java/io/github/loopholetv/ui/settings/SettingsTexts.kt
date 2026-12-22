@@ -21,6 +21,7 @@ import io.github.loopholetv.data.settings.PlayerAction
 import io.github.loopholetv.data.settings.keyName
 import io.github.loopholetv.data.settings.PLAYBACK_LANGUAGES
 import io.github.loopholetv.record.storage.StorageKind
+import io.github.loopholetv.cast.CastAnnounce
 import io.github.loopholetv.sync.LinkedTvState
 import io.github.loopholetv.sync.LinkedTvStatus
 import io.github.loopholetv.ui.recordings.formatSize
@@ -300,8 +301,11 @@ internal fun syncedAgoText(nowMs: Long, thenMs: Long): UiText {
 }
 
 /** The second line of a linked TV's row: how it is doing, then when it was last in step if that is known. */
-internal fun linkedTvLine(t: Texts, tv: LinkedTvStatus, nowMs: Long): String {
+internal fun linkedTvLine(t: Texts, tv: LinkedTvStatus, nowMs: Long, liveProfiles: Int = 1): String {
     val state = t.get(tv.state.labelRes)
-    val at = tv.lastSyncedMs?.let { syncedAgoText(nowMs, it).resolve(t) } ?: return state
-    return t.get(R.string.common_dot_join, state, at)
+    val at = tv.lastSyncedMs?.let { syncedAgoText(nowMs, it).resolve(t) }
+    val first = if (at == null) state else t.get(R.string.common_dot_join, state, at)
+    // A TV from before profiles shares only the original profile: say so once there is more than one to share.
+    val older = tv.peerSync != null && tv.peerSync < CastAnnounce.PROFILES_SYNC && liveProfiles >= 2
+    return if (older) first + "\n" + t.get(R.string.profile_peer_update_line, tv.name) else first
 }

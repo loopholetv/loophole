@@ -113,6 +113,7 @@ class SetupController internal constructor(
     newBuffer: (Int) -> ByteArray,
     collectGarbage: () -> Unit,
     private val noticeMs: Long,
+    private val holds: HoldReasons = HoldReasons(),
 ) : SetupView {
     constructor(
         scope: CoroutineScope,
@@ -131,10 +132,11 @@ class SetupController internal constructor(
         isUnlocked: () -> Boolean,
         checkPin: suspend (String) -> PinCheck,
         lifetimeMs: Long = SetupRequest.LIFETIME_MS,
+        holds: HoldReasons = HoldReasons(),
     ) : this(
         scope, server, table, http, export, import, stageFile, clock, selfId, selfName, onImported, hasPlaylists, hasPin, isUnlocked, checkPin,
         lifetimeMs,
-        SetupHost::availableHeap, ::ByteArray, { System.gc() }, NOTICE_MS,
+        SetupHost::availableHeap, ::ByteArray, { System.gc() }, NOTICE_MS, holds,
     )
 
     private val client = SetupClient(http)
@@ -153,6 +155,7 @@ class SetupController internal constructor(
         availableMemory = availableMemory,
         newBuffer = newBuffer,
         collectGarbage = collectGarbage,
+        holds = holds,
     )
     private val lock get() = host.lock
 
@@ -190,7 +193,8 @@ class SetupController internal constructor(
 
     /**
      * While [paused] (this TV is in picture-in-picture, where the setup screens can't show), other
-     * TVs' offers and asks are answered busy. A copy already under way carries on.
+     * TVs' offers and asks are answered busy. A copy already under way carries on. This is the
+     * picture-in-picture reason of the shared [HoldReasons].
      */
     fun setPaused(paused: Boolean) = synchronized(lock) { host.paused = paused }
 

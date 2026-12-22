@@ -10,6 +10,7 @@ import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.db.PlaylistType
 import io.github.loopholetv.data.parental.PinHasher
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.ChannelEdits
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.repo.FavouritesRepository
@@ -57,6 +58,7 @@ class PhoneParentalTest {
 
     @Volatile private var parental = ParentalSettings()
     @Volatile private var now = 1_000_000L
+    @Volatile private var allowUnlock = true
     private var hashCalls = 0
 
     private val phone = PhoneServer(
@@ -75,6 +77,7 @@ class PhoneParentalTest {
                 hashCalls++
                 PinHasher.matches(pin, parental.pinSalt!!, parental.pinHash!!)
             },
+            allowUnlock = { allowUnlock },
             clock = { now },
         ),
     )
@@ -106,7 +109,7 @@ class PhoneParentalTest {
             )
             id
         }
-        ChannelsApi(db, edits, FavouritesRepository(db)).register(phone)
+        ChannelsApi(db, edits, FavouritesRepository(db)) { ProfileId.MAIN }.register(phone)
         PlaylistApi(
             jobs = PhoneJobs(scope),
             work = scope,
@@ -278,6 +281,44 @@ class PhoneParentalTest {
         assertEquals(listOf<Any?>("a", "b", "c", "d", "e", "f"), keys())
         // The page still loads the status without a PIN.
         assertEquals(200, get("/api/status").first)
+    }
+
+    @Test fun phonePinRouteIs403InKids() {
+        setPin(SettingsLock.ALL)
+        allowUnlock = false
+        // The right PIN opens nothing in Kids, and a wrong one is not even checked or counted.
+        assertEquals(403 to """{"error":"kids"}""", enterPin())
+        repeat(8) { assertEquals(403 to """{"error":"kids"}""", postFor("/api/pin", """{"pin":"0000"}""")) }
+        assertEquals(0, hashCalls)
+        assertEquals(401 to """{"pin":true}""", get("/api/playlists"))
+        // Out of Kids the same phone is not penalised for what it typed in Kids.
+        allowUnlock = true
+        assertEquals(200 to """{"ok":true}""", enterPin())
+    }
+
+    @Test fun anUnlockObtainedBeforeKidsLastsUntilItsOwnTimer() {
+        setPin(SettingsLock.ALL, minutes = 5)
+        assertEquals(200, enterPin().first)
+        allowUnlock = false
+        // The phone's own unlock runs its course; no new one can be made while Kids is on.
+        assertEquals(200, get("/api/playlists").first)
+        assertEquals(403 to """{"error":"kids"}""", enterPin())
+        now += 6 * 60_000L
+        assertEquals(401 to """{"pin":true}""", get("/api/playlists"))
+        assertEquals(403 to """{"error":"kids"}""", enterPin())
+        assertEquals(401 to """{"pin":true}""", get("/api/playlists"))
+    }
+
+    @Test fun thePhonesOwnUnlockNeverTouchesTheTvLockState() {
+        lock()
+        setPin(SettingsLock.OFF)
+        assertEquals(200, enterPin().first)
+        // The phone's unlock never opens the TV's own lock rows, and Kids refuses a new unlock.
+        assertFalse(keys().contains("c"))
+        assertFalse(runBlocking { db.lockDao().unlocked().first() })
+        allowUnlock = false
+        assertEquals(403, enterPin().first)
+        assertFalse(runBlocking { db.lockDao().unlocked().first() })
     }
 
     @Test fun pinUnlocksSessionNotTv() {

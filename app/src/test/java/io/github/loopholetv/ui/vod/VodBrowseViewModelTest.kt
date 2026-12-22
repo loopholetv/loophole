@@ -1,11 +1,13 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.i18n.EnglishTexts
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.EpisodeEntity
 import io.github.loopholetv.data.db.FilmEntity
+import io.github.loopholetv.data.db.KeyRef
 import io.github.loopholetv.data.db.ShowEntity
 import io.github.loopholetv.data.db.addPlaylist
 import io.github.loopholetv.data.db.inMemoryDb
@@ -70,7 +72,7 @@ class VodBrowseViewModelTest {
         db.close()
     }
 
-    private fun browse(kind: VodKind) = main.keep(VodBrowseViewModel(kind, repo, library, edits))
+    private fun browse(kind: VodKind) = main.keep(VodBrowseViewModel(kind, repo, library, ProfileId.MAIN, edits))
 
     private fun film(p: Long, key: String, category: String, seen: Instant = Instant.EPOCH) =
         FilmEntity(p, key, key, category, null, "http://s.test/$key.mp4", "ua", "ref", null, 0, seen)
@@ -99,7 +101,7 @@ class VodBrowseViewModelTest {
         val a = db.addPlaylist()
         insertFilms(film(a, "f1", "Action", seen = now), film(a, "f2", "Action"))
         watchFilm(a, "f2", 50_000)
-        library.setInMyList(TitleKind.FILM, a, "f1", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, a, "f1", true)
         db.matchTitle(a, TitleKind.FILM, "f1", 949, "Heat", badge = "4K")
         db.matchTitle(a, TitleKind.FILM, "f2", 950, "Ronin", badge = "HD")
 
@@ -111,6 +113,20 @@ class VodBrowseViewModelTest {
             val card = (row as VodRowModel.Fixed).cards.single()
             assertEquals("Heat" to "4K", card.title to card.badge)
         }
+    }
+
+    @Test fun myListRowAndToggleFollowTheScreensProfile() = runTest {
+        val other = ProfileId.parse("0123456789abcdef")!!
+        val a = db.addPlaylist()
+        insertFilms(film(a, "f1", "Action"), film(a, "f2", "Action"))
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, a, "f1", true)
+
+        val screen = main.keep(VodBrowseViewModel(VodKind.MOVIE, repo, library, other, edits))
+        assertTrue("the other profile starts with no My list row", screen.loaded().none { it is VodRowModel.MyList })
+
+        screen.setInMyList(PosterModel(a, "f2", "Two", null, null), true)
+        assertEquals(setOf(KeyRef(a, "f2")), library.myListKeys(other, TitleKind.FILM).first())
+        assertEquals(setOf(KeyRef(a, "f1")), library.myListKeys(ProfileId.MAIN, TitleKind.FILM).first())
     }
 
     @Test fun recentOmittedWhenEmpty() = runTest {
@@ -186,13 +202,13 @@ class VodBrowseViewModelTest {
     }
 
     private suspend fun watchFilm(p: Long, key: String, positionMs: Long) =
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.MOVIE, p, key, positionMs, 100_000, false, now))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, p, key, positionMs, 100_000, false, now))
 
     @Test fun rowsStartWithContinueThenMyList() = runTest {
         val a = db.addPlaylist()
         insertFilms(film(a, "f1", "Action", seen = now), film(a, "f2", "Drama"), film(a, "f3", "Drama"))
         watchFilm(a, "f2", 50_000)
-        library.setInMyList(TitleKind.FILM, a, "f3", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, a, "f3", true)
 
         val rows = browse(VodKind.MOVIE).loaded()
 
@@ -217,7 +233,7 @@ class VodBrowseViewModelTest {
         db.vodWriteDao().upsertEpisodes(
             listOf(EpisodeEntity(a, "e1", "s1", "Drama", "Ep 1", 1, 1, null, "http://s.test/e1.mp4", null, null, null, 0, Instant.EPOCH)),
         )
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.EPISODE, a, "e1", 50_000, 100_000, false, now))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.EPISODE, a, "e1", 50_000, 100_000, false, now))
 
         val rows = browse(VodKind.EPISODE).loaded()
 
@@ -248,10 +264,10 @@ class VodBrowseViewModelTest {
     @Test fun remindersLeadMyListUntilAired() = runTest {
         val a = db.addPlaylist()
         insertFilms(film(a, "f3", "Action"))
-        library.setInMyList(TitleKind.FILM, a, "f3", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, a, "f3", true)
         val reminders = kotlinx.coroutines.flow.MutableStateFlow(listOf(reminder(1, a, startMin = 30), reminder(2, a, startMin = 90)))
         val vm = main.keep(
-            VodBrowseViewModel(VodKind.MOVIE, repo, library, edits, reminders = reminders, clock = { now }, channelLogo = { _, _ -> "http://l.test/x.png" }),
+            VodBrowseViewModel(VodKind.MOVIE, repo, library, ProfileId.MAIN, edits, reminders = reminders, clock = { now }, channelLogo = { _, _ -> "http://l.test/x.png" }),
         )
 
         val cards = (vm.rows.first { r -> r.any { it is VodRowModel.MyList } && (r.first() as VodRowModel.MyList).cards.size == 3 }
@@ -276,7 +292,7 @@ class VodBrowseViewModelTest {
         val a = db.addPlaylist()
         insertShows(show(a, "s1", category = "Drama"))
         val vm = main.keep(
-            VodBrowseViewModel(VodKind.EPISODE, repo, library, edits, reminders = kotlinx.coroutines.flow.flowOf(listOf(reminder(1, a, 30))), clock = { now }),
+            VodBrowseViewModel(VodKind.EPISODE, repo, library, ProfileId.MAIN, edits, reminders = kotlinx.coroutines.flow.flowOf(listOf(reminder(1, a, 30))), clock = { now }),
         )
 
         val row = vm.rows.first { r -> r.any { it is VodRowModel.MyList } }.first() as VodRowModel.MyList
@@ -298,7 +314,7 @@ class VodBrowseViewModelTest {
         val titleKind = if (kind == VodKind.MOVIE) TitleKind.FILM else TitleKind.SHOW
         return main.keep(
             VodBrowseViewModel(
-                kind, repo, library, edits,
+                kind, repo, library, ProfileId.MAIN, edits,
                 hasKey = flowOf(hasKey),
                 savedFilter = store?.vodFilter(titleKind) ?: flowOf(VodFilter()),
                 saveFilter = { f -> store?.setVodFilter(titleKind, f) },
@@ -311,7 +327,7 @@ class VodBrowseViewModelTest {
         insertFilms(film(a, "f1", "Action"))
         val vm = main.keep(
             VodBrowseViewModel(
-                VodKind.MOVIE, repo, library, edits,
+                VodKind.MOVIE, repo, library, ProfileId.MAIN, edits,
                 hasKey = flowOf(true),
                 savedFilter = kotlinx.coroutines.flow.flow { throw java.io.IOException("unreadable") },
             ),
@@ -340,7 +356,7 @@ class VodBrowseViewModelTest {
         // Saved while a documentary was in the library; none is now.
         val vm = main.keep(
             VodBrowseViewModel(
-                VodKind.MOVIE, repo, library, edits,
+                VodKind.MOVIE, repo, library, ProfileId.MAIN, edits,
                 hasKey = flowOf(true),
                 savedFilter = flowOf(VodFilter(genres = setOf(28, 99))),
             ),
@@ -387,7 +403,7 @@ class VodBrowseViewModelTest {
         val a = db.addPlaylist()
         insertFilms(film(a, "f1", "Action", seen = now), film(a, "f2", "Drama"))
         watchFilm(a, "f2", 50_000)
-        library.setInMyList(TitleKind.FILM, a, "f1", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, a, "f1", true)
         val vm = filtering(VodKind.MOVIE)
         vm.loaded()
 

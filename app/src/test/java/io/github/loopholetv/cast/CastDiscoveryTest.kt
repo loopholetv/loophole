@@ -474,7 +474,7 @@ class CastDiscoveryTest {
     fun announceCarriesSyncAndGroupTag() {
         val a = ann("abc").copy(sync = CastAnnounce.SYNC_VERSION, grp = "0a1b2c3d")
         val txt = a.toTxt()
-        assertEquals("1", txt["sync"])
+        assertEquals("2", txt["sync"])
         assertEquals("0a1b2c3d", txt["grp"])
         assertEquals(a, CastDiscovery.announceFromTxt(txt))
         assertNull(ann("abc").toTxt()["grp"])

@@ -21,6 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /** The launch extra that carries a channel to open: [playChannelExtra] of its [ChannelRef]. */
 const val EXTRA_PLAY_CHANNEL = "io.github.loopholetv.PLAY_CHANNEL"
@@ -107,6 +108,11 @@ class Reminders(
      * screen has run, so this reads the lock flags itself and must fail closed.
      */
     private val lockedNow: suspend (ChannelRef) -> Boolean = { false },
+    /**
+     * Whether a channel may be opened now. While it is not (no profile is chosen yet), a reminder draws no card
+     * inside Loophole and opens nothing: one channel to open is kept for [takePending].
+     */
+    private val canPlay: () -> Boolean = { true },
 ) {
     private val dao = db.recordDao()
     private val showing = ConcurrentHashMap<Long, Showing>()
@@ -115,6 +121,11 @@ class Reminders(
 
     /** The reminder to show inside Loophole, until it is answered or times out. */
     val inApp: StateFlow<ReminderPrompt?> = _inApp.asStateFlow()
+
+    private val pending = AtomicReference<ChannelRef?>(null)
+
+    /** The one reminder that fired while a page had to be answered first; [releaseHeld] shows it. */
+    private val held = AtomicReference<Showing?>(null)
 
     private val _watch = MutableSharedFlow<ChannelRef>(extraBufferCapacity = 4)
 
@@ -153,6 +164,21 @@ class Reminders(
         val lead = minOf(settings.reminderLeadMin, remainingMin).coerceAtLeast(0)
         val prompt = ReminderPrompt(id, row.channelName, row.title, row.start, lead, ref)
         val s = Showing(prompt, ref, surfaceFor(), settings.reminderAutoSwitch, row.stop)
+        // No card over a page that must be answered first, and no notification either: the newest waits here,
+        // and the one it replaces goes out as a notification so it is not lost.
+        if (s.where == Where.IN_APP && !canPlay()) {
+            held.getAndSet(s)?.let { replaced ->
+                replaced.where = Where.NOTIFICATION
+                surface(replaced)
+            }
+            return
+        }
+        surface(s)
+    }
+
+    /** Puts [s] on its surface, as an alarm does: one window and one card, a timer for all but the in-app card. */
+    private fun surface(s: Showing) {
+        val id = s.prompt.id
         // One window and one card: whatever showed there ends (no timer left to switch under the new one).
         when (s.where) {
             Where.IN_APP -> _inApp.value?.let { end(it.id, fromTimer = false) }
@@ -161,16 +187,29 @@ class Reminders(
         }
         showing[id] = s
         when (s.where) {
-            Where.IN_APP -> _inApp.value = prompt
-            Where.OVERLAY -> if (runCatching { overlay.show(prompt) }.isFailure) s.where = Where.NOTIFICATION
+            Where.IN_APP -> _inApp.value = s.prompt
+            Where.OVERLAY -> if (runCatching { overlay.show(s.prompt) }.isFailure) s.where = Where.NOTIFICATION
             Where.NOTIFICATION -> Unit
         }
-        if (s.where == Where.NOTIFICATION && runCatching { notify.show(prompt) }.isFailure) {
+        if (s.where == Where.NOTIFICATION && runCatching { notify.show(s.prompt) }.isFailure) {
             showing.remove(id)
             return
         }
         // The in-app card may wait behind a recording question: its time starts at [shown].
         if (s.where != Where.IN_APP) startTimer(s)
+    }
+
+    /**
+     * Loophole left the front while a reminder waited for a choice: it goes out the way a reminder does when the
+     * app is in the background (over the other app, else as a notification), and the slot is emptied.
+     */
+    fun postHeldAway() {
+        val s = held.get() ?: return
+        if (foreground()) return
+        if (!held.compareAndSet(s, null)) return
+        if (clock() >= s.stop) return
+        s.where = surfaceFor()
+        surface(s)
     }
 
     /**
@@ -200,6 +239,26 @@ class Reminders(
         }
     }
 
+    /**
+     * Shows the reminder kept while nothing could play, as the ordinary in-app card, once a channel may open again.
+     * Its time starts when the card is on screen ([shown]), so it never switches channel by itself before that.
+     * One that is over by now is dropped.
+     */
+    fun releaseHeld() {
+        val s = held.getAndSet(null) ?: return
+        if (!canPlay()) {
+            held.compareAndSet(null, s)
+            return
+        }
+        if (clock() >= s.stop) return
+        _inApp.value?.let { end(it.id, fromTimer = false) }
+        showing[s.prompt.id] = s
+        _inApp.value = s.prompt
+    }
+
+    /** The channel a reminder asked to open while nothing could play; it is given out once. */
+    fun takePending(): ChannelRef? = pending.getAndSet(null)
+
     private fun surfaceFor() = when {
         foreground() -> Where.IN_APP
         canOverlay() -> Where.OVERLAY
@@ -225,7 +284,8 @@ class Reminders(
 
     private fun deliver(s: Showing) {
         when (s.where) {
-            Where.IN_APP -> _watch.tryEmit(s.ref)
+            // The other surfaces bring Loophole to the front, whose start waits for the choice by itself.
+            Where.IN_APP -> if (canPlay()) _watch.tryEmit(s.ref) else pending.set(s.ref)
             Where.OVERLAY, Where.NOTIFICATION -> runCatching { launch(s.ref) }
         }
     }

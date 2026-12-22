@@ -9,6 +9,8 @@ import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.db.EditorGroupRow
 import io.github.loopholetv.data.db.isChannelLockedNow
+import io.github.loopholetv.data.profile.Profile
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.ChannelEdits
 import io.github.loopholetv.data.repo.FavouritesRepository
 import java.io.IOException
@@ -25,6 +27,10 @@ class ChannelsApi(
     private val db: AppDatabase,
     private val edits: ChannelEdits,
     private val favourites: FavouritesRepository,
+    /** The live profiles, read for each list so the page knows whether to name the profile. */
+    private val profiles: suspend () -> List<Profile> = { emptyList() },
+    /** The profile in use now, read for each request. */
+    private val profile: () -> ProfileId,
 ) {
     fun register(server: PhoneServer) {
         server.api("GET", CHANNELS, handler = ::get)
@@ -57,7 +63,9 @@ class ChannelsApi(
             }
             Action.CHANNEL_FAVOURITE -> {
                 val favourite = body.flag ?: return res.sendError(400, BAD_REQUEST)
-                onChannel(body) { setFavourite(it, favourite); true }
+                // A star is for the profile the page showed; a missing or other one means the page is out of date.
+                val shown = profile().takeIf { it.value == body.profileId } ?: return res.sendError(409, PROFILE_CHANGED)
+                onChannel(body) { setFavourite(shown, it, favourite); true }
             }
             Action.CHANNEL_MOVE -> {
                 val to = body.to ?: return res.sendError(400, BAD_REQUEST)
@@ -127,8 +135,8 @@ class ChannelsApi(
     }
 
     /** Adds or removes the favourite only when it isn't in that state yet. */
-    private suspend fun setFavourite(channel: ChannelEntity, favourite: Boolean) {
-        if (favourites.isFavourite(channel) != favourite) favourites.toggle(channel)
+    private suspend fun setFavourite(active: ProfileId, channel: ChannelEntity, favourite: Boolean) {
+        if (favourites.isFavourite(active, channel) != favourite) favourites.toggle(active, channel)
     }
 
     private suspend fun groups(req: HttpRequest, res: HttpResponse) {
@@ -156,10 +164,16 @@ class ChannelsApi(
         val group = req.query["group"]?.takeIf { it.isNotEmpty() }
         val query = req.query["q"]?.trim()?.takeIf { it.isNotEmpty() }
         // One more than asked tells whether another page follows.
-        val rows = db.channelDao().phoneChannels(id, group, query, limit + 1, offset)
+        val active = profile()
+        val rows = db.channelDao().phoneChannels(active.value, id, group, query, limit + 1, offset)
+        val live = profiles()
         res.sendJson(200) {
             serializeNulls = true
             beginObject()
+            // The page names the profile only with two or more; a null name is the original, not yet renamed.
+            name("profile").value(live.firstOrNull { it.id == active }?.name)
+            name("profileId").value(active.value)
+            name("profiles").value(live.size.coerceAtLeast(1))
             name("rows").beginArray()
             for (r in rows.take(limit)) {
                 val c = r.channel
@@ -205,13 +219,23 @@ class ChannelsApi(
     private enum class Done { OK, GONE, INVALID }
 
     /** The fields a POST may carry; absent or mistyped ones are null. */
-    private class Edit(val playlist: Long, val key: String?, val title: String?, val name: String?, val flag: Boolean?, val to: Int?)
+    private class Edit(
+        val playlist: Long,
+        val key: String?,
+        val title: String?,
+        val name: String?,
+        val flag: Boolean?,
+        val to: Int?,
+        /** The profile the page drew the star for; null when absent or not a string. */
+        val profileId: String?,
+    )
 
     private companion object {
         const val CHANNELS = "/api/channels"
         const val GROUPS = "/api/groups"
         const val NOT_FOUND = "not_found"
         const val BAD_REQUEST = "bad_request"
+        const val PROFILE_CHANGED = "profile_changed"
         const val DEFAULT_LIMIT = 100
         const val MAX_LIMIT = 200
         val ACTIONS = mapOf(
@@ -234,6 +258,7 @@ class ChannelsApi(
             var name: String? = null
             var flag: Boolean? = null
             var to: Int? = null
+            var profileId: String? = null
             r.beginObject()
             while (r.hasNext()) {
                 when (r.nextName()) {
@@ -241,13 +266,14 @@ class ChannelsApi(
                     "key" -> key = text(r)
                     "title" -> title = text(r)
                     "name" -> name = text(r)
+                    "profileId" -> profileId = text(r)
                     "hidden", "favourite" -> flag = if (r.peek() == JsonReader.Token.BOOLEAN) r.nextBoolean() else r.skipValue().let { null }
                     "to" -> to = integer(r)?.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())?.toInt()
                     else -> r.skipValue()
                 }
             }
             r.endObject()
-            playlist?.let { Edit(it, key, title, name, flag, to) }
+            playlist?.let { Edit(it, key, title, name, flag, to, profileId) }
         }
     } catch (_: IOException) {
         null

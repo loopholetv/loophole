@@ -11,6 +11,7 @@ import io.github.loopholetv.data.db.ProviderDetailsEntity
 import io.github.loopholetv.data.db.filmGrid
 import io.github.loopholetv.data.db.filterQuery
 import io.github.loopholetv.data.db.showGrid
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.tmdb.Genre
 import io.github.loopholetv.data.repo.playlistCredentials
 import io.github.loopholetv.data.tmdb.TmdbKind
@@ -65,18 +66,19 @@ class VodRepository(private val db: AppDatabase, private val clock: () -> Instan
 
     fun recentShows(): Flow<List<ShowCard>> = flow { emitAll(dao.recentShows(recentSince(), RECENT_LIMIT)) }
 
-    /** The Sort & filter grid of Movies: one card per title, in [f]'s order. */
-    fun filteredFilms(f: VodFilter): Flow<PagingData<FilmCard>> =
-        Pager(GRID_PAGING) { filmGridSource(f) }.flow
+    /** The Sort & filter grid of Movies: one card per title, in [f]'s order, copies chosen by [profile]'s progress. */
+    fun filteredFilms(profile: ProfileId, f: VodFilter): Flow<PagingData<FilmCard>> =
+        Pager(GRID_PAGING) { filmGridSource(profile, f) }.flow
 
-    internal fun filmGridSource(f: VodFilter) = db.filmGrid(f)
+    internal fun filmGridSource(profile: ProfileId, f: VodFilter) = db.filmGrid(profile, f)
 
     /** The Sort & filter grid of Series, like [filteredFilms]. */
-    fun filteredShows(f: VodFilter): Flow<PagingData<ShowCard>> =
-        Pager(GRID_PAGING) { db.showGrid(f) }.flow
+    fun filteredShows(profile: ProfileId, f: VodFilter): Flow<PagingData<ShowCard>> =
+        Pager(GRID_PAGING) { db.showGrid(profile, f) }.flow
 
     /** How many cards the grid for [kind] and [f] holds. */
-    fun filteredCount(kind: TitleKind, f: VodFilter): Flow<Int> = filter.count(filterQuery(kind, f, countOnly = true))
+    fun filteredCount(profile: ProfileId, kind: TitleKind, f: VodFilter): Flow<Int> =
+        filter.count(filterQuery(profile, kind, f, countOnly = true))
 
     /** Whether any title of [kind] has details, which is when Sort & filter is offered without a key. */
     fun hasDetails(kind: TitleKind): Flow<Boolean> = filter.hasDetails(kind).distinctUntilChanged()

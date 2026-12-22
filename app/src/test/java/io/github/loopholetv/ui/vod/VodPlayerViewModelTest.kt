@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.i18n.EnglishTexts
@@ -52,14 +53,14 @@ class VodPlayerViewModelTest {
 
     private class FakeProgressDao : VodProgressDao {
         val upserts = mutableListOf<VodProgressEntity>()
-        override fun observe(kind: VodKind, playlistId: Long, key: String): Flow<VodProgressEntity?> = emptyFlow()
-        override fun observeForShow(kind: VodKind, playlistId: Long, showKey: String): Flow<List<VodProgressEntity>> = emptyFlow()
+        override fun observe(profileId: String, kind: VodKind, playlistId: Long, key: String): Flow<VodProgressEntity?> = emptyFlow()
+        override fun observeForShow(profileId: String, kind: VodKind, playlistId: Long, showKey: String): Flow<List<VodProgressEntity>> = emptyFlow()
         /** While set, reads of this key wait for it: holds a start in flight. */
         var gateKey: String? = null
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        override suspend fun get(kind: VodKind, playlistId: Long, key: String): VodProgressEntity? {
+        override suspend fun get(profileId: String, kind: VodKind, playlistId: Long, key: String): VodProgressEntity? {
             if (key == gateKey) gate.await()
-            return upserts.lastOrNull { it.kind == kind && it.playlistId == playlistId && it.key == key }
+            return upserts.lastOrNull { it.profileId == profileId && it.kind == kind && it.playlistId == playlistId && it.key == key }
         }
         fun last(key: String) = upserts.last { it.key == key }
         override suspend fun upsert(row: VodProgressEntity) { upserts += row }
@@ -135,13 +136,14 @@ class VodPlayerViewModelTest {
         next: suspend (VodRef) -> VodRef? = nextOf,
         prefetchNext: suspend (VodRef) -> Unit = {},
         isLocked: suspend (VodRef) -> Boolean = { false },
+        profile: ProfileId = ProfileId.MAIN,
     ): Rig {
         val playback = FakePlayback()
         val progress = VodProgressRepository(dao) { Instant.ofEpochSecond(1_000_000) }
         val items: suspend (VodRef) -> VodPlayable? = { r -> if (r.kind == VodKind.EPISODE) episodeItem(r) else playable }
         val vm = main.keep(
             VodPlayerViewModel(
-                start, startMs, playback, items, progress,
+                start, startMs, playback, items, progress, profile,
                 next = next,
                 label = { UiText.Raw("Next: ${it.key}") },
                 autoPlay = { autoPlay },
@@ -235,7 +237,7 @@ class VodPlayerViewModelTest {
         val gate = kotlinx.coroutines.CompletableDeferred<VodPlayable?>()
         val playback = FakePlayback()
         val progress = VodProgressRepository(FakeProgressDao()) { Instant.ofEpochSecond(1_000_000) }
-        val vm = main.keep(VodPlayerViewModel(ref, 0, playback, { gate.await() }, progress, { null }, { UiText.Raw("") }, { true }) { testScheduler.currentTime })
+        val vm = main.keep(VodPlayerViewModel(ref, 0, playback, { gate.await() }, progress, ProfileId.MAIN, { null }, { UiText.Raw("") }, { true }) { testScheduler.currentTime })
         runCurrent()
         vm.onBack()
         gate.complete(item)
@@ -262,6 +264,21 @@ class VodPlayerViewModelTest {
         passTime(r, SAVE_INTERVAL_MS)
         runCurrent()
         assertEquals(listOf(50_000L, 60_000L), r.dao.upserts.map { it.positionMs })
+    }
+
+    @Test fun aLateProgressSaveLandsOnTheProfileThatWasWatching() = runTest(dispatcher) {
+        val watching = ProfileId.parse("0123456789abcdef")!!
+        val r = rig(profile = watching)
+        r.playback.playing(hour, at = 40_000)
+        runCurrent()
+        // The player holds the profile it was created for; the saves below carry that one, whoever is active now.
+        r.playback.position = 50_000
+        passTime(r, SAVE_INTERVAL_MS)
+        runCurrent()
+        r.vm.onScreenStopped()
+        runCurrent()
+        assertTrue(r.dao.upserts.isNotEmpty())
+        assertEquals(setOf(watching.value), r.dao.upserts.map { it.profileId }.toSet())
     }
 
     @Test fun pausedPlaybackIsNotSavedOnTheTimerButPausingSaves() = runTest(dispatcher) {
@@ -637,7 +654,7 @@ class VodPlayerViewModelTest {
 
     @Test fun nextPressedMarksWatchedAndStartsNext() = runTest(dispatcher) {
         val dao = FakeProgressDao()
-        dao.upserts += VodProgressEntity(VodKind.EPISODE, 1, "e2", 300_000, hour, false, Instant.ofEpochSecond(1))
+        dao.upserts += VodProgressEntity("main", VodKind.EPISODE, 1, "e2", 300_000, hour, false, Instant.ofEpochSecond(1))
         val r = rig(start = episode(1), dao = dao)
         r.playback.playing(hour, at = hour - 60_000)
         passTime(r, VOD_TICK_MS)

@@ -1,6 +1,7 @@
 package io.github.loopholetv.data.vod
 
 import io.github.loopholetv.data.db.filterQuery
+import io.github.loopholetv.data.profile.ProfileId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,18 +41,18 @@ class VodFilterTest {
     }
 
     @Test fun builderShape() {
-        val sortOnly = filterQuery(TitleKind.FILM, VodFilter(sort = VodSort.TITLE)).sql
+        val sortOnly = filterQuery(ProfileId.MAIN, TitleKind.FILM, VodFilter(sort = VodSort.TITLE)).sql
         assertFalse(sortOnly.contains("t.tmdbId IS NOT NULL AND"))
         assertTrue(sortOnly.contains("ORDER BY t.tmdbId IS NULL"))
         assertFalse(sortOnly.contains("OVER"))
 
-        val filtered = filterQuery(TitleKind.FILM, VodFilter(genres = setOf(28), rating = RatingMin.EIGHT)).sql
+        val filtered = filterQuery(ProfileId.MAIN, TitleKind.FILM, VodFilter(genres = setOf(28), rating = RatingMin.EIGHT)).sql
         assertTrue(filtered.contains("t.tmdbId IS NOT NULL"))
         assertTrue(filtered.contains("l.genreId IN (28)"))
         assertTrue(filtered.contains("t.rating >= 8.0"))
         assertTrue(filtered.contains("NOT EXISTS"))
 
-        val count = filterQuery(TitleKind.SHOW, VodFilter(decades = setOf(0, 1980)), countOnly = true).sql
+        val count = filterQuery(ProfileId.MAIN, TitleKind.SHOW, VodFilter(decades = setOf(0, 1980)), countOnly = true).sql
         assertTrue(count.startsWith("SELECT COUNT(*)"))
         assertFalse(count.contains("ORDER BY"))
         assertTrue(count.contains("t.year < 1970"))

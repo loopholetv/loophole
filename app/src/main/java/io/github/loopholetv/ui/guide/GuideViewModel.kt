@@ -29,6 +29,8 @@ import io.github.loopholetv.data.db.displayName
 import io.github.loopholetv.data.db.label
 import io.github.loopholetv.data.db.ref
 import io.github.loopholetv.data.db.toArg
+import io.github.loopholetv.data.profile.Profile
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.GuideKey
 import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.record.BookResult
@@ -150,7 +152,10 @@ fun emptyHintFor(
     scope: ChannelScope,
     listEmpty: Boolean,
     noPlaylists: Boolean = false,
+    kids: Boolean = false,
 ): UiText? = when {
+    // A Kids profile cannot add a playlist or copy a setup, so its hint names neither.
+    noPlaylists && kids -> UiText.Res(R.string.kids_no_playlist_hint)
     noPlaylists -> UiText.Res(R.string.guide_no_playlist_hint)
     allPlaylistsOff -> UiText.Res(R.string.guide_playlists_off_hint)
     scope == ChannelScope.Favourites && listEmpty -> UiText.Res(R.string.guide_favourites_empty_hint)
@@ -276,6 +281,12 @@ class GuideViewModel(
     hasShows: Flow<Boolean> = flowOf(false),
     /** Whether a PIN exists: only then does the side menu list its lock item. */
     hasPin: Flow<Boolean> = flowOf(false),
+    /** The live profiles: the side menu lists the profile switch only with two or more. */
+    profiles: Flow<List<Profile>> = flowOf(emptyList()),
+    /** The profile in use when the guide opened, shown by the profile item; none known shows the item's own icon. */
+    activeProfile: ProfileId? = null,
+    /** Whether the profile in use is a Kids profile: no bookings, no house-level edits, a shorter side menu. */
+    private val isKids: StateFlow<Boolean> = MutableStateFlow(false),
     /** Set when the player stopped on purpose (external player, sleep timer): come back idle. */
     private val previewHold: PreviewHold = PreviewHold(),
     /** Fires when the sleep timer has stopped playback. */
@@ -355,9 +366,15 @@ class GuideViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** The side rail's entries: Movies and Series only while there are films / shows, Locked channels only with a PIN. */
-    val railItems: StateFlow<List<RailItem>> = combine(hasFilms, hasShows, hasPin, ::railItemsFor)
+    val railItems: StateFlow<List<RailItem>> =
+        combine(hasFilms, hasShows, hasPin, profiles.map { it.size >= 2 }.distinctUntilChanged(), isKids, ::railItemsFor)
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, railItemsFor(films = false, shows = false, pin = false))
+
+    /** The profile in use, for the avatar of the profile item; null until the profiles are known. */
+    val railProfile: StateFlow<Profile?> = profiles.map { all -> all.firstOrNull { it.id == activeProfile } }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, railItemsFor(films = false, shows = false, pin = false))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Playlists exist but every one is turned off: the grid says so. */
     val allPlaylistsOff: StateFlow<Boolean> = combine(playlistsExist, playlistsOn) { exist, on -> exist && on == 0 }
@@ -477,6 +494,8 @@ class GuideViewModel(
 
     /** A repeated Record press answers "already booked" and must not wipe the first one's warning, so those two keep it. */
     private fun book(clearWarning: Boolean = true, block: suspend () -> Unit) {
+        // A Kids profile books and cancels nothing; what is booked already keeps running.
+        if (isKids.value) return
         viewModelScope.launch {
             if (clearWarning) _bookingWarning.value = null
             runCatching { bookings.withLock { block() } }.onFailure { if (it is CancellationException) throw it }
@@ -540,7 +559,7 @@ class GuideViewModel(
     fun startMove(c: ChannelEntity) {
         val kind = when {
             _pages.value?.scope == ChannelScope.Favourites && c.ref in favourites.value -> MoveKind.FAVOURITE
-            canMoveInGroup(c) -> MoveKind.GROUP_CHANNEL
+            canMoveInGroup(c) && !isKids.value -> MoveKind.GROUP_CHANNEL
             else -> return
         }
         _movingGroup.value = null
@@ -550,7 +569,7 @@ class GuideViewModel(
 
     /** Group Move mode for [group] (a playlist's group only). */
     fun startGroupMove(group: GroupItem) {
-        if (!hasGroupOptions(group)) return
+        if (isKids.value || !hasGroupOptions(group)) return
         pendingGroup?.cancel()
         pendingGroup = null
         _moving.value = null
@@ -613,6 +632,8 @@ class GuideViewModel(
 
     /** Runs a hide or move; a failure shows [EDIT_FAILED] (the row stays as it was). */
     private fun edit(block: suspend () -> Unit) {
+        // The channel and group edits are shared by every profile and every linked TV: not from a Kids profile.
+        if (isKids.value) return
         viewModelScope.launch {
             try {
                 block()
@@ -974,7 +995,7 @@ class GuideViewModel(
             GuideAction.DAY_FORWARD -> shiftWindow(DAY_STEPS, focusedRow?.let { rowEarliest(it, clock()) })
             GuideAction.FAVOURITE -> focusedRow?.let { toggleFavourite(it) }
             GuideAction.SEARCH -> _events.trySend(GuideEvent.OpenSearch)
-            GuideAction.SETTINGS -> _events.trySend(GuideEvent.OpenSettings)
+            GuideAction.SETTINGS -> if (!isKids.value) _events.trySend(GuideEvent.OpenSettings)
         }
         return true
     }
@@ -1205,9 +1226,10 @@ class GuideViewModel(
                 val channelDao = c.db.channelDao()
                 val programmeDao = c.db.programmeDao()
                 val playlists = c.db.playlistDao().all()
+                val profile = c.currentProfile()
                 return GuideViewModel(
                     groupRows = channelDao.groups(),
-                    channelPages = { c.scopedChannels.pages(it) },
+                    channelPages = { c.scopedChannels.pages(profile, it) },
                     programmes = c.shiftedProgrammes::inWindow,
                     latestStop = { programmeDao.latestStop() },
                     playback = c.playback,
@@ -1217,10 +1239,10 @@ class GuideViewModel(
                     },
                     // Visible only: a hidden or turned-off channel is never resumed or adopted.
                     channelById = { id -> visibleOnly(channelDao.byId(id)) },
-                    favouriteCount = c.favourites.count,
-                    favouriteRefs = c.favourites.refs,
-                    toggleFavourite = c.favourites::toggle,
-                    moveFavourite = c.favourites::move,
+                    favouriteCount = c.favourites.count(profile),
+                    favouriteRefs = c.favourites.refs(profile),
+                    toggleFavourite = { c.favourites.toggle(profile, it) },
+                    moveFavourite = { channel, direction -> c.favourites.move(profile, channel, direction) },
                     initialScope = {
                         c.scopedChannels.resolve(channelScopeFromArg(c.settingsStore.current().lastGuideScope))
                     },
@@ -1231,6 +1253,9 @@ class GuideViewModel(
                     hasFilms = c.vod.hasFilms,
                     hasShows = c.vod.hasShows,
                     hasPin = c.parentalLock.state.map { it !is LockState.NoPin }.distinctUntilChanged(),
+                    profiles = c.profiles.profiles,
+                    activeProfile = profile,
+                    isKids = c.profiles.isKids,
                     lockState = c.parentalLock.state,
                     playerShowing = { c.pipGate.playerShowing },
                     isLocked = { id ->

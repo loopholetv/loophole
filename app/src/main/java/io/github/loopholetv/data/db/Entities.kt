@@ -330,7 +330,7 @@ val ChannelEntity.ref: ChannelRef get() = ChannelRef(playlistId, key)
  */
 @Entity(
     tableName = "favourites",
-    primaryKeys = ["playlistId", "channelKey"],
+    primaryKeys = ["playlistId", "channelKey", "profileId"],
     foreignKeys = [
         ForeignKey(
             entity = PlaylistEntity::class,
@@ -339,11 +339,12 @@ val ChannelEntity.ref: ChannelRef get() = ChannelRef(playlistId, key)
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index(value = ["position"])],
+    indices = [Index(value = ["profileId", "position"])],
 )
 data class FavouriteEntity(
     val playlistId: Long,
     val channelKey: String,
+    val profileId: String,
     val position: Long,
     val addedAt: Instant,
 )
@@ -351,7 +352,7 @@ data class FavouriteEntity(
 /** When a channel was last watched; one row per channel, trimmed to the newest few. */
 @Entity(
     tableName = "history",
-    primaryKeys = ["playlistId", "channelKey"],
+    primaryKeys = ["playlistId", "channelKey", "profileId"],
     foreignKeys = [
         ForeignKey(
             entity = PlaylistEntity::class,
@@ -360,11 +361,12 @@ data class FavouriteEntity(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index(value = ["watchedAt"])],
+    indices = [Index(value = ["profileId", "watchedAt"])],
 )
 data class HistoryEntity(
     val playlistId: Long,
     val channelKey: String,
+    val profileId: String,
     val watchedAt: Instant,
 )
 

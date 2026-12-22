@@ -223,6 +223,7 @@ class PlayerViewModelTest {
         isLocked: suspend (ChannelEntity) -> Boolean = { false },
         schedule: ScheduleActions = NoSchedule,
         recordingChannels: Flow<Set<Long>> = flowOf(emptySet()),
+        isKids: StateFlow<Boolean> = MutableStateFlow(false),
         hideAfterMs: () -> Long = { OVERLAY_TIMEOUT_MS },
     ): PlayerViewModel {
         source = FakeChannels(channels, favourites).also { it.labels = labels }
@@ -269,6 +270,7 @@ class PlayerViewModelTest {
             isLocked = isLocked,
             schedule = schedule,
             recordingChannels = recordingChannels,
+            isKids = isKids,
             hideAfterMs = hideAfterMs,
         )
     }
@@ -604,6 +606,40 @@ class PlayerViewModelTest {
         key(vm, last)
         assertEquals(2L, vm.channelId())
         assertEquals(listOf(1L, 2L, 1L, 2L), playback.played)
+    }
+
+    @Test fun aNewPlayerStartsWithNoPreviousChannelWhateverTheOldOneDid() = runTest {
+        val first = vm(FakePlayback(), start = 1)
+        runCurrent()
+        key(first, chUp); settle()
+        // A new player (for example the next profile's) starts with no previous channel.
+        val playback = FakePlayback()
+        val second = vm(playback, start = 5)
+        runCurrent()
+        key(second, last)
+        assertEquals(5L, second.channelId())
+        assertEquals(listOf(5L), playback.played)
+        assertTrue(key(first, last))
+        assertEquals(1L, first.channelId())
+    }
+
+    @Test fun favouriteFlagFollowsTheListOfTheProfileThePlayerIsBoundTo() = runTest {
+        val second = io.github.loopholetv.data.profile.ProfileId.parse("0123456789abcdef")!!
+        val lists = mapOf(
+            io.github.loopholetv.data.profile.ProfileId.MAIN to MutableStateFlow(setOf(twenty[1].ref)),
+            second to MutableStateFlow<Set<ChannelRef>>(emptySet()),
+        )
+        // Channel 2 is a favourite of the original profile only.
+        val ofMain = vm(FakePlayback(), start = 2, favouriteRefs = lists.getValue(io.github.loopholetv.data.profile.ProfileId.MAIN))
+        val ofSecond = vm(FakePlayback(), start = 2, favouriteRefs = lists.getValue(second))
+        runCurrent()
+        assertTrue(ofMain.state().favourite)
+        assertFalse(ofSecond.state().favourite)
+
+        lists.getValue(second).value = setOf(twenty[1].ref)
+        runCurrent()
+        assertTrue(ofSecond.state().favourite)
+        assertEquals(setOf(twenty[1].ref), lists.getValue(io.github.loopholetv.data.profile.ProfileId.MAIN).value)
     }
 
     @Test fun previousAfterSeveralZaps() = runTest {
@@ -1764,6 +1800,33 @@ class PlayerViewModelTest {
         assertEquals(listOf("record:3"), schedule.calls)
         assertEquals("Recording Ch 3", vm.state().message?.resolve(EnglishTexts))
         assertNull("the menu closes", vm.quickMenu.value)
+    }
+
+    @Test fun aKidsQuickMenuHasNoRecordOrSettingsAndBooksNothing() = runTest {
+        val schedule = FakeSchedule()
+        val kids = MutableStateFlow(true)
+        val vm = vm(FakePlayback(), start = 3, schedule = schedule, recordingChannels = flowOf(setOf(3L)), isKids = kids)
+        runCurrent()
+        vm.onLongOk()
+        val items = vm.menu().entries.map { it.item }
+        assertFalse(QuickItem.RECORD in items)
+        assertFalse(QuickItem.SETTINGS in items)
+        assertTrue(QuickItem.FAVOURITE in items && QuickItem.SEARCH in items && QuickItem.CHANNELS in items)
+        // A call that reaches the host anyway books, stops and extends nothing.
+        vm.pickQuickItem(QuickItem.RECORD)
+        vm.pickChoice(QuickItem.RECORD, "stop")
+        vm.pickChoice(QuickItem.RECORD, "extend")
+        runCurrent()
+        assertEquals(emptyList<String>(), schedule.calls)
+    }
+
+    @Test fun aNonKidsQuickMenuStillOffersRecordAndSettings() = runTest {
+        val vm = vm(FakePlayback(), start = 3, isKids = MutableStateFlow(false))
+        runCurrent()
+        vm.onLongOk()
+        val items = vm.menu().entries.map { it.item }
+        assertTrue(QuickItem.RECORD in items)
+        assertTrue(QuickItem.SETTINGS in items)
     }
 
     @Test fun menuShowsStopAndExtendWhileRecording() = runTest {

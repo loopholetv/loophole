@@ -3,6 +3,7 @@ package io.github.loopholetv.record
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
+import io.github.loopholetv.ui.recordings.forKids
 import androidx.media3.common.Player
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -457,6 +458,20 @@ class RecordingCoordinatorTest {
         assertEquals(RecordingState.RECORDING, e.row(id).state)
     }
 
+    @Test fun aKidsViewerCannotSkipAnUpcomingRecording() = test { e ->
+        e.playback.play(e.b)
+        val id = e.book(e.a)
+        e.alarms(id)
+        runCurrent()
+        assertTrue(e.coordinator.prompt.value is RecordPrompt.Warning)
+        // The Kids prompt turns Keep watching into the booking going ahead.
+        e.coordinator.answer(id, PromptChoice.KEEP_WATCHING.forKids())
+        runCurrent()
+        assertNull(e.coordinator.prompt.value)
+        assertEquals(1, e.begins(id))
+        assertEquals(RecordingState.RECORDING, e.row(id).state)
+    }
+
     @Test fun timeoutSwitches() = test { e ->
         e.playback.play(e.b)
         val id = e.book(e.a)
@@ -795,6 +810,26 @@ class RecordingCoordinatorTest {
         assertFalse(allowed.await())
         assertNull(e.coordinator.prompt.value)
         assertEquals(RecordingState.RECORDING, e.row(id).state)
+    }
+
+    @Test fun aKidsViewerCannotStopARunningRecordingFromThePrompt() = test { e ->
+        val id = e.book(e.a, fromInMs = 0)
+        e.runner.begin(id)
+        val allowed = async { e.coordinator.beforeUserPlay(e.b) }
+        runCurrent()
+        assertTrue(e.coordinator.prompt.value is RecordPrompt.HoldsStream)
+        // The Kids prompt turns Stop recording into a cancel of the play.
+        e.coordinator.answer(id, PromptChoice.STOP_RECORDING.forKids())
+        runCurrent()
+        assertFalse(allowed.await())
+        assertFalse(e.log.any { it.startsWith("stopRecording") })
+        assertEquals(RecordingState.RECORDING, e.row(id).state)
+        assertNull(e.coordinator.prompt.value)
+    }
+
+    @Test fun otherChoicesAreTheSameForAKidsViewer() {
+        assertEquals(PromptChoice.CANCEL, PromptChoice.CANCEL.forKids())
+        assertEquals(PromptChoice.SWITCH_NOW, PromptChoice.SWITCH_NOW.forKids())
     }
 
     @Test fun stopRecordingThenPlays() = test { e ->

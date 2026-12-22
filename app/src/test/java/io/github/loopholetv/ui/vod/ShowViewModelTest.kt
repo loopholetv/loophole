@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.i18n.EnglishTexts
 import androidx.lifecycle.viewModelScope
@@ -31,6 +32,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -40,6 +42,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -82,7 +85,7 @@ class ShowViewModelTest {
     private val pages = CopyOnWriteArrayList<ShowViewModel>()
 
     private fun vm(key: String = "s") =
-        main.keep(ShowViewModel(playlist, key, repo, VodProgressRepository(db.vodProgressDao()) { now }, library))
+        main.keep(ShowViewModel(playlist, key, repo, VodProgressRepository(db.vodProgressDao()) { now }, library, ProfileId.MAIN))
             .also { pages += it }
 
     private fun ep(key: String, season: Int?, episode: Int?, show: String = "s", position: Int = 0) =
@@ -95,7 +98,7 @@ class ShowViewModelTest {
 
     private suspend fun progress(key: String, positionMs: Long, watched: Boolean = false, durationMs: Long? = 1_000_000, at: Long = 1) =
         db.vodProgressDao().upsert(
-            VodProgressEntity(VodKind.EPISODE, playlist, key, positionMs, durationMs, watched, Instant.ofEpochSecond(at)),
+            VodProgressEntity("main", VodKind.EPISODE, playlist, key, positionMs, durationMs, watched, Instant.ofEpochSecond(at)),
         )
 
     private suspend fun ShowViewModel.loaded() = ui.first { it != null }!!
@@ -188,10 +191,22 @@ class ShowViewModelTest {
 
         vm.toggleMyList()
         assertTrue(vm.ui.first { it?.inMyList == true }!!.inMyList)
-        assertTrue(library.inMyList(TitleKind.SHOW, playlist, "s").first())
+        assertTrue(library.inMyList(ProfileId.MAIN, TitleKind.SHOW, playlist, "s").first())
 
         vm.toggleMyList()
         assertFalse(vm.ui.first { it?.inMyList == false }!!.inMyList)
+    }
+
+    @Test fun myListToggleWritesTheScreensProfile() = runTest {
+        insertShow("s", listOf(ep("a", 1, 1)))
+        val other = ProfileId.parse("0123456789abcdef")!!
+        val screen = main.keep(ShowViewModel(playlist, "s", repo, VodProgressRepository(db.vodProgressDao()) { now }, library, other))
+            .also { pages += it }
+        screen.loaded()
+        screen.toggleMyList()
+        screen.ui.first { it?.inMyList == true }
+        assertTrue(library.inMyList(other, TitleKind.SHOW, playlist, "s").first())
+        assertFalse(library.inMyList(ProfileId.MAIN, TitleKind.SHOW, playlist, "s").first())
     }
 
     @Test fun showingAnEpisodeOpensItsSeasonAtOnce() = runTest {
@@ -291,6 +306,23 @@ class ShowViewModelTest {
         assertEquals(MatchState.REJECTED, db.tmdbDao().match(playlist, TitleKind.SHOW, "s")!!.state)
     }
 
+    @Test fun aKidsProfileCannotRejectAShowsDetails() = runTest {
+        insertShow("s", listOf(ep("a", 1, 1)))
+        matchShow(listOf(TmdbEpisodeEntity(1396, 1, 1, "Pilot", "It begins.")))
+        val repo = VodRepository(db) { now }
+        val model = main.keep(
+            ShowViewModel(
+                playlist, "s", repo, VodProgressRepository(db.vodProgressDao()) { now }, library, ProfileId.MAIN,
+                isKids = kotlinx.coroutines.flow.MutableStateFlow(true),
+            ),
+        )
+        model.ui.first { it?.details != null }
+        model.rejectDetails()
+        advanceUntilIdle()
+        assertNotNull(model.ui.first { it != null }!!.details)
+        assertEquals(MatchState.MATCHED, db.tmdbDao().match(playlist, TitleKind.SHOW, "s")!!.state)
+    }
+
     @Test fun unmatchedShowHasNoDetails() = runTest {
         insertShow("s", listOf(ep("a", 1, 1)))
         val ui = vm().loaded()
@@ -346,7 +378,7 @@ class ShowViewModelTest {
     private val fetching = CopyOnWriteArrayList<ShowViewModel>()
 
     private fun xvm(p: Long, key: String = xs) = main.keep(
-        ShowViewModel(p, key, repo, VodProgressRepository(db.vodProgressDao()) { now }, library, episodesRepo()),
+        ShowViewModel(p, key, repo, VodProgressRepository(db.vodProgressDao()) { now }, library, ProfileId.MAIN, episodesRepo()),
     ).also { fetching += it; pages += it }
 
     private fun epJson(id: Long, num: Int) = """{"id":"$id","season":1,"episode_num":$num,"title":"T$id"}"""

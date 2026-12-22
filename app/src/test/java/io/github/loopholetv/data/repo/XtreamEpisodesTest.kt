@@ -192,7 +192,7 @@ class XtreamEpisodesTest {
     @Test fun keysStableAcrossFetchesAndProgressKept() = runTest {
         answer(ep(101, title = "Old"), ep(102))
         repo().refreshIfStale(p, show)
-        val progress = VodProgressEntity(VodKind.EPISODE, p, "xe:101", 60_000, 3_600_000, false, clock)
+        val progress = VodProgressEntity("main", VodKind.EPISODE, p, "xe:101", 60_000, 3_600_000, false, clock)
         db.vodProgressDao().upsert(progress)
         later(Duration.ofHours(25))
         answer(ep(102), ep(101, title = "New"))
@@ -203,7 +203,7 @@ class XtreamEpisodesTest {
         assertEquals(listOf("xe:102", "xe:101"), rows.map { it.key })
         assertEquals("New", rows[1].name)
         assertEquals(Instant.EPOCH, rows[1].firstSeenAt)
-        assertEquals(progress, db.vodProgressDao().get(VodKind.EPISODE, p, "xe:101"))
+        assertEquals(progress, db.vodProgressDao().get("main", VodKind.EPISODE, p, "xe:101"))
     }
 
     @Test fun episodeMissingFromReplyIsRemoved() = runTest {

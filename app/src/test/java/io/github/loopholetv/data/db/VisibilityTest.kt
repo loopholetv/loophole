@@ -1,5 +1,6 @@
 package io.github.loopholetv.data.db
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.ScopedChannels
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -93,23 +94,23 @@ class VisibilityTest {
 
         // Favourites
         var t = 0L
-        listOf("h", "x", "a").forEach { db.favouriteDao().add(c(it).ref, Instant.ofEpochMilli(++t)) }
-        assertEquals(listOf("a"), db.favouriteDao().channels().loadAll().keys())
-        assertEquals(1, db.favouriteDao().count().first())
-        assertEquals("a", db.favouriteDao().neighbour(c("a"), +1)?.key)
-        assertEquals("a", db.favouriteDao().neighbour(c("a"), -1)?.key)
-        assertEquals("a", db.favouriteDao().neighbour(c("h"), +1)?.key)
-        assertEquals(listOf("a"), db.favouriteDao().around(c("a"), 5).keys())
-        assertEquals(listOf("a"), scoped.pages(ChannelScope.Favourites).loadAll().keys())
+        listOf("h", "x", "a").forEach { db.favouriteDao().add("main", c(it).ref, Instant.ofEpochMilli(++t)) }
+        assertEquals(listOf("a"), db.favouriteDao().channels("main").loadAll().keys())
+        assertEquals(1, db.favouriteDao().count("main").first())
+        assertEquals("a", db.favouriteDao().neighbour("main", c("a"), +1)?.key)
+        assertEquals("a", db.favouriteDao().neighbour("main", c("a"), -1)?.key)
+        assertEquals("a", db.favouriteDao().neighbour("main", c("h"), +1)?.key)
+        assertEquals(listOf("a"), db.favouriteDao().around("main", c("a"), 5).keys())
+        assertEquals(listOf("a"), scoped.pages(ProfileId.MAIN, ChannelScope.Favourites).loadAll().keys())
         // Through the seam the player uses.
-        assertEquals("a", scoped.neighbour(c("a"), ChannelScope.Favourites, +1)?.key)
-        assertEquals("a", scoped.neighbour(c("h"), ChannelScope.Favourites, -1)?.key)
-        assertEquals(listOf("a"), scoped.around(c("a"), ChannelScope.Favourites, 5).keys())
+        assertEquals("a", scoped.neighbour(ProfileId.MAIN, c("a"), ChannelScope.Favourites, +1)?.key)
+        assertEquals("a", scoped.neighbour(ProfileId.MAIN, c("h"), ChannelScope.Favourites, -1)?.key)
+        assertEquals(listOf("a"), scoped.around(ProfileId.MAIN, c("a"), ChannelScope.Favourites, 5).keys())
 
         // History
-        listOf("a", "h", "x").forEach { db.historyDao().record(c(it).ref, Instant.ofEpochMilli(++t), keep = 10) }
-        assertEquals("a", db.historyDao().latest()?.key)
-        assertEquals(listOf("a"), db.historyDao().recent(10).first().keys())
+        listOf("a", "h", "x").forEach { db.historyDao().record("main", c(it).ref, Instant.ofEpochMilli(++t), keep = 10) }
+        assertEquals("a", db.historyDao().latest("main")?.key)
+        assertEquals(listOf("a"), db.historyDao().recent("main", 10).first().keys())
 
         // Search
         val pattern = searchPattern("news")!!
@@ -118,17 +119,17 @@ class VisibilityTest {
         assertEquals(listOf("News A"), db.searchDao().programmes(pattern, now, 10).map { it.programme.title })
 
         // contains()
-        assertTrue(scoped.contains(c("a"), ChannelScope.All))
-        assertFalse(scoped.contains(c("h"), ChannelScope.All))
-        assertFalse(scoped.contains(c("x"), ChannelScope.All))
-        assertTrue(scoped.contains(c("a"), ChannelScope.Favourites))
-        assertFalse(scoped.contains(c("h"), ChannelScope.Favourites))
-        assertFalse(scoped.contains(c("x"), ChannelScope.Favourites))
-        assertTrue(scoped.contains(c("a"), news1))
-        assertFalse(scoped.contains(c("h"), news1))
-        assertFalse(scoped.contains(c("d"), news1)) // same title, other playlist
-        assertFalse(scoped.contains(c("x"), ChannelScope.Group(p2, "News")))
-        assertTrue(scoped.contains(c("d"), ChannelScope.Group(p3, "News")))
+        assertTrue(scoped.contains(ProfileId.MAIN, c("a"), ChannelScope.All))
+        assertFalse(scoped.contains(ProfileId.MAIN, c("h"), ChannelScope.All))
+        assertFalse(scoped.contains(ProfileId.MAIN, c("x"), ChannelScope.All))
+        assertTrue(scoped.contains(ProfileId.MAIN, c("a"), ChannelScope.Favourites))
+        assertFalse(scoped.contains(ProfileId.MAIN, c("h"), ChannelScope.Favourites))
+        assertFalse(scoped.contains(ProfileId.MAIN, c("x"), ChannelScope.Favourites))
+        assertTrue(scoped.contains(ProfileId.MAIN, c("a"), news1))
+        assertFalse(scoped.contains(ProfileId.MAIN, c("h"), news1))
+        assertFalse(scoped.contains(ProfileId.MAIN, c("d"), news1)) // same title, other playlist
+        assertFalse(scoped.contains(ProfileId.MAIN, c("x"), ChannelScope.Group(p2, "News")))
+        assertTrue(scoped.contains(ProfileId.MAIN, c("d"), ChannelScope.Group(p3, "News")))
     }
 
     @Test fun groupsSeparatePerPlaylistWithCustomLabelsAndOrder() = runTest {
@@ -183,13 +184,13 @@ class VisibilityTest {
         fun c(key: String) = ch.getValue(key)
         val news = ChannelScope.Group(p, "News")
         assertEquals(listOf("k2", "k3", "k1"), dao.groupChannels(p, "News").loadAll().keys())
-        assertEquals(listOf("k2", "k3", "k1"), scoped.pages(news).loadAll().keys())
+        assertEquals(listOf("k2", "k3", "k1"), scoped.pages(ProfileId.MAIN, news).loadAll().keys())
         assertEquals("k3", dao.neighbour(c("k2"), news, +1)?.key)
         assertEquals("k2", dao.neighbour(c("k1"), news, +1)?.key) // wraps
         assertEquals("k1", dao.neighbour(c("k2"), news, -1)?.key) // wraps
-        assertEquals("k2", scoped.neighbour(c("k3"), news, -1)?.key)
+        assertEquals("k2", scoped.neighbour(ProfileId.MAIN, c("k3"), news, -1)?.key)
         assertEquals(listOf("k2", "k3", "k1"), dao.around(c("k3"), news, 1).keys())
-        assertEquals(listOf("k2", "k3", "k1"), scoped.around(c("k3"), news, 1).keys())
+        assertEquals(listOf("k2", "k3", "k1"), scoped.around(ProfileId.MAIN, c("k3"), news, 1).keys())
     }
 
     @Test fun equalGroupRanksFollowNumberNotId() = runTest {
@@ -221,7 +222,7 @@ class VisibilityTest {
         )
         for (scope in listOf<ChannelScope>(ChannelScope.All, ChannelScope.Group(p1, "G"), ChannelScope.Group(p3, "G"))) {
             val group = scope as? ChannelScope.Group
-            val paged = scoped.pages(scope).loadAll()
+            val paged = scoped.pages(ProfileId.MAIN, scope).loadAll()
             assertTrue("$scope", paged.size >= 3)
             val forward = generateSequence(paged.first()) { kotlinx.coroutines.runBlocking { dao.neighbour(it, group, +1) } }
                 .take(paged.size + 1).toList()

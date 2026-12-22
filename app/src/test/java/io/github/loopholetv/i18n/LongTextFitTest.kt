@@ -92,6 +92,21 @@ import io.github.loopholetv.ui.settings.ToggleRow
 import io.github.loopholetv.ui.setup.PAD_GRID_WIDTH
 import io.github.loopholetv.ui.setup.PAD_KEY_WIDTH
 import io.github.loopholetv.ui.theme.LoopholeTheme
+import io.github.loopholetv.ui.guide.RailItem
+import io.github.loopholetv.ui.guide.RailProfile
+import io.github.loopholetv.ui.guide.RailButton
+import io.github.loopholetv.ui.profile.ProfilePickerBody
+import io.github.loopholetv.ui.profile.ProfileColours
+import io.github.loopholetv.ui.settings.NameField
+import io.github.loopholetv.ui.settings.ProfileEditorPage
+import io.github.loopholetv.ui.settings.ProfilesPage
+import io.github.loopholetv.ui.common.rememberTypingState
+import io.github.loopholetv.data.profile.ProfileId
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
 import io.github.loopholetv.ui.theme.panelAlphas
 import io.github.loopholetv.ui.vod.SeasonTabs
 import org.junit.Assert.assertEquals
@@ -112,6 +127,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LongTextFitTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val main = io.github.loopholetv.ui.MainDispatcherRule()
+    @get:Rule val tmp = org.junit.rules.TemporaryFolder()
 
     private class Spot(
         val key: String,
@@ -277,9 +294,106 @@ class LongTextFitTest {
         return if (layout.lineCount == 1 && layout.isLineEllipsized(0)) emptyList() else listOf("$lang: a long row value takes ${layout.lineCount} lines instead of one ending in an ellipsis")
     }
 
+    // ---- Profiles ----
+
+    private val germanDutchPolish = listOf("de", "nl", "pl")
+
+    @Test fun profilesFitInGermanDutchPolish() {
+        val found = buildList {
+            for (lang in germanDutchPolish) for (size in sizes) {
+                ProfileScreenFixture(main, tmp.newFolder()).use { addAll(profileScreensFit(it, lang, size)) }
+            }
+        }
+        assertEquals("", found.joinToString("\n"))
+    }
+
+    private fun profileScreensFit(fixture: ProfileScreenFixture, lang: String, size: TextSize): List<String> {
+        val t = strings(lang)
+        val longName = ProfileScreenFixture.LONG_NAME
+        val hinted = fixture.viewModel(hint = true)
+        val kidsId = fixture.make(longName.dropLast(1) + "K", kids = true)
+        val annaId = fixture.make(longName.dropLast(1) + "A", colour = 2)
+        repeat(4) { fixture.make(longName.dropLast(1) + it, colour = 3) }
+        val full = fixture.viewModel(active = annaId)
+        val noPin = fixture.viewModel(active = annaId, hasPin = false)
+        waitForProfiles(full, noPin, hinted)
+        val spots = listOf(
+            Spot("profiles:list", panel, scrolls = true, maxLines = 4, height = 1400.dp) { WithPins(fixture) { ProfilesPage(full, null, {}, { _, _ -> }) } },
+            Spot("profiles:hint", panel, scrolls = true, maxLines = 4, height = 1400.dp) { WithPins(fixture) { ProfilesPage(hinted, null, {}, { _, _ -> }) } },
+            Spot("profile:page", panel, scrolls = true, maxLines = 8, height = 900.dp) { WithPins(fixture) { ProfileEditorPage(annaId, full, null, {}, {}) } },
+            Spot("profile:noPin", panel, scrolls = true, maxLines = 8, height = 900.dp) { WithPins(fixture) { ProfileEditorPage(annaId, noPin, null, {}, {}) } },
+            Spot("profile:kids", panel, scrolls = true, maxLines = 8, height = 900.dp) { WithPins(fixture) { ProfileEditorPage(kidsId, full, null, {}, {}) } },
+            Spot("profile:main", panel, scrolls = true, maxLines = 8, height = 900.dp) { WithPins(fixture) { ProfileEditorPage(ProfileId.MAIN, full, null, {}, {}) } },
+            Spot("profile:delete", panel, maxLines = 6) {
+                Confirm(stringResource(R.string.profile_delete_confirm, longName), stringResource(R.string.common_delete_action), {}, {})
+            },
+            Spot("profile:hintOnly", panel, maxLines = 4) { Text(t.getValue("profile_first_hint")) },
+        ) + problemTexts(t).mapIndexed { i, text ->
+            Spot("profile:problem$i", panel, scrolls = true, maxLines = 4) { NameField(rememberTypingState(), "x", {}, UiText.Raw(text), remember { FocusRequester() }, {}) }
+        }
+        val found = problems(lang, size, spots, maxLines = 4)
+        return found + pickerFits(lang, size, t) + railFits(lang, size) + linkedUpdateLineFits(lang, size)
+    }
+
+    @Composable
+    private fun WithPins(fixture: ProfileScreenFixture, content: @Composable () -> Unit) =
+        androidx.compose.runtime.CompositionLocalProvider(io.github.loopholetv.ui.parental.LocalPinPrompter provides fixture.prompter, content = content)
+
+    /** What the name field says when a name is refused, in this language. */
+    private fun problemTexts(t: Map<String, String>) = listOf(
+        "profile_name_taken_value", "profile_name_invalid_value", "profile_name_empty_value", "profile_name_characters_value",
+        "profile_kids_last_nonkids_value", "profile_kids_set_pin_first_value", "profile_kids_needs_pin_value", "profile_delete_unavailable_value",
+    ).map { t.getValue(it) }
+
+    private fun waitForProfiles(vararg models: io.github.loopholetv.ui.settings.ProfilesViewModel) {
+        compose.waitUntil(10_000) { models.all { it.state.value.loaded && it.state.value.rows.size >= 2 } }
+    }
+
+    /** Eight profiles with names at the limit in two rows: names end in an ellipsis on one line; the Kids tag and the title are whole. */
+    private fun pickerFits(lang: String, size: TextSize, t: Map<String, String>): List<String> {
+        val entries = ProfileScreenFixture.entries(false, true, false, true, false, true, false, true)
+        val spot = Spot("picker", 960.dp, scrolls = true, cutByDesign = true, maxLines = 1, height = 540.dp) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            ProfilePickerBody(entries, entries.first().id, focus) {}
+        }
+        val found = problems(lang, size, listOf(spot), maxLines = 1)
+        val node = compose.onNodeWithTag("picker", useUnmergedTree = true).fetchSemanticsNode()
+        val kidsLabel = t.getValue("profile_kids_label")
+        val title = t.getValue("profile_picker_title")
+        return found + buildList {
+            val layouts = textNodes(node).map(::layoutOf)
+            for (layout in layouts) {
+                val text = layout.layoutInput.text.text
+                val whole = text == kidsLabel || text == title
+                if (whole && layout.hasVisualOverflow) add("$lang ${size.name} picker: \"$text\" is cut off")
+                if (layout.lineCount != 1) add("$lang ${size.name} picker: \"$text\" takes ${layout.lineCount} lines")
+            }
+            val tags = layouts.count { it.layoutInput.text.text == kidsLabel }
+            if (tags != 4) add("$lang ${size.name} picker: $tags Kids tags are shown, not 4")
+        }
+    }
+
+    /** The Switch profile item in the open rail: its label fits the width the rail gives it (210dp less its 6dp of padding a side). */
+    private fun railFits(lang: String, size: TextSize): List<String> {
+        val label = strings(lang).getValue("profile_switch_action")
+        val spot = Spot("rail", 198.dp, maxLines = 1) {
+            RailButton(RailItem.PROFILE, label, current = false, avatar = RailProfile(ProfileColours.of(1), ProfileScreenFixture.LONG_NAME), expanded = true, onClick = {}, modifier = Modifier)
+        }
+        return problems(lang, size, listOf(spot), maxLines = 1)
+    }
+
+    /** A TV that predates profiles gets an update line with its long name; the row shows both lines. */
+    private fun linkedUpdateLineFits(lang: String, size: TextSize): List<String> {
+        val tv = LinkedTvStatus("old", ProfileScreenFixture.LONG_NAME, LinkedTvState.IN_STEP, now - 5_000, peerSync = 1)
+        val vm = settingsVm(MutableStateFlow(AppSettings()), listOf(tv), liveProfiles = 3)
+        val spot = Spot("linked:update", panel, scrolls = true, maxLines = 4, height = 600.dp) { LinkedPage(vm) }
+        return problems(lang, size, listOf(spot), maxLines = 4)
+    }
+
     // ---- Linked TVs, linking, and Pause live TV ----
 
-    private fun settingsVm(settings: MutableStateFlow<AppSettings>, tvs: List<LinkedTvStatus>) = SettingsViewModel(
+    private fun settingsVm(settings: MutableStateFlow<AppSettings>, tvs: List<LinkedTvStatus>, liveProfiles: Int = 1) = SettingsViewModel(
         playlists = flowOf(emptyList()),
         channelCounts = flowOf(emptyMap()),
         epgStatus = { flowOf(null) },
@@ -295,6 +409,7 @@ class LongTextFitTest {
         linked = MutableStateFlow(true),
         linkedTvs = MutableStateFlow(tvs),
         internalFreeBytes = { 8_000_000_000L },
+        liveProfiles = flowOf(liveProfiles),
     )
 
     private val now = 1_000_000_000_000L

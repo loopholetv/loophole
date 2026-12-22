@@ -5,6 +5,7 @@ import io.github.loopholetv.cast.CastPeer
 import io.github.loopholetv.cast.net.HttpRequest
 import io.github.loopholetv.cast.net.HttpResponse
 import io.github.loopholetv.cast.net.LocalHttpServer
+import io.github.loopholetv.setup.HoldReasons
 import io.github.loopholetv.setup.SetupHost
 import io.github.loopholetv.setup.SetupWire
 import java.io.EOFException
@@ -181,6 +182,8 @@ internal class LinkCeremonyHost(
     private val newCode: () -> String = LinkRequest::newCode,
     private val newId: () -> String = { SetupHost.newRequestId() },
     private val work: CoroutineDispatcher = Dispatchers.IO,
+    /** While any reason is on, an ask is refused as busy. */
+    private val holds: HoldReasons = HoldReasons(),
 ) {
     /** Called with [lock] held: must not block. */
     interface Listener {
@@ -362,11 +365,11 @@ internal class LinkCeremonyHost(
         val peer = peerById(from) ?: return Answer(403)
         if (peer.host != host) return Answer(403)
         // A TV that predates linking is turned away (404: the other side shows "on an older version").
-        if (peer.sync < CastAnnounce.SYNC_VERSION) return Answer(404)
+        if (peer.sync < CastAnnounce.MIN_LINK_SYNC) return Answer(404)
         val mine = currentGroup()
         val theirs = peer.grp
         if (mine != null && theirs != null && theirs == groupTag(mine.id)) return Answer(409, ERROR to LINKED)
-        if (slot != null || groupInFlight) return Answer(409, ERROR to BUSY)
+        if (holds.held || slot != null || groupInFlight) return Answer(409, ERROR to BUSY)
         if (tooSoon(host)) return Answer(429)
         val now = clock()
         // Unasked prompts are scarce, from whoever they come: a device can't fill the screen with them.

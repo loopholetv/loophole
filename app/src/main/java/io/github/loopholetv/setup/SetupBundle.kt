@@ -7,6 +7,9 @@ import com.squareup.moshi.JsonWriter
 import io.github.loopholetv.data.db.GroupSort
 import io.github.loopholetv.data.db.PlaylistType
 import io.github.loopholetv.data.parental.PinHasher
+import io.github.loopholetv.data.profile.ProfileId
+import io.github.loopholetv.data.profile.ProfileName
+import io.github.loopholetv.data.profile.ProfileRepository
 import io.github.loopholetv.data.settings.AppSettings
 import io.github.loopholetv.data.settings.AppTheme
 import io.github.loopholetv.data.settings.AspectMode
@@ -67,12 +70,18 @@ data class SetupBundle(
     val settings: SetupSettings,
     /** Local-file playlists the sending TV left out (too large or unreadable). */
     val skippedFiles: Int = 0,
+    /** The sending TV's live profiles; empty in a version 2 bundle, where every favourite is the original profile's. */
+    val profiles: List<SetupProfile> = emptyList(),
 ) {
     override fun toString() =
-        "SetupBundle(version=$version, playlists=${playlists.size}, favourites=${favourites.size}, skippedFiles=$skippedFiles)" // not UI text
+        "SetupBundle(version=$version, playlists=${playlists.size}, favourites=${favourites.size}, profiles=${profiles.size}, skippedFiles=$skippedFiles)" // not UI text
 
     companion object {
-        const val VERSION = 2
+        /** The version written. */
+        const val VERSION = 3
+
+        /** The oldest version still read: it has no profiles. */
+        const val MIN_VERSION = 2
     }
 }
 
@@ -178,9 +187,17 @@ data class SetupShowLock(val showKey: String) {
     override fun toString() = "SetupShowLock(<hidden>)"
 }
 
-/** A favourite: [playlist] is a position in [SetupBundle.playlists]. */
-data class SetupFavourite(val playlist: Int, val key: String, val addedAtMs: Long) {
+/**
+ * A favourite: [playlist] is a position in [SetupBundle.playlists]; [profile] is the id of the profile that holds it
+ * (the original profile in a bundle that predates profiles).
+ */
+data class SetupFavourite(val playlist: Int, val key: String, val addedAtMs: Long, val profile: String = ProfileId.MAIN.value) {
     override fun toString() = "SetupFavourite(playlist=$playlist)"
+}
+
+/** A live profile as copied: its id, name (null for the original before it was renamed), colour and Kids flag. Names are the user's data: [toString] shows the flag only. */
+data class SetupProfile(val id: String, val name: String?, val colour: Int, val kids: Boolean) {
+    override fun toString() = "SetupProfile(kids=$kids)"
 }
 
 /**
@@ -379,7 +396,7 @@ internal object SetupFields {
     )
 
     /** This TV's identity and personal state, and the USB folder (a device-specific address). */
-    val APP_NOT_COPIED = setOf("lastGuideScope", "castAllowJoin", "castTvName", "onboardingSkipped", "usbTreeUri", "askedNotifications", "openOnBoot", "openOnWake")
+    val APP_NOT_COPIED = setOf("lastGuideScope", "activeProfile", "kidsAtExit", "profilesHintShown", "castAllowJoin", "castTvName", "onboardingSkipped", "usbTreeUri", "askedNotifications", "openOnBoot", "openOnWake")
 
     /** Whether this TV keeps favourites and My list in step with its linked TVs is each TV's own choice. */
     val LINK_NOT_COPIED = setOf("syncEnabled")
@@ -437,6 +454,14 @@ internal object SetupFields {
     val SHOW_PREFS_COPIED = setOf("playlistId", "showKey", "locked")
 
     val PARENTAL_COPIED = setOf("pinHash", "pinSalt", "unlockMinutes", "settingsLock")
+
+    /** A profile travels as its identity and look; the stamps, the creation time and the merge pointer are this TV's bookkeeping. */
+    val PROFILE_COPIED = setOf("id", "name", "colour", "kids")
+    val PROFILE_NOT_COPIED = setOf("deleted", "stamp", "stampNode", "createdAt", "mergedInto")
+
+    /** A favourite's place is its order on the wire. Progress, My list, dismissals and history are not copied. */
+    val FAVOURITE_COPIED = setOf("playlistId", "channelKey", "profileId", "addedAt")
+    val FAVOURITE_NOT_COPIED = setOf("position")
 }
 
 /**
@@ -487,6 +512,17 @@ object SetupJson {
             w.name("playlist").value(f.playlist.toLong())
             w.name("key").value(f.key)
             w.name("addedAt").value(f.addedAtMs)
+            w.name("profile").value(f.profile)
+            w.endObject()
+        }
+        w.endArray()
+        w.name("profiles").beginArray()
+        b.profiles.forEach { p ->
+            w.beginObject()
+            w.name("id").value(p.id)
+            w.name("name").value(p.name)
+            w.name("colour").value(p.colour.toLong())
+            w.name("kids").value(p.kids)
             w.endObject()
         }
         w.endArray()
@@ -542,7 +578,7 @@ object SetupJson {
      * [maxTotalFileBytes] with the earlier ones, is dropped as it is written and its playlist is
      * left out and counted in [SetupBundle.skippedFiles].
      *
-     * Null on garbage, a missing or malformed field, or a version other than [SetupBundle.VERSION]
+     * Null on garbage, a missing or malformed field, or a version outside [SetupBundle.MIN_VERSION]..[SetupBundle.VERSION]
      * (checked first, before anything else is read). On null every staged temp is gone.
      */
     fun decode(
@@ -571,7 +607,7 @@ object SetupJson {
     internal sealed interface BundleRead {
         data class Ok(val bundle: SetupBundle) : BundleRead
 
-        /** The bundle's first key is a numeric version other than [SetupBundle.VERSION]; nothing after it was read. */
+        /** The bundle's first key is a numeric version outside the readable range; nothing after it was read. */
         data class OtherVersion(val version: Long) : BundleRead
 
         data object Malformed : BundleRead
@@ -627,8 +663,17 @@ object SetupJson {
         )
     }
 
+    /**
+     * Leaves out the favourites of a profile the bundle does not list (the original profile when it lists none), so
+     * every favourite names a profile the importer knows what to do with.
+     */
+    private fun SetupBundle.withKnownProfilesOnly(): SetupBundle {
+        val known = if (profiles.isEmpty()) setOf(ProfileId.MAIN.value) else profiles.map { it.id }.toSet()
+        return if (favourites.all { it.profile in known }) this else copy(favourites = favourites.filter { it.profile in known })
+    }
+
     private fun SetupBundle.isConsistent(): Boolean =
-        version == SetupBundle.VERSION &&
+        version in SetupBundle.MIN_VERSION..SetupBundle.VERSION &&
             skippedFiles >= 0 &&
             favourites.all { it.playlist in playlists.indices } &&
             playlists.all { (it.type == PlaylistType.M3U_FILE) == (it.file != null) }
@@ -788,12 +833,13 @@ object SetupJson {
         var settings: SetupSettings? = null
         var playlists: List<SetupPlaylist>? = null
         var favourites: List<SetupFavourite>? = null
+        var profiles: List<SetupProfile?> = emptyList()
         r.beginObject()
         // The version comes first: another version is turned away before anything else is read.
         if (!r.hasNext() || r.nextName() != "version") return BundleRead.Malformed
         if (r.peek() != JsonReader.Token.NUMBER) return BundleRead.Malformed
         val version = r.nextLong()
-        if (version != SetupBundle.VERSION.toLong()) return BundleRead.OtherVersion(version)
+        if (version !in SetupBundle.MIN_VERSION.toLong()..SetupBundle.VERSION.toLong()) return BundleRead.OtherVersion(version)
         while (r.hasNext()) {
             when (r.nextName()) {
                 "version" -> throw JsonDataException("repeated version") // not UI text
@@ -802,18 +848,20 @@ object SetupJson {
                 "settings" -> settings = readSettings(r)
                 "playlists" -> playlists = r.list { readPlaylist(it, d) }
                 "favourites" -> favourites = r.list { readFavourite(it) }
+                "profiles" -> profiles = r.list { readProfile(it) }
                 else -> r.skipValue()
             }
         }
         r.endObject()
         val bundle = SetupBundle(
-            version = SetupBundle.VERSION,
+            version = version.toInt(),
             fromName = fromName ?: return BundleRead.Malformed,
             playlists = playlists ?: return BundleRead.Malformed,
             favourites = favourites ?: return BundleRead.Malformed,
             settings = settings ?: return BundleRead.Malformed,
             skippedFiles = skipped,
-        ).withoutDropped()
+            profiles = profiles.filterNotNull().distinctBy { it.id },
+        ).withKnownProfilesOnly().withoutDropped()
         return if (bundle.isConsistent()) BundleRead.Ok(bundle) else BundleRead.Malformed
     }
 
@@ -1054,7 +1102,20 @@ object SetupJson {
             playlist = v.int("playlist") ?: throw JsonDataException("no playlist"), // not UI text
             key = v.string("key") ?: throw JsonDataException("no key"), // not UI text
             addedAtMs = v.long("addedAt") ?: 0,
+            // A missing profile is the original one's; an id that is not valid never matches a listed profile.
+            profile = v.string("profile")?.let { ProfileId.parse(it)?.value ?: "" } ?: ProfileId.MAIN.value,
         )
+    }
+
+    /** A profile record that is not usable (a bad id, name or colour) is null: it is left out and the bundle still reads. */
+    private fun readProfile(r: JsonReader): SetupProfile? {
+        val v = r.fields()
+        val id = v.string("id")?.let(ProfileId::parse) ?: return null
+        // The length in characters is checked where the profile is stored; here only what keeps a message bounded.
+        val clean = v.string("name")?.trim()?.also { if (it.isEmpty() || it.length > ProfileName.MAX_UNITS) return null }
+        if (clean == null && id != ProfileId.MAIN) return null
+        val colour = v.int("colour")?.takeIf { it in ProfileRepository.COLOURS } ?: return null
+        return SetupProfile(id.value, clean, colour, v.bool("kids") ?: false)
     }
 
     private fun <T> JsonReader.list(item: (JsonReader) -> T): List<T> {

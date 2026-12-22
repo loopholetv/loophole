@@ -12,6 +12,7 @@ import io.github.loopholetv.data.db.addPlaylist
 import io.github.loopholetv.data.db.addXtreamPlaylist
 import io.github.loopholetv.data.db.inMemoryDb
 import io.github.loopholetv.data.db.matchTitle
+import io.github.loopholetv.data.profile.ProfileId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -57,7 +58,7 @@ class VodLibraryRepositoryTest {
     )
 
     private suspend fun watch(n: Int, positionMs: Long, lastWatched: Long, watched: Boolean = false, durationMs: Long? = 120_000) =
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.EPISODE, p, "e$n", positionMs, durationMs, watched, at(lastWatched)))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.EPISODE, p, "e$n", positionMs, durationMs, watched, at(lastWatched)))
 
     private suspend fun film(key: String) = db.vodWriteDao().upsertFilms(
         listOf(FilmEntity(p, key, key, "C", null, "http://s.test/$key.mp4", null, null, null, 0, at(0))),
@@ -68,7 +69,7 @@ class VodLibraryRepositoryTest {
         watch(1, 0, 100, watched = true)
         db.matchTitle(p, TitleKind.SHOW, "s", 1396, "Breaking Bad", posterPath = "/bb.jpg", badge = "4K")
 
-        val card = library.continueShows().first().single()
+        val card = library.continueShows(ProfileId.MAIN).first().single()
         assertEquals("Breaking Bad", card.title)
         assertEquals("https://image.tmdb.org/t/p/w342/bb.jpg", card.logo)
         assertEquals("4K", card.badge)
@@ -77,10 +78,10 @@ class VodLibraryRepositoryTest {
 
     @Test fun continueFilmCardUsesDisplayTitle() = runTest {
         film("f")
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.MOVIE, p, "f", 60_000, 120_000, false, at(5)))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, p, "f", 60_000, 120_000, false, at(5)))
         db.matchTitle(p, TitleKind.FILM, "f", 949, "Heat", posterPath = "/h.jpg", badge = "HD")
 
-        val card = library.continueFilms().first().single()
+        val card = library.continueFilms(ProfileId.MAIN).first().single()
         assertEquals("Heat", card.title)
         assertEquals("https://image.tmdb.org/t/p/w342/h.jpg", card.logo)
         assertEquals("HD", card.badge)
@@ -90,7 +91,7 @@ class VodLibraryRepositoryTest {
         show(); episodes("s", 1, 2, 3)
         watch(1, 0, 100, watched = true)
 
-        val next = library.continueShows().first().single()
+        val next = library.continueShows(ProfileId.MAIN).first().single()
         assertEquals("Show s", next.title)
         assertEquals("s", next.key)
         assertEquals("http://logo.test/s.png", next.logo)
@@ -100,7 +101,7 @@ class VodLibraryRepositoryTest {
         assertEquals(0L, next.startMs)
 
         watch(2, 60_000, 200)
-        val resumed = library.continueShows().first().single()
+        val resumed = library.continueShows(ProfileId.MAIN).first().single()
         assertEquals(VodRef(VodKind.EPISODE, p, "e2"), resumed.play)
         assertEquals(0.5f, resumed.fraction)
         assertEquals(60_000L, resumed.startMs)
@@ -110,38 +111,38 @@ class VodLibraryRepositoryTest {
         show(); episodes("s", 1, 2)
         watch(1, 0, 100, watched = true)
         watch(2, 0, 200, watched = true)
-        assertEquals(emptyList<ContinueCard>(), library.continueShows().first())
+        assertEquals(emptyList<ContinueCard>(), library.continueShows(ProfileId.MAIN).first())
     }
 
     @Test fun continueShowsDismissalClearsOnNewPlay() = runTest {
         show(); episodes("s", 1, 2, 3)
         watch(1, 0, 100, watched = true)
         nowMs = 150
-        library.dismissContinue(TitleKind.SHOW, p, "s")
-        assertEquals(emptyList<ContinueCard>(), library.continueShows().first())
+        library.dismissContinue(ProfileId.MAIN, TitleKind.SHOW, p, "s")
+        assertEquals(emptyList<ContinueCard>(), library.continueShows(ProfileId.MAIN).first())
 
         watch(2, 0, 300, watched = true)
-        assertEquals("S1 E3", library.continueShows().first().single().caption)
+        assertEquals("S1 E3", library.continueShows(ProfileId.MAIN).first().single().caption)
     }
 
     @Test fun continueShowsFollowsRefreshThatRemovesNextEpisode() = runTest {
         show(); episodes("s", 1, 2, 3, 4, 5)
         watch(3, 0, 100, watched = true)
-        assertEquals("S1 E4", library.continueShows().first().single().caption)
+        assertEquals("S1 E4", library.continueShows(ProfileId.MAIN).first().single().caption)
 
         db.vodWriteDao().deleteEpisodes(p, listOf("e4"))
-        assertEquals(VodRef(VodKind.EPISODE, p, "e5"), library.continueShows().first().single().play)
+        assertEquals(VodRef(VodKind.EPISODE, p, "e5"), library.continueShows(ProfileId.MAIN).first().single().play)
 
         db.vodWriteDao().deleteShows(p)
         db.vodWriteDao().deleteEpisodes(p, listOf("e1", "e2", "e3", "e5"))
-        assertEquals(emptyList<ContinueCard>(), library.continueShows().first())
+        assertEquals(emptyList<ContinueCard>(), library.continueShows(ProfileId.MAIN).first())
     }
 
     @Test fun continueShowsUpdatesLiveWhenTargetEpisodeIsHidden() = runTest {
         show(); episodes("s", 1, 2, 3)
         watch(1, 0, 100, watched = true)
         val first = CompletableDeferred<Unit>()
-        val emissions = async(Dispatchers.Default) { library.continueShows().onEach { first.complete(Unit) }.take(2).toList() }
+        val emissions = async(Dispatchers.Default) { library.continueShows(ProfileId.MAIN).onEach { first.complete(Unit) }.take(2).toList() }
         withContext(Dispatchers.Default) { withTimeout(5_000) { first.await() } }
 
         db.channelPrefsDao().upsert(ChannelPrefsEntity(p, "e2", hidden = true))
@@ -152,8 +153,8 @@ class VodLibraryRepositoryTest {
 
     @Test fun continueFilmsCarryProgress() = runTest {
         film("f")
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.MOVIE, p, "f", 30_000, 120_000, false, at(5)))
-        val card = library.continueFilms().first().single()
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, p, "f", 30_000, 120_000, false, at(5)))
+        val card = library.continueFilms(ProfileId.MAIN).first().single()
         assertEquals(VodRef(VodKind.MOVIE, p, "f"), card.play)
         assertEquals(0.25f, card.fraction)
         assertEquals(30_000L, card.startMs)
@@ -162,20 +163,20 @@ class VodLibraryRepositoryTest {
 
     @Test fun myListToggleAndOrder() = runTest {
         film("a"); film("b")
-        assertEquals(false, library.inMyList(TitleKind.FILM, p, "a").first())
+        assertEquals(false, library.inMyList(ProfileId.MAIN, TitleKind.FILM, p, "a").first())
 
         nowMs = 10
-        library.setInMyList(TitleKind.FILM, p, "a", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, p, "a", true)
         nowMs = 20
-        library.setInMyList(TitleKind.FILM, p, "b", true)
-        assertEquals(listOf("b", "a"), library.myListFilms().first().map { it.key })
-        assertEquals(true, library.inMyList(TitleKind.FILM, p, "a").first())
-        assertEquals(setOf(KeyRef(p, "a"), KeyRef(p, "b")), library.myListKeys(TitleKind.FILM).first())
-        assertEquals(emptySet<KeyRef>(), library.myListKeys(TitleKind.SHOW).first())
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, p, "b", true)
+        assertEquals(listOf("b", "a"), library.myListFilms(ProfileId.MAIN).first().map { it.key })
+        assertEquals(true, library.inMyList(ProfileId.MAIN, TitleKind.FILM, p, "a").first())
+        assertEquals(setOf(KeyRef(p, "a"), KeyRef(p, "b")), library.myListKeys(ProfileId.MAIN, TitleKind.FILM).first())
+        assertEquals(emptySet<KeyRef>(), library.myListKeys(ProfileId.MAIN, TitleKind.SHOW).first())
 
-        library.setInMyList(TitleKind.FILM, p, "b", false)
-        assertEquals(listOf("a"), library.myListFilms().first().map { it.key })
-        assertEquals(false, library.inMyList(TitleKind.FILM, p, "b").first())
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, p, "b", false)
+        assertEquals(listOf("a"), library.myListFilms(ProfileId.MAIN).first().map { it.key })
+        assertEquals(false, library.inMyList(ProfileId.MAIN, TitleKind.FILM, p, "b").first())
     }
 
     private fun stamping(): VodLibraryRepository {
@@ -185,29 +186,29 @@ class VodLibraryRepositoryTest {
         ) { at(nowMs) }
     }
 
-    private suspend fun markOf(playlist: Long, kind: io.github.loopholetv.sync.SyncKind, key: String) =
-        db.syncMarkDao().get(kind, io.github.loopholetv.sync.syncTag(db.playlistDao().byId(playlist)!!)!!, key)
+    private suspend fun markOf(playlist: Long, kind: io.github.loopholetv.sync.SyncKind, key: String, profile: String = "main") =
+        db.syncMarkDao().get(io.github.loopholetv.sync.MarkKey(kind, profile, io.github.loopholetv.sync.syncTag(db.playlistDao().byId(playlist)!!)!!, key))
 
     @Test fun addThenRemoveLeavesATombstone() = runTest {
         val x = db.addXtreamPlaylist()
         val lib = stamping()
-        lib.setInMyList(TitleKind.FILM, x, "f", true)
+        lib.setInMyList(ProfileId.MAIN, TitleKind.FILM, x, "f", true)
         val first = markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "f")!!
         assertEquals(true, first.present)
 
-        lib.setInMyList(TitleKind.FILM, x, "f", false)
+        lib.setInMyList(ProfileId.MAIN, TitleKind.FILM, x, "f", false)
         val second = markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "f")!!
         assertEquals(false, second.present)
         assertEquals(true, second.stamp > first.stamp)
-        assertEquals(false, lib.inMyList(TitleKind.FILM, x, "f").first())
+        assertEquals(false, lib.inMyList(ProfileId.MAIN, TitleKind.FILM, x, "f").first())
     }
 
     @Test fun myListFilmAndShowAreSeparateKinds() = runTest {
         val x = db.addXtreamPlaylist()
         val lib = stamping()
-        lib.setInMyList(TitleKind.FILM, x, "same", true)
-        lib.setInMyList(TitleKind.SHOW, x, "same", true)
-        lib.setInMyList(TitleKind.SHOW, x, "same", false)
+        lib.setInMyList(ProfileId.MAIN, TitleKind.FILM, x, "same", true)
+        lib.setInMyList(ProfileId.MAIN, TitleKind.SHOW, x, "same", true)
+        lib.setInMyList(ProfileId.MAIN, TitleKind.SHOW, x, "same", false)
 
         assertEquals(true, markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "same")!!.present)
         assertEquals(false, markOf(x, io.github.loopholetv.sync.SyncKind.MY_SHOW, "same")!!.present)
@@ -218,7 +219,7 @@ class VodLibraryRepositoryTest {
         db.vodWriteDao().upsertFilms(
             listOf(FilmEntity(x, "f", "A Film", "Drama", null, "http://s.test/f", null, null, "tt1", 0, at(0), providerYear = 1999)),
         )
-        stamping().setInMyList(TitleKind.FILM, x, "f", true)
+        stamping().setInMyList(ProfileId.MAIN, TitleKind.FILM, x, "f", true)
 
         val m = markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "f")!!
         assertEquals("A Film", m.name)
@@ -231,13 +232,59 @@ class VodLibraryRepositoryTest {
         val x = db.addXtreamPlaylist()
         val lib = stamping()
         nowMs = 10
-        lib.setInMyList(TitleKind.FILM, x, "a", true)
-        lib.setInMyList(TitleKind.SHOW, x, "b", true)
-        lib.setInMyList(TitleKind.FILM, x, "a", false)
+        lib.setInMyList(ProfileId.MAIN, TitleKind.FILM, x, "a", true)
+        lib.setInMyList(ProfileId.MAIN, TitleKind.SHOW, x, "b", true)
+        lib.setInMyList(ProfileId.MAIN, TitleKind.FILM, x, "a", false)
 
-        assertEquals(setOf(KeyRef(x, "b")), lib.myListKeys(TitleKind.SHOW).first())
-        assertEquals(emptySet<KeyRef>(), lib.myListKeys(TitleKind.FILM).first())
+        assertEquals(setOf(KeyRef(x, "b")), lib.myListKeys(ProfileId.MAIN, TitleKind.SHOW).first())
+        assertEquals(emptySet<KeyRef>(), lib.myListKeys(ProfileId.MAIN, TitleKind.FILM).first())
         assertEquals(false, markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "a")!!.present)
         assertEquals(true, markOf(x, io.github.loopholetv.sync.SyncKind.MY_SHOW, "b")!!.present)
     }
+
+    private val other = ProfileId.parse("0123456789abcdef")!!
+
+    @Test fun repositoriesTakeTheProfileGiven() = runTest {
+        film("a"); film("b")
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, p, "a", true)
+        library.setInMyList(other, TitleKind.FILM, p, "b", true)
+        assertEquals(listOf("a"), library.myListFilms(ProfileId.MAIN).first().map { it.key })
+        assertEquals(listOf("b"), library.myListFilms(other).first().map { it.key })
+        assertEquals(setOf(KeyRef(p, "b")), library.myListKeys(other, TitleKind.FILM).first())
+
+        db.vodProgressDao().upsert(VodProgressEntity(other.value, VodKind.MOVIE, p, "b", 60_000, 120_000, false, at(10)))
+        assertEquals(listOf("b"), library.continueFilms(other).first().map { it.key })
+        assertEquals(emptyList<String>(), library.continueFilms(ProfileId.MAIN).first().map { it.key })
+        library.dismissContinue(other, TitleKind.FILM, p, "b")
+        assertEquals(emptyList<String>(), library.continueFilms(other).first().map { it.key })
+    }
+
+    @Test fun aWriteForAnotherProfileStampsTheMarkUnderThatProfileOnly() = runTest {
+        val x = db.addXtreamPlaylist()
+        val lib = stamping()
+        lib.setInMyList(other, TitleKind.FILM, x, "f", true)
+        assertNull("the original profile has no mark for it", markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "f"))
+        assertEquals(true, markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "f", other.value)!!.present)
+        lib.setInMyList(ProfileId.MAIN, TitleKind.FILM, x, "g", true)
+        assertEquals(true, markOf(x, io.github.loopholetv.sync.SyncKind.MY_FILM, "g")!!.present)
+        assertEquals(listOf(KeyRef(x, "f")), lib.myListKeys(other, TitleKind.FILM).first().toList())
+    }
+
+    @Test fun continueShowsAndEpisodeProgressArePerProfile() = runTest {
+        show(); episodes("s", 1, 2)
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.EPISODE, p, "e1", 0, 120_000, true, at(100)))
+        db.vodProgressDao().upsert(VodProgressEntity(other.value, VodKind.EPISODE, p, "e1", 30_000, 120_000, false, at(120)))
+
+        assertEquals(VodRef(VodKind.EPISODE, p, "e2"), library.continueShows(ProfileId.MAIN).first().single().play)
+        assertEquals(VodRef(VodKind.EPISODE, p, "e1"), library.continueShows(other).first().single().play)
+        assertEquals(setOf("e1"), progress().observeEpisodes(ProfileId.MAIN, p, "s").first().keys)
+        assertEquals(30_000L, progress().observeEpisodes(other, p, "s").first().getValue("e1").positionMs)
+
+        // A show dismissal in one profile leaves the other's row.
+        library.dismissContinue(ProfileId.MAIN, TitleKind.SHOW, p, "s")
+        assertEquals(emptyList<ContinueCard>(), library.continueShows(ProfileId.MAIN).first())
+        assertEquals(1, library.continueShows(other).first().size)
+    }
+
+    private fun progress() = io.github.loopholetv.data.vod.VodProgressRepository(db.vodProgressDao()) { at(nowMs) }
 }

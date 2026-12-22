@@ -74,20 +74,29 @@ class TranslationsTest {
 
     @Test fun polishTurkishArabicHaveTheMultiviewStrings() = assertEquals("", newTextProblems(MULTIVIEW, "pl", "tr", "ar").joinToString("\n"))
 
+    @Test fun spanishPortugueseItalianHaveTheProfileStrings() = assertEquals("", newTextProblems(PROFILES, "es", "pt", "it").joinToString("\n"))
+
+    @Test fun frenchGermanDutchHaveTheProfileStrings() = assertEquals("", newTextProblems(PROFILES, "fr", "de", "nl").joinToString("\n"))
+
+    @Test fun polishTurkishArabicHaveTheProfileStrings() = assertEquals("", newTextProblems(PROFILES, "pl", "tr", "ar").joinToString("\n"))
+
     @Test fun allNineLanguagesCompleteNoPendingNames() {
         assertComplete(*LANGUAGES.toTypedArray())
         assertEquals(emptySet<String>(), TranslationExceptions.PENDING_TRANSLATION)
-        assertEquals("", newTextProblems(LINKED_TVS_AND_PAUSE_LIVE + MULTIVIEW, *LANGUAGES.toTypedArray()).joinToString("\n"))
+        assertEquals("", newTextProblems(LINKED_TVS_AND_PAUSE_LIVE + MULTIVIEW + PROFILES, *LANGUAGES.toTypedArray()).joinToString("\n"))
     }
 
     @Test fun pendingListHoldsOnlyRealEnglishNames() {
+        val main = StringsXml.parse(StringsXml.file()).let { it.strings.keys + it.plurals.keys }
         val listed = TranslationExceptions.PENDING_TRANSLATION
         assertEquals("listed but not in English", emptySet<String>(), listed - english.strings.keys - english.plurals.keys)
+        assertEquals("listed but already in strings.xml", emptySet<String>(), listed.intersect(main))
     }
 
     @Test fun pendingListIsEmptyForTheRelease() {
         assertEquals(emptySet<String>(), TranslationExceptions.PENDING_TRANSLATION)
-        assertTrue("English has one file", !StringsXml.file("values", "strings_pending.xml").isFile)
+        val otherFiles = StringsXml.file().parentFile.listFiles().orEmpty().map { it.name }.filter { it.startsWith("strings") && it != "strings.xml" }
+        assertEquals("English has one file", emptyList<String>(), otherFiles)
     }
 
     @Test fun spanishPortugueseItalianArePresent() = assertComplete("es", "pt", "it")
@@ -245,7 +254,7 @@ class TranslationsTest {
         val marker = "<!-- Multiview -->"
         val xml = StringsXml.file().readText()
         assertTrue("the Multiview section is missing", marker in xml)
-        val section = "<resources>" + xml.substringAfter(marker)
+        val section = "<resources>" + xml.substringAfter(marker).substringBefore("<!-- Profiles -->") + "</resources>"
         val rest = xml.substringBefore(marker) + "</resources>"
         val main = StringsXml.file().parentFile.parentFile.parentFile
         val sources = File(main, "java").walkTopDown().filter { it.extension == "kt" }.joinToString("\n") { it.readText() }
@@ -278,6 +287,73 @@ class TranslationsTest {
         assertTrue(problems("""<string name="multiview_ok">Same</string><string name="multiview_other">Same</string>""").any { "two names" in it })
         assertTrue(problems("""<string name="multiview_ok">Close this window</string>""").any { "not the feature's word" in it })
         assertTrue(problems("""<string name="multiview_ok">Leave multiview</string>""").any { "as a name" in it })
+    }
+
+    /**
+     * The rules the English texts of profiles follow: the `profile_` or `kids_` prefix, plurals for
+     * counts, the name's suffix for buttons and short values, plain text, positional placeholders,
+     * every name used, one wording per meaning (no text repeated, here or in strings.xml) and no
+     * name in two files.
+     */
+    private fun profileRuleProblems(pendingXml: String, mainXml: String, sources: String): List<String> = buildList {
+        val raw = StringsXml.rawTexts(pendingXml)
+        val names = Regex("""<(?:string|plurals) name="([^"]+)"""").findAll(pendingXml).map { it.groupValues[1] }.toList()
+        val mainNames = Regex("""<(?:string|plurals) name="([^"]+)"""").findAll(mainXml).map { it.groupValues[1] }.toSet()
+        val mainTexts = StringsXml.rawTexts(mainXml).values.map { it.trim() }.toSet()
+        for (name in names.groupBy { it }.filterValues { it.size > 1 }.keys) add("$name appears twice")
+        for (name in names.filter { it in mainNames }) add("$name is in both English files")
+        for (name in names) {
+            if (!name.startsWith("profile_") && !name.startsWith("kids_")) add("$name has no area prefix")
+            if (!Regex("""R\.(string|plurals)\.$name\b""").containsMatchIn(sources)) add("$name is not used in src/main")
+            for (word in listOf("action", "tab", "value")) {
+                if (Regex("""(^|_)$word(_|${'$'})""").containsMatchIn(name) && !name.endsWith("_$word")) add("$name has `$word` inside, not at the end")
+            }
+        }
+        if (Regex("""<(?:string|item)[^>]*>[^<]*<(?!/)""").containsMatchIn(pendingXml) || "CDATA" in pendingXml) add("markup inside a text")
+        for ((text, entries) in raw.entries.groupBy { it.value.trim() }) {
+            if (entries.size > 1) add("one text, two names: ${entries.joinToString { it.key }}")
+            if (text in mainTexts && entries.none { it.key in SAME_TEXT_OTHER_MEANING }) add("${entries.first().key} repeats a text of strings.xml")
+        }
+        for ((key, text) in raw) {
+            val name = key.substringBefore('/')
+            val isPlural = '/' in key
+            if (!isPlural && Regex("""%\d+\${'$'}\d*d""").containsMatchIn(text)) add("$name counts but is not a plural")
+            if (isPlural && key.endsWith("/other") && !Regex("""%\d+\${'$'}d""").containsMatchIn(text)) add("$name has no count in its other form")
+            if (Regex("""%(?!\d+\${'$'}[sd]|%)""").containsMatchIn(text)) add("$name has a placeholder without a position")
+            if ('<' in text || '>' in text || '&' in text) add("$name has markup characters")
+        }
+    }
+
+    @Test fun newProfileStringsFollowTheRules() {
+        val marker = "<!-- Profiles -->"
+        val xml = StringsXml.file().readText()
+        assertTrue("the Profiles section is missing", marker in xml)
+        val section = "<resources>" + xml.substringAfter(marker)
+        val rest = xml.substringBefore(marker) + "</resources>"
+        val main = StringsXml.file().parentFile.parentFile.parentFile
+        val sources = File(main, "java").walkTopDown().filter { it.extension == "kt" }.joinToString("\n") { it.readText() }
+        val problems = profileRuleProblems(section, rest, sources)
+        assertEquals("", problems.joinToString("\n"))
+        val names = StringsXml.parse(section).let { it.strings.keys + it.plurals.keys }
+        assertEquals("the Profiles section holds every name of PROFILES", PROFILES, names)
+    }
+
+    @Test fun profileRulesCatchEachFault() {
+        fun problems(vararg items: String) = profileRuleProblems(
+            "<resources>${items.joinToString("")}</resources>",
+            "<resources><string name=\"common_name\">Name</string></resources>",
+            "R.string.profile_ok R.string.kids_ok R.string.profile_other",
+        )
+        assertEquals(emptyList<String>(), problems("""<string name="profile_ok">Switch</string>""", """<string name="kids_ok">Kids</string>"""))
+        assertTrue(problems("""<string name="odd_ok">x</string>""").any { "area prefix" in it })
+        assertTrue(problems("""<string name="profile_unused">x</string>""").any { "not used" in it })
+        assertTrue(problems("""<string name="profile_ok">%1${'$'}d tries</string>""").any { "not a plural" in it })
+        assertTrue(problems("""<string name="profile_ok">%s</string>""").any { "without a position" in it })
+        assertTrue(problems("""<string name="profile_ok_action_x">x</string>""").any { "inside" in it })
+        assertTrue(problems("""<string name="profile_ok"><b>x</b></string>""").any { "markup" in it })
+        assertTrue(problems("""<string name="profile_ok">Name</string>""").any { "repeats a text" in it })
+        assertTrue(problems("""<string name="profile_ok">Same</string><string name="profile_other">Same</string>""").any { "two names" in it })
+        assertTrue(problems("""<string name="common_name">x</string>""").any { "both English files" in it })
     }
 
     @Test fun englishRulesCatchEachFault() {
@@ -451,6 +527,9 @@ class TranslationsTest {
 
     private companion object {
         /** Where the English texts of linked TVs and pause live begin in `values/strings.xml`. */
+        /** Same words as a text of strings.xml but another meaning (the colour of an avatar, not of the video), so it keeps its own name. */
+        val SAME_TEXT_OTHER_MEANING = setOf("profile_colour_label")
+
         const val NEW_TEXTS_START = "<!-- Linked TVs -->"
 
         /** The texts of linked TVs and pause live, which every language translates. */
@@ -514,6 +593,44 @@ class TranslationsTest {
             "pause_unavailable_value",
             "pause_off_value",
             "pause_behind_live",
+        )
+
+        /** The texts of profiles, which every language translates. */
+        val PROFILES: Set<String> = setOf(
+            "profile_picker_title",
+            "profile_main_name",
+            "profile_avatar_description",
+            "profile_colour_0_value",
+            "profile_colour_1_value",
+            "profile_colour_2_value",
+            "profile_colour_3_value",
+            "profile_colour_4_value",
+            "profile_colour_6_value",
+            "profile_colour_7_value",
+            "profile_name_duplicate_value",
+            "profile_this_profile_value",
+            "profile_switch_action",
+            "profile_leave_kids_prompt",
+            "profile_peer_update_line",
+            "kids_settings_unavailable_message",
+            "kids_no_playlist_hint",
+            "profile_settings_title",
+            "profile_add_action",
+            "profile_add_limit_value",
+            "profile_colour_label",
+            "profile_kids_label",
+            "profile_kids_hint",
+            "profile_kids_needs_pin_value",
+            "profile_kids_set_pin_first_value",
+            "profile_kids_last_nonkids_value",
+            "profile_delete_action",
+            "profile_delete_confirm",
+            "profile_first_hint",
+            "profile_name_taken_value",
+            "profile_name_invalid_value",
+            "profile_name_empty_value",
+            "profile_delete_unavailable_value",
+            "profile_name_characters_value",
         )
 
         /** The texts of Multiview, which every language translates. */

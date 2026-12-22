@@ -54,10 +54,10 @@ class XtreamVodDaoTest {
         )
         write.insertShows(listOf(show(playlist, "xs:9", ShowSource.XTREAM), show(playlist, "Show", ShowSource.M3U)))
         dao.upsertProviderDetails(details(playlist, "xm:1"))
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.MOVIE, playlist, "xm:1", 10, 100, false, at(2)))
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.EPISODE, playlist, "xe:5", 10, 100, false, at(2)))
-        db.vodLibraryDao().add(MyListEntity(TitleKind.FILM, playlist, "xm:1", at(3)))
-        db.vodLibraryDao().add(MyListEntity(TitleKind.SHOW, playlist, "xs:9", at(3)))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, playlist, "xm:1", 10, 100, false, at(2)))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.EPISODE, playlist, "xe:5", 10, 100, false, at(2)))
+        db.vodLibraryDao().add(MyListEntity("main", TitleKind.FILM, playlist, "xm:1", at(3)))
+        db.vodLibraryDao().add(MyListEntity("main", TitleKind.SHOW, playlist, "xs:9", at(3)))
     }
 
     private suspend fun keys(table: String, playlist: Long): Set<String> = withContext(Dispatchers.IO) {
@@ -112,21 +112,21 @@ class XtreamVodDaoTest {
         val progress = db.vodProgressDao()
         db.vodWriteDao().insertShows(listOf(show(p, "xs:9", ShowSource.XTREAM), show(other, "Show", ShowSource.M3U)))
         // Old progress whose episode rows aren't stored right now.
-        progress.upsert(VodProgressEntity(VodKind.EPISODE, p, "xe:5", 10, 100, false, at(2)))
-        progress.upsert(VodProgressEntity(VodKind.EPISODE, p, "http://m3u.test/gone.mp4", 10, 100, false, at(2)))
-        progress.upsert(VodProgressEntity(VodKind.MOVIE, p, "xm:1", 10, 100, false, at(2)))
+        progress.upsert(VodProgressEntity("main", VodKind.EPISODE, p, "xe:5", 10, 100, false, at(2)))
+        progress.upsert(VodProgressEntity("main", VodKind.EPISODE, p, "http://m3u.test/gone.mp4", 10, 100, false, at(2)))
+        progress.upsert(VodProgressEntity("main", VodKind.MOVIE, p, "xm:1", 10, 100, false, at(2)))
         // The other playlist has only an M3U show, so its Xtream episode progress isn't protected.
-        progress.upsert(VodProgressEntity(VodKind.EPISODE, other, "xe:6", 10, 100, false, at(2)))
+        progress.upsert(VodProgressEntity("main", VodKind.EPISODE, other, "xe:6", 10, 100, false, at(2)))
 
         progress.deleteOrphans(at(1_000))
 
-        assertNotNull(progress.get(VodKind.EPISODE, p, "xe:5"))
-        assertNull(progress.get(VodKind.EPISODE, p, "http://m3u.test/gone.mp4"))
-        assertNull(progress.get(VodKind.MOVIE, p, "xm:1"))
-        assertNull(progress.get(VodKind.EPISODE, other, "xe:6"))
+        assertNotNull(progress.get("main", VodKind.EPISODE, p, "xe:5"))
+        assertNull(progress.get("main", VodKind.EPISODE, p, "http://m3u.test/gone.mp4"))
+        assertNull(progress.get("main", VodKind.MOVIE, p, "xm:1"))
+        assertNull(progress.get("main", VodKind.EPISODE, other, "xe:6"))
 
         dao.removeAll(p)
         progress.deleteOrphans(at(1_000))
-        assertNull(progress.get(VodKind.EPISODE, p, "xe:5"))
+        assertNull(progress.get("main", VodKind.EPISODE, p, "xe:5"))
     }
 }

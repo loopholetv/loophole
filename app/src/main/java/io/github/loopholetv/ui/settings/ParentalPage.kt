@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,7 @@ import io.github.loopholetv.data.settings.SettingsLock
 import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.data.settings.UNLOCK_CHOICES
 import io.github.loopholetv.ui.parental.LocalPinPrompter
+import io.github.loopholetv.ui.profile.LocalProfileKids
 import io.github.loopholetv.ui.parental.PinPurpose
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.launch
@@ -35,13 +37,14 @@ internal const val PIN_KEY = "pin"
 internal const val TURN_OFF_KEY = "turnOff"
 
 /**
- * Whether opening [page] asks for the PIN. Never without a PIN. Parental controls always asks; the
+ * Whether opening [page] asks for the PIN. Never without a PIN. Parental controls and Profiles always ask; the
  * Settings lock adds every page ([SettingsLock.ALL]) or the playlist and guide pages ([SettingsLock.PLAYLISTS_EPG]).
  */
 fun needsPin(page: SettingsPage, lock: SettingsLock, hasPin: Boolean): Boolean {
     if (!hasPin) return false
     return when (page) {
-        SettingsPage.Parental -> true
+        // The profiles pages hold the Kids switches and the deletes: whoever opens them proves the PIN, in any profile.
+        SettingsPage.Parental, SettingsPage.Profiles, is SettingsPage.Profile -> true
         is SettingsPage.Playlist, is SettingsPage.Editor, SettingsPage.Playlists, SettingsPage.Epg ->
             lock != SettingsLock.OFF
         else -> lock == SettingsLock.ALL
@@ -141,6 +144,15 @@ fun ParentalPage(
 @Composable
 fun SettingsLockGate(page: SettingsPage, onDenied: () -> Unit, content: @Composable () -> Unit) {
     val context = LocalContext.current
+    // A Kids profile has no Settings, whatever the Settings lock says: it is told once and sent back.
+    if (LocalProfileKids.current) {
+        val message = stringResource(R.string.kids_settings_unavailable_message)
+        LaunchedEffect(Unit) {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            onDenied()
+        }
+        return
+    }
     val prompter = LocalPinPrompter.current
     PinGate(
         page = page,

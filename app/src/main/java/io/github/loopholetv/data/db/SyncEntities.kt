@@ -6,8 +6,8 @@ import androidx.room.Index
 import io.github.loopholetv.sync.SyncKind
 
 /**
- * Whether one item is present or removed, with the stamp of the change and the TV that made it. Keyed by the
- * playlist's identity tag and the item's key, not by local ids, so it means the same on every TV. No foreign
+ * Whether one item is present or removed for one profile, with the stamp of the change and the TV that made it.
+ * Keyed by the profile, the playlist's identity tag and the item's key, not by local ids, so it means the same on every TV. No foreign
  * key: a mark outlives its row. The hints help another TV find the same item when its keys differ.
  *
  * [seq] is local: it grows on every insert or winning update on this TV and is never sent. Peers keep a
@@ -15,11 +15,13 @@ import io.github.loopholetv.sync.SyncKind
  */
 @Entity(
     tableName = "sync_marks",
-    primaryKeys = ["kind", "tag", "itemKey"],
+    primaryKeys = ["kind", "profileId", "tag", "itemKey"],
     indices = [Index("stamp"), Index("seq")],
 )
 data class SyncMarkEntity(
     val kind: SyncKind,
+    /** The profile the item is marked for; a mark from a TV that sends none is for the original profile, `main`. */
+    val profileId: String,
     val tag: String,
     val itemKey: String,
     val present: Boolean,
@@ -33,6 +35,6 @@ data class SyncMarkEntity(
     /** Set on a mark from another TV that matched no local item yet: it is tried again after each playlist update. */
     @ColumnInfo(defaultValue = "0") val unresolved: Boolean = false,
 ) {
-    /** Keys, tags and names are the user's data: only the kind and the state are shown. */
+    /** Keys, tags, names and profiles are the user's data: only the kind and the state are shown. */
     override fun toString() = "SyncMarkEntity(kind=$kind, present=$present)"
 }

@@ -4,7 +4,9 @@ import io.github.loopholetv.data.db.ChannelPrefsEntity
 import io.github.loopholetv.data.db.GroupPrefsEntity
 import io.github.loopholetv.data.db.GroupSort
 import io.github.loopholetv.data.db.PlaylistEntity
+import io.github.loopholetv.data.db.FavouriteEntity
 import io.github.loopholetv.data.db.PlaylistType
+import io.github.loopholetv.data.db.ProfileEntity
 import io.github.loopholetv.data.db.ShowPrefsEntity
 import io.github.loopholetv.data.settings.AppLanguage
 import io.github.loopholetv.data.settings.AppSettings
@@ -153,14 +155,14 @@ class SetupBundleTest {
     @Test
     fun versionIsCheckedBeforeAnythingElse() {
         val json = String(SetupJson.encode(sampleBundle()))
-        assertTrue(json.startsWith("{\"version\":2,"))
+        assertTrue(json.startsWith("{\"version\":3,"))
         // Another version: nothing after the version is read, so no file is staged.
-        assertNull(decode(json.replace("\"version\":2", "\"version\":3").toByteArray()))
+        assertNull(decode(json.replace("\"version\":3", "\"version\":4").toByteArray()))
         // Even when the rest wouldn't parse.
-        assertNull(decode("{\"version\":3,\"playlists\":[[[[".toByteArray()))
+        assertNull(decode("{\"version\":4,\"playlists\":[[[[".toByteArray()))
         assertNull(decode("{\"version\":\"2\"}".toByteArray()))
         // The version must come first.
-        val versionSecond = json.replace("\"version\":2,", "").replace(",\"skippedFiles\"", ",\"version\":2,\"skippedFiles\"")
+        val versionSecond = json.replace("\"version\":3,", "").replace(",\"skippedFiles\"", ",\"version\":3,\"skippedFiles\"")
         assertNull(decode(versionSecond.toByteArray()))
         assertEquals(0, staged)
     }
@@ -213,16 +215,16 @@ class SetupBundleTest {
     fun unknownVersionDecodesToNull() {
         val json = String(SetupJson.encode(sampleBundle()))
         assertNotNull(decode(json.toByteArray()))
-        assertFalse(json.contains("\"version\":3"))
-        assertNull(decode(json.replace("\"version\":2", "\"version\":3").toByteArray()))
-        assertNull(decode(json.replace("\"version\":2,", "").toByteArray()))
+        assertFalse(json.contains("\"version\":4"))
+        assertNull(decode(json.replace("\"version\":3", "\"version\":4").toByteArray()))
+        assertNull(decode(json.replace("\"version\":3,", "").toByteArray()))
     }
 
     @Test
     fun version1BundleRefused() {
         val json = String(SetupJson.encode(sampleBundle()))
-        assertNull(decode(json.replace("\"version\":2", "\"version\":1").toByteArray()))
-        assertEquals(2, SetupBundle.VERSION)
+        assertNull(decode(json.replace("\"version\":3", "\"version\":1").toByteArray()))
+        assertEquals(3, SetupBundle.VERSION)
     }
 
     @Test
@@ -596,6 +598,91 @@ class SetupBundleTest {
             )
         }
         assertEquals(thisTvsLook, odd.settings.applyTo(AppSettings(appearance = thisTvsLook)).appearance)
+    }
+
+    // --- Profiles ---
+
+    private val ann = "0123456789abcdef"
+    private val bob = "fedcba9876543210"
+
+    private fun withProfiles() = sampleBundle().copy(
+        profiles = listOf(
+            SetupProfile("main", null, 0, false),
+            SetupProfile(ann, "Ann", 3, false),
+            SetupProfile(bob, "Bob $SECRET", 5, true),
+        ),
+        favourites = listOf(
+            SetupFavourite(playlist = 1, key = "a", addedAtMs = 1, profile = ann),
+            SetupFavourite(playlist = 1, key = "b", addedAtMs = 2, profile = "main"),
+            SetupFavourite(playlist = 0, key = "c", addedAtMs = 3, profile = bob),
+        ),
+    )
+
+    @Test
+    fun aVersion3BundleRoundTripsProfilesAndFavouritesPerProfile() {
+        val bundle = withProfiles()
+        assertEquals(bundle, decode(SetupJson.encode(bundle)))
+    }
+
+    @Test
+    fun aVersion2BundleReadsAsMain() {
+        // The shape a 0.20.0 TV wrote: no profile list, no profile on a favourite.
+        val v3 = String(SetupJson.encode(sampleBundle()))
+        val v2 = v3.replace("\"version\":3", "\"version\":2").replace(",\"profile\":\"main\"", "").replace(",\"profiles\":[]", "")
+        assertFalse(v2.contains("\"profile"))
+        val read = decode(v2.toByteArray())!!
+        assertEquals(emptyList<SetupProfile>(), read.profiles)
+        assertEquals(sampleBundle().favourites, read.favourites)
+        assertTrue(read.favourites.all { it.profile == "main" })
+        assertEquals("the version read is kept", 2, read.version)
+        assertEquals(3, decode(SetupJson.encode(sampleBundle()))!!.version)
+    }
+
+    @Test
+    fun aVersionBelowTwoOrAboveThreeIsTurnedAway() {
+        val json = String(SetupJson.encode(sampleBundle()))
+        assertNull(decode(json.replace("\"version\":3", "\"version\":1").toByteArray()))
+        assertNull(decode(json.replace("\"version\":3", "\"version\":4").toByteArray()))
+        assertNotNull(decode(json.replace("\"version\":3", "\"version\":2").toByteArray()))
+        assertNotNull(decode(json.toByteArray()))
+    }
+
+    @Test
+    fun aProfileRecordThatCannotBeUsedIsLeftOutNotTheBundle() {
+        val json = String(SetupJson.encode(withProfiles()))
+        val bad = json
+            .replace("\"id\":\"$bob\"", "\"id\":\"NOT-AN-ID\"")
+            .replace("\"colour\":3", "\"colour\":9")
+        val read = decode(bad.toByteArray())!!
+        // Ann's colour is out of range and Bob's id is not an id: only the original profile is left.
+        assertEquals(listOf("main"), read.profiles.map { it.id })
+        // Favourites of a profile that is not listed are left out with it.
+        assertEquals(listOf("b"), read.favourites.map { it.key })
+    }
+
+    @Test
+    fun aFavouriteOfAnUnlistedProfileIsLeftOut() {
+        val bundle = withProfiles().copy(profiles = listOf(SetupProfile("main", null, 0, false)))
+        val read = decode(SetupJson.encode(bundle))!!
+        assertEquals(listOf("b"), read.favourites.map { it.key })
+    }
+
+    @Test
+    fun theUnclassifiedFieldTestCoversEveryNewField() {
+        assertClassified(ProfileEntity::class.java, SetupFields.PROFILE_COPIED, SetupFields.PROFILE_NOT_COPIED)
+        assertClassified(FavouriteEntity::class.java, SetupFields.FAVOURITE_COPIED, SetupFields.FAVOURITE_NOT_COPIED)
+        assertClassified(SetupProfile::class.java, SetupFields.PROFILE_COPIED, emptySet())
+    }
+
+    @Test
+    fun toStringsShowNoNames() {
+        val bundle = withProfiles()
+        val texts = listOf(bundle.toString(), bundle.profiles.joinToString { it.toString() }, bundle.favourites.joinToString { it.toString() })
+        for (text in texts) {
+            assertFalse(text, text.contains(SECRET))
+            assertFalse(text, text.contains("Ann"))
+            assertFalse(text, text.contains(ann))
+        }
     }
 
     private fun assertClassified(type: Class<*>, copied: Set<String>, notCopied: Set<String>) {

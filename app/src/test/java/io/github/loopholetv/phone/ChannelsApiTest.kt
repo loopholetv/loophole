@@ -6,6 +6,9 @@ import com.squareup.moshi.Moshi
 import io.github.loopholetv.cast.net.LocalHttpServer
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.ChannelEntity
+import io.github.loopholetv.data.db.ProfileEntity
+import io.github.loopholetv.data.profile.Profile
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.ChannelEdits
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.repo.FavouritesRepository
@@ -59,6 +62,9 @@ class ChannelsApiTest {
     private lateinit var favourites: FavouritesRepository
     private var p = 0L
     private var port = 0
+    @Volatile private var active = ProfileId.MAIN
+    @Volatile private var switchAfterRead = false
+    @Volatile private var live: List<Profile> = listOf(Profile(ProfileId.MAIN, null, 0, false, 0L))
 
     @Before fun setUp() {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
@@ -80,7 +86,11 @@ class ChannelsApiTest {
             )
             id
         }
-        ChannelsApi(db, ChannelEdits(db, ChannelOverlay(db)), favourites).register(phone)
+        ChannelsApi(db, ChannelEdits(db, ChannelOverlay(db)), favourites, profiles = { live }) {
+            val now = active
+            if (switchAfterRead) active = anna
+            now
+        }.register(phone)
         phone.onForeground(true)
         port = runBlocking { withTimeout(5_000) { phone.address.first { it != null }!!.port } }
         pairing.open()
@@ -169,16 +179,87 @@ class ChannelsApiTest {
         assertEquals(cut, groups.first { it["title"] == "News" }["label"])
     }
 
+    private val anna = ProfileId.parse("0123456789abcdef")!!
+
+    private fun addAnna(name: String? = "Anna") {
+        runBlocking {
+            db.profileDao().upsert(ProfileEntity(anna.value, name, 1, false, false, 1L, "n", 1L, null))
+        }
+        live = live + Profile(anna, name, 1, false, 1L)
+    }
+
+    @Test fun theFavouriteFlagIsPerActiveProfile() {
+        addAnna()
+        runBlocking { favourites.toggle(ProfileId.MAIN, channel("a")) }
+        runBlocking { favourites.toggle(anna, channel("b")) }
+        assertEquals(listOf("a"), rows("/api/channels?playlist=$p").filter { it["favourite"] == true }.map { it["key"] })
+        active = anna
+        assertEquals(listOf("b"), rows("/api/channels?playlist=$p").filter { it["favourite"] == true }.map { it["key"] })
+    }
+
+    @Test fun theListNamesTheProfileOnlyWithTwoOrMoreProfiles() {
+        fun fields(): Map<String, Any?> = anyJson.fromJson(get("/api/channels?playlist=$p").second) as Map<String, Any?>
+        // One profile, never renamed: no name, a count of one.
+        assertEquals(null, fields()["profile"])
+        assertEquals("main", fields()["profileId"])
+        assertEquals(1L, (fields()["profiles"] as Number).toLong())
+        addAnna()
+        active = anna
+        assertEquals("Anna", fields()["profile"])
+        assertEquals(anna.value, fields()["profileId"])
+        assertEquals(2L, (fields()["profiles"] as Number).toLong())
+        active = ProfileId.MAIN
+        assertEquals(null, fields()["profile"])
+        assertEquals(2L, (fields()["profiles"] as Number).toLong())
+    }
+
+    @Test fun aStarForAnotherProfileIs409() {
+        addAnna()
+        val stale = """{"playlist":$p,"key":"b","favourite":true,"profileId":"main"}"""
+        active = anna
+        assertEquals(409 to """{"error":"profile_changed"}""", postFor("/api/channels/favourite", stale))
+        assertFalse(runBlocking { favourites.isFavourite(ProfileId.MAIN, channel("b")) })
+        assertFalse(runBlocking { favourites.isFavourite(anna, channel("b")) })
+    }
+
+    @Test fun aStaleCachedPageIsRefusedWith409() {
+        // A page cached from before profiles existed sends no profileId at all.
+        assertEquals(409 to """{"error":"profile_changed"}""", postFor("/api/channels/favourite", """{"playlist":$p,"key":"b","favourite":true}"""))
+        assertEquals(409, postFor("/api/channels/favourite", """{"playlist":$p,"key":"b","favourite":true,"profileId":5}""").first)
+        assertEquals(409, postFor("/api/channels/favourite", """{"playlist":$p,"key":"b","favourite":true,"profileId":"nonsense"}""").first)
+        assertFalse(runBlocking { favourites.isFavourite(ProfileId.MAIN, channel("b")) })
+    }
+
+    @Test fun aStarLandsOnTheProfileItWasShownEvenIfTheTvSwitchesMeanwhile() {
+        addAnna()
+        // The profile in use changes right after the request's check reads it.
+        switchAfterRead = true
+        val body = """{"playlist":$p,"key":"c","favourite":true,"profileId":"main"}"""
+        assertEquals(200, postFor("/api/channels/favourite", body).first)
+        switchAfterRead = false
+        assertTrue(runBlocking { favourites.isFavourite(ProfileId.MAIN, channel("c")) })
+        assertFalse(runBlocking { favourites.isFavourite(anna, channel("c")) })
+    }
+
+    @Test fun theStarTogglesTheNamedProfilesFavourite() {
+        addAnna()
+        active = anna
+        val body = """{"playlist":$p,"key":"c","favourite":true,"profileId":"${anna.value}"}"""
+        assertEquals(200, postFor("/api/channels/favourite", body).first)
+        assertTrue(runBlocking { favourites.isFavourite(anna, channel("c")) })
+        assertFalse(runBlocking { favourites.isFavourite(ProfileId.MAIN, channel("c")) })
+    }
+
     @Test fun favouriteIsIdempotent() {
-        val body = """{"playlist":$p,"key":"b","favourite":true}"""
+        val body = """{"playlist":$p,"key":"b","favourite":true,"profileId":"main"}"""
         assertEquals(200, postFor("/api/channels/favourite", body).first)
         assertEquals(200, postFor("/api/channels/favourite", body).first)
-        assertTrue(runBlocking { favourites.isFavourite(channel("b")) })
+        assertTrue(runBlocking { favourites.isFavourite(ProfileId.MAIN, channel("b")) })
         assertEquals(true, rows("/api/channels?playlist=$p&q=Name b").single()["favourite"])
-        val off = """{"playlist":$p,"key":"b","favourite":false}"""
+        val off = """{"playlist":$p,"key":"b","favourite":false,"profileId":"main"}"""
         postFor("/api/channels/favourite", off)
         postFor("/api/channels/favourite", off)
-        assertFalse(runBlocking { favourites.isFavourite(channel("b")) })
+        assertFalse(runBlocking { favourites.isFavourite(ProfileId.MAIN, channel("b")) })
     }
 
     @Test fun hideChannelKeepsItListed() {
@@ -218,7 +299,7 @@ class ChannelsApiTest {
         val missing = 404 to """{"error":"not_found"}"""
         assertEquals(missing, postFor("/api/channels/rename", """{"playlist":$p,"key":"zzz","name":"x"}"""))
         assertEquals(missing, postFor("/api/channels/hidden", """{"playlist":$p,"key":"zzz","hidden":true}"""))
-        assertEquals(missing, postFor("/api/channels/favourite", """{"playlist":$p,"key":"zzz","favourite":true}"""))
+        assertEquals(missing, postFor("/api/channels/favourite", """{"playlist":$p,"key":"zzz","favourite":true,"profileId":"main"}"""))
         assertEquals(missing, postFor("/api/channels/move", """{"playlist":$p,"key":"zzz","to":0}"""))
         assertEquals(missing, postFor("/api/groups/rename", """{"playlist":$p,"title":"zzz","name":"x"}"""))
         assertEquals(missing, postFor("/api/groups/hidden", """{"playlist":$p,"title":"zzz","hidden":true}"""))

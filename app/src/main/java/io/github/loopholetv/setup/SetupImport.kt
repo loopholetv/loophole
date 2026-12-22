@@ -9,14 +9,17 @@ import io.github.loopholetv.data.db.GroupPrefsEntity
 import io.github.loopholetv.data.db.HistoryEntity
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.db.PlaylistType
-import io.github.loopholetv.data.db.SetupDao
 import io.github.loopholetv.data.db.ShowPrefsEntity
+import io.github.loopholetv.data.profile.ProfileId
+import io.github.loopholetv.data.profile.ProfileMerger
+import io.github.loopholetv.data.profile.ProfileRepository
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.repo.LocalM3uOpener
 import io.github.loopholetv.data.settings.AppSettings
 import io.github.loopholetv.data.settings.SettingsStore
 import io.github.loopholetv.sync.MarkInput
 import io.github.loopholetv.sync.MarkWriter
+import io.github.loopholetv.sync.ProfileTarget
 import io.github.loopholetv.sync.SyncKind
 import io.github.loopholetv.sync.syncTag
 import kotlinx.coroutines.CancellationException
@@ -73,8 +76,14 @@ data class RemovedPlaylist(val id: Long, val type: PlaylistType, val url: String
  * [serialize] runs the whole import under the caller's refresh lock, so a refresh in flight can't
  * write channels for a playlist being replaced.
  *
- * Sync marks: a favourite this import adds (one that was not a favourite here before, by playlist identity and
- * key) is marked as added now, in the same transaction. A favourite it takes away is not
+ * Profiles: the bundle's profiles are added or updated (a name and colour; a Kids flag is only ever raised), and no
+ * profile is ever deleted. The favourites of the profiles the bundle lists are replaced, numbered within each profile;
+ * those of every other profile, and every profile's history, are carried to the matching new playlists. A bundle that
+ * lists no profile (an older one) is the original profile's. Afterwards profiles of the same name are merged, and a TV
+ * left on a profile that no longer exists goes to the original one.
+ *
+ * Sync marks: a favourite this import adds (one that was not a favourite here before by the same profile, by playlist
+ * identity and key) is marked as added now, in the same transaction. A favourite it takes away is not
  * marked as removed, and neither is a playlist that goes: marks describe what the user chose, not what a restore
  * or a copy leaves out.
  */
@@ -99,6 +108,21 @@ internal class SetupImporter(
      */
     private val lockForImport: suspend () -> Unit = {},
     private val marks: MarkWriter? = null,
+    /** The stored profiles; without it the bundle's profile list is not applied. */
+    private val profiles: ProfileRepository? = null,
+    /** Run after a commit that changed the profile list, so profiles of the same name merge. */
+    private val merger: ProfileMerger? = null,
+    /** The profile in use right now. */
+    private val activeProfile: () -> ProfileId = { ProfileId.MAIN },
+    /** Whether a Kids profile is in use: nothing is imported then. */
+    private val isKids: () -> Boolean = { false },
+    /** Whether Kids was left only with the PIN and has not been left yet; such a TV is never moved to another profile here. */
+    private val kidsAtExit: () -> Boolean = { false },
+    /** Moves the TV to the original profile and locks, when the profile in use no longer exists. */
+    private val leaveMissingProfile: suspend () -> Unit = {},
+    /** Works the Kids state out again once the imported PIN and profiles are in place. */
+    private val refreshKids: suspend () -> Unit = {},
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     /**
      * Once started, an import finishes (or fails cleanly) even if the caller goes away. Imports
@@ -116,6 +140,7 @@ internal class SetupImporter(
     private class Staged(val index: Int, val temp: File)
 
     private suspend fun replace(bundle: SetupBundle): SetupImportResult {
+        if (isKids()) return SetupImportResult.Failed
         val (b, dropped) = withinLimits(bundle)
         val staged = ArrayList<Staged>()
         val moved = ArrayList<File>()
@@ -141,6 +166,7 @@ internal class SetupImporter(
         }
         var before: AppSettings? = null
         try {
+            profiles?.awaitReady()
             lockForImport()
         } catch (e: CancellationException) {
             throw e
@@ -150,6 +176,8 @@ internal class SetupImporter(
         }
         val replaced = try {
             db.withTransaction {
+                // A Kids profile that became active while this ran: nothing is replaced.
+                if (isKids()) throw IllegalStateException("Kids profile in use") // not UI text
                 val ids = replaceRows(b)
                 staged.forEach { s ->
                     val target = files.copyFile(ids[s.index])
@@ -163,7 +191,7 @@ internal class SetupImporter(
                 // The same commit as the copied locks: whatever was unlocked here, they never show open.
                 db.lockDao().setUnlocked(false)
                 afterSettingsWritten()
-                ids.old
+                ids
             }
         } catch (_: Exception) {
             before?.let { restore(it) }
@@ -175,9 +203,11 @@ internal class SetupImporter(
         // Before the caller sees the result: the in-memory state and the unlock timer. The stored state is
         // already closed by the commit, and startLocked sets the in-memory one first, so a failure here stays shut.
         settleLockState()
+        settleKids()
         runCatching { onReplaced() }
+        settleProfiles(replaced.profilesChanged)
         withContext(Dispatchers.IO) {
-            for (p in replaced) {
+            for (p in replaced.old) {
                 runCatching { files.deleteCopy(p.id) }
                 // No new playlist reads a content:// location, so every old grant can go.
                 if (p.type == PlaylistType.M3U_FILE) p.url?.let { runCatching { files.release(it) } }
@@ -185,8 +215,42 @@ internal class SetupImporter(
         }
         return SetupImportResult.Ok(
             skippedFiles = b.skippedFiles + dropped,
-            removed = replaced.map { RemovedPlaylist(it.id, it.type, it.url) },
+            removed = replaced.old.map { RemovedPlaylist(it.id, it.type, it.url) },
         )
+    }
+
+    /**
+     * After the commit: tells the linked TVs about changed profiles, merges profiles of the same name, and moves a TV
+     * whose profile in use is gone to the original one. A failure here leaves the stored profiles as they are; the
+     * merge runs again at the next start.
+     */
+    private suspend fun settleProfiles(changed: Boolean) {
+        val repo = profiles ?: return
+        try {
+            if (changed) repo.announce()
+            merger?.run(activeProfile())
+            val active = activeProfile()
+            // A merge never moves a running TV: a merged profile is resolved to its winner at the next switch or start.
+            // Only a profile that resolves to nothing is left, and never out of Kids without the PIN.
+            val target = repo.resolve(active.value)
+            val gone = target !is ProfileTarget.Live && target !is ProfileTarget.Redirect
+            if (gone && !isKids() && !kidsAtExit()) leaveMissingProfile()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Nothing of the copied rows depends on it.
+        }
+    }
+
+    /** A PIN that arrived with the import makes a Kids-flagged profile in use Kids now; a failure only leaves it for the next change. */
+    private suspend fun settleKids() {
+        try {
+            refreshKids()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("SetupImporter", "Kids refresh failed: ${e.javaClass.simpleName}")
+        }
     }
 
     /** Runs [startLocked]; a failure leaves the state as [lockForImport] or the commit left it, shut. */
@@ -237,17 +301,23 @@ internal class SetupImporter(
     }
 
     /** The new playlists' ids by bundle position, and the playlists that were here. */
-    private class Ids(val new: LongArray, val old: List<PlaylistEntity>) {
+    private class Ids(val new: LongArray, val old: List<PlaylistEntity>, val profilesChanged: Boolean) {
         operator fun get(index: Int) = new[index]
     }
 
     /** Inside the transaction: replaces the copied rows. */
     private suspend fun replaceRows(b: SetupBundle): Ids {
         val dao = db.setupDao()
+        db.profileDao().insertMainIfAbsent()
+        val profilesChanged = profiles?.applyBundle(b.profiles, nowMs()) ?: false
+        // The profiles whose favourites the bundle replaces: those it lists (the original one when it lists none) that exist here.
+        val live = dao.liveProfiles().map { it.id }.toSet()
+        val named = (if (b.profiles.isEmpty()) setOf(ProfileId.MAIN.value) else b.profiles.map { it.id }.toSet()) intersect live
         val old = dao.playlists()
         val oldPrefs = dao.channelPrefs().groupBy { it.playlistId }
         val oldHistory = dao.history().groupBy { it.playlistId }
-        val hadFavourite = favouriteIdentities(dao, old)
+        val oldFavourites = dao.favourites()
+        val hadFavourite = favouriteIdentities(oldFavourites, old)
         val unmatched = HashMap<String, ArrayDeque<PlaylistEntity>>()
         old.forEach { p -> p.identity()?.let { unmatched.getOrPut(it) { ArrayDeque() }.addLast(p) } }
 
@@ -260,6 +330,7 @@ internal class SetupImporter(
         val groupEdits = ArrayList<GroupPrefsEntity>()
         val showLocks = ArrayList<ShowPrefsEntity>()
         val history = ArrayList<HistoryEntity>()
+        val carriedTo = HashMap<Long, Long>()
         b.playlists.forEachIndexed { i, p ->
             val entity = p.toEntity()
             val id = dao.insertPlaylist(entity)
@@ -270,39 +341,65 @@ internal class SetupImporter(
             groupEdits += p.groupEdits.map { it.toEntity(id) }.filterNot { it.isDefault() }
             showLocks += p.showLocks.map { ShowPrefsEntity(id, it.showKey, locked = true) }
             channelEdits += mergeChannelEdits(id, p.channelEdits, same?.let { oldPrefs[it.id] }.orEmpty())
-            same?.let { s -> oldHistory[s.id].orEmpty().mapTo(history) { it.copy(playlistId = id) } }
+            same?.let { s ->
+                oldHistory[s.id].orEmpty().mapTo(history) { it.copy(playlistId = id) }
+                carriedTo[s.id] = id
+            }
         }
         dao.insertEpgSources(links)
         dao.insertGroupPrefs(groupEdits)
         dao.insertShowPrefs(showLocks)
         dao.insertChannelPrefs(channelEdits)
-        dao.insertFavourites(
-            b.favourites.mapIndexed { i, f ->
-                FavouriteEntity(ids[f.playlist], f.key, position = i + 1L, addedAt = Instant.ofEpochMilli(f.addedAtMs))
-            },
-        )
+        val replaced = replacedFavourites(b, ids, named)
+        val carried = carriedFavourites(oldFavourites, named, carriedTo)
+        dao.insertFavourites(replaced + carried)
         dao.insertHistory(history)
-        markAddedFavourites(b, hadFavourite)
+        markAddedFavourites(b, hadFavourite, named)
         // The same upkeep as a playlist delete.
         overlay.renumber()
         db.maintenanceDao().deleteUnreferencedProgrammes()
-        return Ids(ids, old)
+        return Ids(ids, old, profilesChanged)
     }
 
-    /** The (sync tag, key) of every favourite held before the import; empty without a mark writer. */
-    private suspend fun favouriteIdentities(dao: SetupDao, old: List<PlaylistEntity>): Set<Pair<String, String>> {
+    /** The bundle's favourites of the [named] profiles, numbered from 1 within each profile in the bundle's order. */
+    private fun replacedFavourites(b: SetupBundle, ids: LongArray, named: Set<String>): List<FavouriteEntity> {
+        val next = HashMap<String, Long>()
+        return b.favourites.filter { it.profile in named }.map { f ->
+            val position = (next[f.profile] ?: 0L) + 1
+            next[f.profile] = position
+            FavouriteEntity(ids[f.playlist], f.key, f.profile, position = position, addedAt = Instant.ofEpochMilli(f.addedAtMs))
+        }
+    }
+
+    /**
+     * The favourites of the profiles the bundle does not name, on the new playlists that stand for their old ones
+     * ([carriedTo]), in their order and numbered from 1 again within each profile (a playlist that went leaves a gap).
+     */
+    private fun carriedFavourites(old: List<FavouriteEntity>, named: Set<String>, carriedTo: Map<Long, Long>): List<FavouriteEntity> =
+        old.filter { it.profileId !in named }
+            .mapNotNull { f -> carriedTo[f.playlistId]?.let { f.copy(playlistId = it) } }
+            .groupBy { it.profileId }
+            .values
+            .flatMap { rows -> rows.sortedBy { it.position }.mapIndexed { i, f -> f.copy(position = i + 1L) } }
+
+    /** Who holds a favourite, as the sync marks tell it: the profile, the playlist's sync tag and the channel key. */
+    private data class HeldFavourite(val profile: String, val tag: String, val key: String)
+
+    /** Every favourite held before the import, of every profile; empty without a mark writer. */
+    private fun favouriteIdentities(favourites: List<FavouriteEntity>, old: List<PlaylistEntity>): Set<HeldFavourite> {
         if (marks == null) return emptySet()
         val tags = old.mapNotNull { p -> syncTag(p)?.let { p.id to it } }.toMap()
-        return dao.favourites().mapNotNull { f -> tags[f.playlistId]?.let { it to f.channelKey } }.toSet()
+        return favourites.mapNotNull { f -> tags[f.playlistId]?.let { HeldFavourite(f.profileId, it, f.channelKey) } }.toSet()
     }
 
-    /** Marks the imported favourites that were not favourites before, stamped now. */
-    private suspend fun markAddedFavourites(b: SetupBundle, had: Set<Pair<String, String>>) {
+    /** Marks the imported favourites that the same profile did not hold before, stamped now. */
+    private suspend fun markAddedFavourites(b: SetupBundle, had: Set<HeldFavourite>, named: Set<String>) {
         if (marks == null) return
         val tags = b.playlists.map { syncTag(it.toEntity()) }
-        val added = b.favourites.mapNotNull { f ->
+        val added = b.favourites.filter { it.profile in named }.mapNotNull { f ->
             val tag = tags.getOrNull(f.playlist) ?: return@mapNotNull null
-            if ((tag to f.key) in had) null else MarkInput(SyncKind.FAVOURITE, tag, f.key, present = true)
+            val profile = ProfileId.parse(f.profile) ?: return@mapNotNull null
+            if (HeldFavourite(f.profile, tag, f.key) in had) null else MarkInput(SyncKind.FAVOURITE, profile, tag, f.key, present = true)
         }
         marks.stampAdded(added.distinct())
     }

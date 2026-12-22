@@ -2,6 +2,10 @@ package io.github.loopholetv.sync
 
 import io.github.loopholetv.cast.CastPeer
 import io.github.loopholetv.data.db.ChannelPrefsEntity
+import io.github.loopholetv.data.db.ProfileEntity
+import io.github.loopholetv.data.db.highestStamp
+import io.github.loopholetv.data.profile.CreateResult
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.link.LinkGroup
 import io.github.loopholetv.link.LinkedTv
@@ -14,6 +18,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -175,7 +181,7 @@ class SyncServiceTest {
     @Test fun replyInANewerVersionHoldsThePeer() = runBlocking {
         val a = tv("tv-a"); val b = tv("tv-b")
         a.db.syncMarkDao().put(markFor("t", "k"))
-        val newer = SyncCaller { _, _, _ -> SyncReply(200, SyncWire.encode(2, 0, emptyList())) }
+        val newer = SyncCaller { _, _, _ -> SyncReply(200, SyncWire.encode(3, 0, emptyList())) }
         assertEquals(SyncOutcome.PEER_NEEDS_UPDATE, a.service(via = newer).reconcile(b.peer()))
     }
 
@@ -285,8 +291,8 @@ class SyncServiceTest {
         a.db.syncMarkDao().put(markFor("t", "old", present = false, stampMs = old, node = "tv-a"))
         a.db.syncMarkDao().put(markFor("t", "new", present = true, stampMs = a.wallMs - 1_000, node = "tv-a"))
         started(a.service())
-        awaitTrue(what = "purge") { a.db.syncMarkDao().get(SyncKind.FAVOURITE, "t", "old") == null }
-        assertTrue(a.db.syncMarkDao().get(SyncKind.FAVOURITE, "t", "new") != null)
+        awaitTrue(what = "purge") { a.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", "t", "old")) == null }
+        assertTrue(a.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", "t", "new")) != null)
     }
 
     private fun houseOf(vararg members: Pair<String, String>) =
@@ -428,5 +434,186 @@ class SyncServiceTest {
         started(a.service(MutableStateFlow(listOf(b.peer())), via = via))
 
         awaitTrue(what = "the withheld mark reaches the peer without another stamp or announce") { b.favouriteKeys() == setOf("c1", "c2") }
+    }
+
+    private val ann = ProfileId.parse("0123456789abcdef")!!
+
+    private suspend fun SyncTestTv.annHasFavourite(playlist: Long, key: String) =
+        favourites.toggle(ann, db.channelDao().byKey(playlist, key)!!)
+
+    private suspend fun SyncTestTv.addAnn(name: String = "Ann") = profiles.applyRemote(
+        listOf(ProfileRecord(ann, name, 2, false, false, null, stampAt(wallMs - 60_000), "tv-seed")), wallMs,
+    )
+
+    private fun profileIds(tv: SyncTestTv) = runBlocking { tv.profiles.liveNow().map { it.id } }
+
+    @Test fun aProfileOnlyChangePushesWithoutAMark() = runBlocking {
+        val a = tv("tv-a"); val b = tv("tv-b")
+        val counting = RecordingCaller(a.caller)
+        started(a.service(MutableStateFlow(listOf(b.peer(sync = 2))), via = counting))
+        awaitTrue(what = "first exchange") { counting.count(SyncExchange.EXCHANGE_PATH) >= 1 }
+        delay(400)
+        val before = counting.count(SyncExchange.PUSH_PATH)
+
+        val created = a.profiles.create("Ann", 3, false) as CreateResult.Created
+
+        awaitTrue(what = "the profile reaches the peer") { profileIds(b).contains(created.id) }
+        assertEquals(0, a.db.syncMarkDao().count())
+        assertTrue(counting.count(SyncExchange.PUSH_PATH) > before)
+    }
+
+    @Test fun aPeerChangingFrom1To2IsOfferedEverythingAgain() = runBlocking {
+        val a = tv("tv-a"); val b = tv("tv-b")
+        val pa = a.playlist(); val pb = b.playlist()
+        a.channels(pa, "c1", "c2"); b.channels(pb, "c1", "c2")
+        a.addAnn(); b.addAnn()
+        a.favourite(pa, "c1")
+        a.annHasFavourite(pa, "c2")
+        val counting = RecordingCaller(a.caller)
+        val peers = MutableStateFlow(listOf(b.peer(sync = 1, lastSeen = 1)))
+        started(a.service(peers, via = counting))
+        awaitTrue(what = "the first exchange, in version 1") { b.favouriteKeys() == setOf("c1") }
+        delay(300)
+        assertNull(b.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, ann.value, a.tag(pa), "c2")))
+
+        peers.value = listOf(b.peer(sync = 2, lastSeen = 2))
+
+        awaitTrue(what = "the withheld mark arrives") { b.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, ann.value, a.tag(pa), "c2")) != null }
+    }
+
+    @Test fun aV1PeerGetsOnlyMainMarksAndNoProfileRecords() = runBlocking {
+        val a = tv("tv-a"); val b = tv("tv-b")
+        val pa = a.playlist(); val pb = b.playlist()
+        a.channels(pa, "c1", "c2"); b.channels(pb, "c1", "c2")
+        a.addAnn()
+        a.favourite(pa, "c1")
+        a.annHasFavourite(pa, "c2")
+        val counting = RecordingCaller(a.caller)
+
+        assertEquals(SyncOutcome.DONE, a.service(via = counting).reconcile(b.peer(sync = 1)))
+
+        val sent = counting.calls.map { (SyncWire.decode(it.second) as SyncWire.Decoded.Ok).message }
+        assertTrue(sent.all { it.version == 1 && it.profiles.isEmpty() })
+        assertEquals(setOf("main"), sent.flatMap { it.marks }.map { it.profileId }.toSet())
+        assertEquals(listOf(ProfileId.MAIN), profileIds(b))
+        assertEquals(1, b.db.syncMarkDao().count())
+    }
+
+    @Test fun profileRecordsApplyBeforeTheMarksOfTheSameMessage() = runBlocking {
+        val a = tv("tv-a"); val b = tv("tv-b")
+        val pa = a.playlist(); val pb = b.playlist()
+        a.channels(pa, "c1"); b.channels(pb, "c1")
+        a.addAnn()
+        a.annHasFavourite(pa, "c1")
+        assertNull(b.db.profileDao().get(ann.value))
+
+        assertEquals(SyncOutcome.DONE, a.service().reconcile(b.peer(sync = 2)))
+
+        assertTrue(profileIds(b).contains(ann))
+        assertNotNull(b.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, ann.value, a.tag(pa), "c1")))
+        assertEquals(setOf("c1"), b.db.setupDao().favourites().filter { it.profileId == ann.value }.map { it.channelKey }.toSet())
+    }
+
+    @Test fun aMarkForAProfileThatArrivesInTheSameMessageIsKept() = runBlocking {
+        // The records and marks come back in one reply to the TV that asked.
+        val a = tv("tv-a"); val b = tv("tv-b")
+        val pa = a.playlist(); val pb = b.playlist()
+        a.channels(pa, "c1"); b.channels(pb, "c1")
+        b.addAnn()
+        b.annHasFavourite(pb, "c1")
+
+        assertEquals(SyncOutcome.DONE, a.service().reconcile(b.peer(sync = 2)))
+
+        assertTrue(profileIds(a).contains(ann))
+        assertEquals(setOf("c1"), a.db.setupDao().favourites().filter { it.profileId == ann.value }.map { it.channelKey }.toSet())
+    }
+
+    @Test fun aFailedProfileApplyAppliesNoMarks() = runBlocking {
+        val a = tv("tv-a"); val b = tv("tv-b")
+        val pa = a.playlist()
+        a.channels(pa, "c1")
+        a.db.openHelper.writableDatabase.execSQL("CREATE TRIGGER no_profile_update BEFORE UPDATE ON profiles BEGIN SELECT RAISE(ABORT, 'x'); END")
+        val rename = ProfileRecord(ProfileId.MAIN, "Home", 0, false, false, null, stampAt(a.wallMs - 1_000), "tv-x")
+        val canned = SyncCaller { _, _, _ ->
+            SyncReply(200, SyncWire.encode(2, 5, listOf(markFor(a.tag(pa), "c1")), listOf(rename)))
+        }
+
+        assertEquals(SyncOutcome.FAILED, a.service(via = canned).reconcile(b.peer(sync = 2)))
+
+        assertEquals(0, a.db.syncMarkDao().count())
+        assertTrue(a.favouriteKeys().isEmpty())
+    }
+
+    @Test fun aRecordReachesAThirdTvThroughTheMiddleOne() = runBlocking {
+        val a = tv("tv-a"); val b = tv("tv-b"); val c = tv("tv-c")
+        a.addAnn()
+        assertEquals(SyncOutcome.DONE, a.service().reconcile(b.peer(sync = 2)))
+        assertEquals(SyncOutcome.DONE, b.service().reconcile(c.peer(sync = 2)))
+        assertTrue(profileIds(c).contains(ann))
+        assertEquals("Ann", c.db.profileDao().get(ann.value)!!.name)
+    }
+
+    @Test fun cursorsStillAdvanceOverWithheldMarks() = runBlocking {
+        val a = tv("tv-a"); val b = tv("tv-b")
+        val dao = a.db.syncMarkDao()
+        for (i in 0 until 600) dao.put(markFor("t", "k$i").copy(profileId = ann.value))
+        dao.put(markFor("t", "last"))
+        val counting = RecordingCaller(a.caller)
+
+        assertEquals(SyncOutcome.DONE, a.service(via = counting).reconcile(b.peer(sync = 1)))
+
+        assertEquals(1, b.db.syncMarkDao().count())
+        counting.calls.clear()
+        assertEquals(SyncOutcome.DONE, a.service(via = counting).reconcile(b.peer(sync = 1)))
+        // Taken in one go, not walked again from the start of the withheld marks.
+        assertTrue(counting.calls.size <= 3)
+    }
+
+    @Test fun locksStillFilterAtSendTime() = runBlocking {
+        val a = tv("tv-a"); val b = tv("tv-b")
+        val pa = a.playlist(); val pb = b.playlist()
+        a.channels(pa, "c1", "c2"); b.channels(pb, "c1", "c2")
+        a.addAnn(); b.addAnn()
+        a.db.channelPrefsDao().upsert(ChannelPrefsEntity(pa, "c1", locked = true))
+        ChannelOverlay(a.db).applyChannel(pa, "c1")
+        a.annHasFavourite(pa, "c1")
+        a.annHasFavourite(pa, "c2")
+
+        assertEquals(SyncOutcome.DONE, a.service().reconcile(b.peer(sync = 2)))
+
+        assertEquals(setOf("c2"), b.db.setupDao().favourites().filter { it.profileId == ann.value }.map { it.channelKey }.toSet())
+    }
+
+    @Test fun firstLinkKeepsEveryItemPresentOnEitherTvPerProfile() = runBlocking {
+        val a = tv("tv-a"); val b = tv("tv-b")
+        val pa = a.playlist(); val pb = b.playlist()
+        a.channels(pa, "c1", "c2", "c3", "c4"); b.channels(pb, "c1", "c2", "c3", "c4")
+        val bob = ProfileId.parse("fedcba9876543210")!!
+        a.addAnn()
+        b.profiles.applyRemote(listOf(ProfileRecord(bob, "Bob", 4, false, false, null, stampAt(b.wallMs - 60_000), "tv-seed")), b.wallMs)
+        a.favourite(pa, "c1")
+        a.annHasFavourite(pa, "c2")
+        b.favourites.toggle(ProfileId.MAIN, b.db.channelDao().byKey(pb, "c3")!!)
+        b.favourites.toggle(bob, b.db.channelDao().byKey(pb, "c4")!!)
+        a.writer.enterGroup()
+        b.writer.enterGroup()
+
+        assertEquals(SyncOutcome.DONE, a.service().reconcile(b.peer(sync = 2)))
+
+        for (tv in listOf(a, b)) {
+            assertEquals(setOf("main", ann.value, bob.value), profileIds(tv).map { it.value }.toSet())
+            val held = tv.db.setupDao().favourites().map { it.profileId to it.channelKey }.toSet()
+            assertEquals(setOf("main" to "c1", ann.value to "c2", "main" to "c3", bob.value to "c4"), held)
+        }
+    }
+
+    @Test fun highestSeenCoversProfileStamps() = runBlocking {
+        val a = tv("tv-a")
+        // A profile record stamped far ahead of a slow clock: the next stamp is still above it.
+        val ahead = stampAt(a.wallMs + 3_600_000L)
+        a.db.profileDao().upsert(ProfileEntity("0123456789abcdef", "Ann", 1, false, false, ahead, "tv-x", 0L, null))
+        val slow = SyncClock({ "tv-a" }, { a.wallMs - 86_400_000L }, { a.db.highestStamp() })
+        assertTrue(slow.next().value > ahead)
+        assertEquals(ahead, a.db.highestStamp())
     }
 }

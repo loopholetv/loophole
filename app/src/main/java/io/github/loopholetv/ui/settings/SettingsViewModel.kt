@@ -148,6 +148,8 @@ data class SettingsUi(
     val linkedTvs: List<LinkedTvStatus> = emptyList(),
     /** Shown on "Unlink this TV" after unlinking failed; null otherwise. */
     val unlinkError: UiText? = null,
+    /** How many live profiles this TV has. */
+    val liveProfiles: Int = 1,
     /** "Test" on the Recordings page. */
     val storageTest: StorageTestUi = StorageTestUi(),
     /** Free space of the chosen storage; null when unknown or none is chosen. */
@@ -184,7 +186,7 @@ private data class PhoneState(val job: PhoneJob? = null, val paired: Int = 0)
 
 private data class OpsAndPhone(val ops: Ops, val phone: PhoneState, val locks: LockCounts, val link: LinkedState)
 
-private data class LinkedState(val linked: Boolean = false, val tvs: List<LinkedTvStatus> = emptyList())
+private data class LinkedState(val linked: Boolean = false, val tvs: List<LinkedTvStatus> = emptyList(), val profiles: Int = 1)
 
 private data class UpdateAll(val playlistId: Long? = null, val count: Int = 0)
 
@@ -265,6 +267,8 @@ class SettingsViewModel(
     linked: Flow<Boolean> = flowOf(false),
     /** The group's other TVs and how each is doing (SyncService.status). */
     linkedTvs: Flow<List<LinkedTvStatus>> = flowOf(emptyList()),
+    /** How many live profiles this TV has. */
+    liveProfiles: Flow<Int> = flowOf(1),
     /** LinkController.unlink: forgets the group and nothing else. */
     private val unlinkThisTv: suspend () -> Unit = {},
     /** The storage the settings choose, or null when none is set up. */
@@ -309,7 +313,7 @@ class SettingsViewModel(
 
     private val phone = combine(phoneJob, pairedPhones) { job, paired -> PhoneState(job, paired) }
 
-    private val linkState = combine(linked, linkedTvs) { l, tvs -> LinkedState(l, tvs) }
+    private val linkState = combine(linked, linkedTvs, liveProfiles) { l, tvs, n -> LinkedState(l, tvs, n) }
 
     private val opsAndPhone = combine(ops, phone, lockCounts, linkState) { o, p, locks, l -> OpsAndPhone(o, p, locks, l) }
 
@@ -347,6 +351,7 @@ class SettingsViewModel(
             forgetPhonesError = if (o.forgetPhonesFailed) UiText.Res(R.string.settings_forget_phones_failed) else null,
             linked = linkNow.linked,
             linkedTvs = linkNow.tvs,
+            liveProfiles = linkNow.profiles,
             unlinkError = if (o.unlinkFailed) UiText.Res(R.string.link_unlink_failed) else null,
             storageTest = o.storageTest,
             freeBytes = o.freeBytes,
@@ -907,6 +912,7 @@ class SettingsViewModel(
                     forgetPairedPhones = { c.phonePairing.forgetAll() },
                     linked = c.linkGroupStore.group.map { it != null },
                     linkedTvs = c.syncService.status(),
+                    liveProfiles = c.profileRepository.live.map { it.size },
                     unlinkThisTv = { c.linkController.unlink() },
                     storageFor = c.storageFactory::current,
                     internalFreeBytes = { LocalDirStorage.internal(app)?.freeBytes() },

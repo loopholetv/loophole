@@ -10,6 +10,7 @@ import io.github.loopholetv.data.db.addXtreamPlaylist
 import io.github.loopholetv.data.db.channel
 import io.github.loopholetv.data.db.insertChannels
 import io.github.loopholetv.data.db.rowCount
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.FavouritesRepository
 import io.github.loopholetv.data.vod.TitleKind
 import io.github.loopholetv.data.vod.VodLibraryRepository
@@ -64,7 +65,7 @@ class MarkWriterTest {
 
     private suspend fun markOf(c: ChannelEntity): SyncMarkEntity? {
         val p = db.playlistDao().byId(c.playlistId)!!
-        return db.syncMarkDao().get(SyncKind.FAVOURITE, syncTag(p)!!, c.key)
+        return db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", syncTag(p)!!, c.key))
     }
 
     @Test fun newsOfAMarkWaitsForTheTransactionToCommit() = runBlocking {
@@ -74,7 +75,7 @@ class MarkWriterTest {
         val tag = w.tagOf(c.playlistId)
 
         db.withTransaction {
-            w.stampFavourite(c, tag, present = true)
+            w.stampFavourite(ProfileId.MAIN, c, tag, present = true)
             kotlinx.coroutines.delay(300)
             assertEquals(0, fired.get())
         }
@@ -117,7 +118,7 @@ class MarkWriterTest {
         val c = xtreamChannel()
         wire(clock(highest = { throw IOException("mark insert fails") }))
 
-        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { favourites.toggle(c) } }
+        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { favourites.toggle(ProfileId.MAIN, c) } }
 
         assertEquals("the row went with the failed mark", 0, db.rowCount("favourites"))
         assertEquals(0, db.rowCount("sync_marks"))
@@ -125,7 +126,7 @@ class MarkWriterTest {
 
     @Test fun togglingOnWritesAPresentMarkWithHints() = runTest {
         val c = xtreamChannel()
-        assertTrue(favourites.toggle(c))
+        assertTrue(favourites.toggle(ProfileId.MAIN, c))
 
         val m = markOf(c)!!
         assertTrue(m.present)
@@ -137,9 +138,9 @@ class MarkWriterTest {
 
     @Test fun removeWritesATombstone() = runTest {
         val c = xtreamChannel()
-        favourites.toggle(c)
+        favourites.toggle(ProfileId.MAIN, c)
         val present = markOf(c)!!
-        assertFalse(favourites.toggle(c))
+        assertFalse(favourites.toggle(ProfileId.MAIN, c))
 
         val gone = markOf(c)!!
         assertFalse(gone.present)
@@ -151,38 +152,38 @@ class MarkWriterTest {
     @Test fun marksAreWrittenWhetherOrNotThisTvIsLinked() = runTest {
         // The writer has no notion of a group: every change is marked.
         val c = xtreamChannel()
-        favourites.toggle(c)
+        favourites.toggle(ProfileId.MAIN, c)
         assertTrue(markOf(c)!!.present)
-        favourites.toggle(c)
+        favourites.toggle(ProfileId.MAIN, c)
         assertFalse(markOf(c)!!.present)
-        library.setInMyList(TitleKind.FILM, c.playlistId, "f", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, c.playlistId, "f", true)
         assertEquals(2, db.rowCount("sync_marks"))
     }
 
     @Test fun leavingAGroupChangingThingsAndRelinkingLeavesConsistentMarks() = runTest {
         val a = xtreamChannel("a")
         val b = db.insertChannels(channel(a.playlistId, "b", 2)).getValue("b")
-        favourites.toggle(a)
-        favourites.toggle(b)
+        favourites.toggle(ProfileId.MAIN, a)
+        favourites.toggle(ProfileId.MAIN, b)
         // Out of the group: a is removed, b stays, a new favourite c is added.
         val c = db.insertChannels(channel(a.playlistId, "c", 3)).getValue("c")
-        favourites.toggle(a)
-        favourites.toggle(c)
+        favourites.toggle(ProfileId.MAIN, a)
+        favourites.toggle(ProfileId.MAIN, c)
 
         writer.backfill() // the re-link
 
         assertFalse(markOf(a)!!.present)
         assertTrue(markOf(b)!!.present)
         assertTrue(markOf(c)!!.present)
-        assertEquals(listOf("b", "c"), db.favouriteDao().refs().first().map { it.key })
+        assertEquals(listOf("b", "c"), db.favouriteDao().refs("main").first().map { it.key })
     }
 
     @Test fun playlistWithoutTagWritesNoMark() = runTest {
         // A playlist with no address has no identity.
         val p = db.addPlaylist()
         val c = db.insertChannels(channel(p, "a", 1)).getValue("a")
-        favourites.toggle(c)
-        library.setInMyList(TitleKind.SHOW, p, "s", true)
+        favourites.toggle(ProfileId.MAIN, c)
+        library.setInMyList(ProfileId.MAIN, TitleKind.SHOW, p, "s", true)
 
         assertEquals(1, db.rowCount("favourites"))
         assertEquals(1, db.rowCount("vod_my_list"))
@@ -193,7 +194,7 @@ class MarkWriterTest {
         val c = xtreamChannel()
         val stamps = ArrayList<Long>()
         repeat(4) {
-            favourites.toggle(c)
+            favourites.toggle(ProfileId.MAIN, c)
             stamps += markOf(c)!!.stamp
         }
         assertEquals(stamps.sorted().distinct(), stamps)
@@ -201,19 +202,19 @@ class MarkWriterTest {
 
     @Test fun myListWritesItsOwnKinds() = runTest {
         val p = db.addXtreamPlaylist()
-        library.setInMyList(TitleKind.FILM, p, "k", true)
-        library.setInMyList(TitleKind.SHOW, p, "k", true)
-        library.setInMyList(TitleKind.FILM, p, "k", false)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, p, "k", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.SHOW, p, "k", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, p, "k", false)
 
         val tag = syncTag(db.playlistDao().byId(p)!!)!!
-        assertFalse(db.syncMarkDao().get(SyncKind.MY_FILM, tag, "k")!!.present)
-        assertTrue(db.syncMarkDao().get(SyncKind.MY_SHOW, tag, "k")!!.present)
+        assertFalse(db.syncMarkDao().get(MarkKey(SyncKind.MY_FILM, "main", tag, "k"))!!.present)
+        assertTrue(db.syncMarkDao().get(MarkKey(SyncKind.MY_SHOW, "main", tag, "k"))!!.present)
     }
 
     @Test fun backfillStampsFromAddedAt() = runTest {
         val c = xtreamChannel()
-        db.favouriteDao().add(io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(3))
-        db.vodLibraryDao().add(MyListEntity(TitleKind.FILM, c.playlistId, "film", Instant.ofEpochMilli(7_000_000)))
+        db.favouriteDao().add("main", io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(3))
+        db.vodLibraryDao().add(MyListEntity("main", TitleKind.FILM, c.playlistId, "film", Instant.ofEpochMilli(7_000_000)))
 
         writer.backfill()
 
@@ -222,14 +223,14 @@ class MarkWriterTest {
         assertEquals("the row's added time as wall time", 3L shl 16, fav.stamp)
         assertEquals("tv-a", fav.stampNode)
         val tag = syncTag(db.playlistDao().byId(c.playlistId)!!)!!
-        val film = db.syncMarkDao().get(SyncKind.MY_FILM, tag, "film")!!
+        val film = db.syncMarkDao().get(MarkKey(SyncKind.MY_FILM, "main", tag, "film"))!!
         assertEquals(7_000_000L shl 16, film.stamp)
         assertTrue(film.present)
     }
 
     @Test fun backfillWithAnImplausibleAddedTimeUsesTheClock() = runTest {
         val c = xtreamChannel()
-        db.favouriteDao().add(io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(Long.MAX_VALUE / 2))
+        db.favouriteDao().add("main", io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(Long.MAX_VALUE / 2))
 
         writer.backfill()
 
@@ -238,7 +239,7 @@ class MarkWriterTest {
 
     @Test fun backfillSkipsExistingMarks() = runTest {
         val c = xtreamChannel()
-        favourites.toggle(c)
+        favourites.toggle(ProfileId.MAIN, c)
         val before = markOf(c)!!
 
         writer.backfill()
@@ -251,8 +252,8 @@ class MarkWriterTest {
     @Test fun backfillSkipsLocalFilePlaylists() = runTest {
         val p = db.addPlaylist()
         val c = db.insertChannels(channel(p, "a", 1)).getValue("a")
-        favourites.toggle(c)
-        library.setInMyList(TitleKind.FILM, p, "f", true)
+        favourites.toggle(ProfileId.MAIN, c)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, p, "f", true)
 
         writer.backfill()
 
@@ -261,11 +262,11 @@ class MarkWriterTest {
 
     @Test fun aLiveRowWithARemovalByThisTvGetsAFreshPresentMark() = runTest {
         val c = xtreamChannel()
-        favourites.toggle(c)
-        favourites.toggle(c)
+        favourites.toggle(ProfileId.MAIN, c)
+        favourites.toggle(ProfileId.MAIN, c)
         val removal = markOf(c)!!
         // The row is live again but its mark says removed (a write that never completed).
-        db.favouriteDao().add(io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(9))
+        db.favouriteDao().add("main", io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(9))
 
         writer.backfill()
 
@@ -277,9 +278,9 @@ class MarkWriterTest {
     @Test fun aLiveRowWithARemovalByAnotherTvIsLeftAlone() = runTest {
         val c = xtreamChannel()
         val tag = syncTag(db.playlistDao().byId(c.playlistId)!!)!!
-        val theirs = SyncMarkEntity(SyncKind.FAVOURITE, tag, c.key, false, 5L shl 16, "tv-b")
+        val theirs = SyncMarkEntity(SyncKind.FAVOURITE, "main", tag, c.key, false, 5L shl 16, "tv-b")
         db.syncMarkDao().put(theirs)
-        db.favouriteDao().add(io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(9))
+        db.favouriteDao().add("main", io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(9))
 
         writer.backfill()
 
@@ -289,13 +290,13 @@ class MarkWriterTest {
     @Test fun aPresentMarkWhoseRowIsAbsentIsNotTombstoned() = runTest {
         val p = db.addXtreamPlaylist()
         val tag = syncTag(db.playlistDao().byId(p)!!)!!
-        db.syncMarkDao().put(SyncMarkEntity(SyncKind.FAVOURITE, tag, "gone", true, 5L shl 16, "tv-a"))
-        db.syncMarkDao().put(SyncMarkEntity(SyncKind.MY_FILM, "othertagxxxxxxxx", "film", true, 6L shl 16, "tv-b"))
+        db.syncMarkDao().put(SyncMarkEntity(SyncKind.FAVOURITE, "main", tag, "gone", true, 5L shl 16, "tv-a"))
+        db.syncMarkDao().put(SyncMarkEntity(SyncKind.MY_FILM, "main", "othertagxxxxxxxx", "film", true, 6L shl 16, "tv-b"))
 
         writer.backfill()
 
-        assertTrue(db.syncMarkDao().get(SyncKind.FAVOURITE, tag, "gone")!!.present)
-        assertTrue(db.syncMarkDao().get(SyncKind.MY_FILM, "othertagxxxxxxxx", "film")!!.present)
+        assertTrue(db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", tag, "gone"))!!.present)
+        assertTrue(db.syncMarkDao().get(MarkKey(SyncKind.MY_FILM, "main", "othertagxxxxxxxx", "film"))!!.present)
         assertEquals(2, db.syncMarkDao().count())
     }
 
@@ -303,8 +304,8 @@ class MarkWriterTest {
         val c = xtreamChannel()
         val tag = syncTag(db.playlistDao().byId(c.playlistId)!!)!!
         // Hints complete as far as this TV can tell: the row offers no year, so a missing year is not a change.
-        db.syncMarkDao().put(SyncMarkEntity(SyncKind.FAVOURITE, tag, c.key, true, 5L shl 16, "tv-b", "Other", "Grp", "gid", 1999))
-        db.favouriteDao().add(io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(9))
+        db.syncMarkDao().put(SyncMarkEntity(SyncKind.FAVOURITE, "main", tag, c.key, true, 5L shl 16, "tv-b", "Other", "Grp", "gid", 1999))
+        db.favouriteDao().add("main", io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(9))
         val before = markOf(c)!!
 
         writer.backfill()
@@ -315,8 +316,8 @@ class MarkWriterTest {
     @Test fun backfillFillsMissingHintsWithoutChangingStampOrArrival() = runTest {
         val c = xtreamChannel()
         val tag = syncTag(db.playlistDao().byId(c.playlistId)!!)!!
-        db.syncMarkDao().put(SyncMarkEntity(SyncKind.FAVOURITE, tag, c.key, true, 5L shl 16, "tv-b"))
-        db.favouriteDao().add(io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(9))
+        db.syncMarkDao().put(SyncMarkEntity(SyncKind.FAVOURITE, "main", tag, c.key, true, 5L shl 16, "tv-b"))
+        db.favouriteDao().add("main", io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key), Instant.ofEpochMilli(9))
         val before = markOf(c)!!
 
         writer.backfill()
@@ -337,16 +338,106 @@ class MarkWriterTest {
         // Locked, and its category hidden: browse would not show it, the hints still come from the row.
         db.setupDao().insertShowPrefs(listOf(io.github.loopholetv.data.db.ShowPrefsEntity(p, "s", locked = true)))
         db.setupDao().insertGroupPrefs(listOf(io.github.loopholetv.data.db.GroupPrefsEntity(p, "Drama", hidden = true)))
-        library.setInMyList(TitleKind.SHOW, p, "s", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.SHOW, p, "s", true)
 
-        val m = db.syncMarkDao().get(SyncKind.MY_SHOW, syncTag(db.playlistDao().byId(p)!!)!!, "s")!!
+        val m = db.syncMarkDao().get(MarkKey(SyncKind.MY_SHOW, "main", syncTag(db.playlistDao().byId(p)!!)!!, "s"))!!
         assertEquals("A Show", m.name)
         assertEquals(2001, m.year)
     }
 
     @Test fun markToStringShowsNothingOfTheItem() = runTest {
         val c = xtreamChannel("secretkey")
-        favourites.toggle(c)
+        favourites.toggle(ProfileId.MAIN, c)
         assertFalse(markOf(c)!!.toString().contains("secretkey"))
+    }
+
+    private val other = ProfileId.parse("0123456789abcdef")!!
+
+    private suspend fun markFor(profile: ProfileId, kind: SyncKind, playlistId: Long, key: String): SyncMarkEntity? =
+        db.syncMarkDao().get(MarkKey(kind, profile.value, syncTag(db.playlistDao().byId(playlistId)!!)!!, key))
+
+    @Test fun aFavouriteToggledInProfileBStampsAMarkForB() = runTest {
+        val c = xtreamChannel()
+        favourites.toggle(other, c)
+
+        val mark = markFor(other, SyncKind.FAVOURITE, c.playlistId, c.key)!!
+        assertTrue(mark.present)
+        assertEquals(other.value, mark.profileId)
+        assertNull("nothing was stamped for the original profile", markOf(c))
+        assertEquals(1, db.rowCount("sync_marks"))
+    }
+
+    @Test fun myListToggleStampsTheProfilesMark() = runTest {
+        val p = db.addXtreamPlaylist()
+        library.setInMyList(other, TitleKind.FILM, p, "k", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, p, "k", true)
+        library.setInMyList(other, TitleKind.FILM, p, "k", false)
+
+        assertFalse(markFor(other, SyncKind.MY_FILM, p, "k")!!.present)
+        assertTrue(markFor(ProfileId.MAIN, SyncKind.MY_FILM, p, "k")!!.present)
+    }
+
+    @Test fun stampMovedMarksEveryProfileHoldingTheRow() = runTest {
+        val c = xtreamChannel()
+        val ref = io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key)
+        db.favouriteDao().add("main", ref, Instant.ofEpochMilli(3))
+        db.favouriteDao().add(other.value, ref, Instant.ofEpochMilli(4))
+        val film = db.addXtreamPlaylist(user = "films")
+        db.vodLibraryDao().add(MyListEntity(other.value, TitleKind.FILM, film, "f", Instant.ofEpochMilli(5)))
+
+        writer.stampMovedFavourite(c.playlistId, c.key)
+        writer.stampMovedFilm(film, "f")
+
+        assertTrue(markFor(ProfileId.MAIN, SyncKind.FAVOURITE, c.playlistId, c.key)!!.present)
+        assertTrue(markFor(other, SyncKind.FAVOURITE, c.playlistId, c.key)!!.present)
+        assertTrue(markFor(other, SyncKind.MY_FILM, film, "f")!!.present)
+        assertNull("a profile that does not hold the film gets no mark", markFor(ProfileId.MAIN, SyncKind.MY_FILM, film, "f"))
+        assertEquals(3, db.rowCount("sync_marks"))
+    }
+
+    @Test fun enterGroupReStampsTheMarksOfEveryProfile() = runTest {
+        val c = xtreamChannel()
+        favourites.toggle(ProfileId.MAIN, c)
+        favourites.toggle(other, c)
+        val beforeMain = markOf(c)!!
+        val beforeOther = markFor(other, SyncKind.FAVOURITE, c.playlistId, c.key)!!
+
+        writer.enterGroup()
+
+        val afterMain = markOf(c)!!
+        val afterOther = markFor(other, SyncKind.FAVOURITE, c.playlistId, c.key)!!
+        assertTrue(afterMain.stamp > beforeMain.stamp)
+        assertTrue(afterOther.stamp > beforeOther.stamp)
+        assertTrue(afterMain.present && afterOther.present)
+        assertEquals(2, db.rowCount("sync_marks"))
+    }
+
+    @Test fun backfillAndReconcileAllLoopOverAllProfiles() = runTest {
+        val c = xtreamChannel()
+        val other2 = ProfileId.parse("fedcba9876543210")!!
+        val ref = io.github.loopholetv.data.db.ChannelRef(c.playlistId, c.key)
+        db.favouriteDao().add(other.value, ref, Instant.ofEpochMilli(3))
+        db.vodLibraryDao().add(MyListEntity(other2.value, TitleKind.FILM, c.playlistId, "film", Instant.ofEpochMilli(7_000)))
+
+        writer.backfill()
+
+        assertTrue(markFor(other, SyncKind.FAVOURITE, c.playlistId, c.key)!!.present)
+        assertEquals(3L shl 16, markFor(other, SyncKind.FAVOURITE, c.playlistId, c.key)!!.stamp)
+        assertTrue(markFor(other2, SyncKind.MY_FILM, c.playlistId, "film")!!.present)
+        // A favourite present in one profile and absent from another yields a mark for the first only.
+        assertNull(markOf(c))
+        assertNull(markFor(other2, SyncKind.FAVOURITE, c.playlistId, c.key))
+        assertEquals(2, db.rowCount("sync_marks"))
+    }
+
+    @Test fun aRemovalInOneProfileDoesNotRemoveTheOthers() = runTest {
+        val c = xtreamChannel()
+        favourites.toggle(ProfileId.MAIN, c)
+        favourites.toggle(other, c)
+        favourites.toggle(ProfileId.MAIN, c)
+
+        assertFalse(markOf(c)!!.present)
+        assertTrue(markFor(other, SyncKind.FAVOURITE, c.playlistId, c.key)!!.present)
+        assertTrue(favourites.isFavourite(other, c))
     }
 }

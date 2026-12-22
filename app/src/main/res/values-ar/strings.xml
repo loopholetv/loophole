@@ -1324,4 +1324,47 @@
     <string name="multiview_leave_action">مغادرة Multiview</string>
     <string name="multiview_closed_for_recording">أُغلقت بسبب تسجيل</string>
     <string name="multiview_locked_closed">أُغلقت القنوات المقفلة.</string>
+
+    <!-- Profiles -->
+    <string name="profile_picker_title">من يشاهد؟</string>
+    <string name="profile_main_name">الرئيسي</string>
+    <string name="profile_avatar_description">ملف %1$s الشخصي</string>
+    <string name="profile_colour_0_value">أزرق</string>
+    <string name="profile_colour_1_value">بنفسجي</string>
+    <string name="profile_colour_2_value">وردي</string>
+    <string name="profile_colour_3_value">أحمر</string>
+    <string name="profile_colour_4_value">برتقالي</string>
+    <string name="profile_colour_6_value">أخضر</string>
+    <string name="profile_colour_7_value">أزرق مخضر</string>
+    <string name="profile_name_duplicate_value">%1$s (2)</string>
+    <string name="profile_this_profile_value">(هذا الملف)</string>
+    <string name="profile_switch_action">تبديل الملف الشخصي</string>
+    <string name="profile_leave_kids_prompt">أدخل رمز PIN للخروج من ملف الأطفال</string>
+    <string name="profile_peer_update_line">حدّث Loophole على %1$s لمشاركة كل الملفات الشخصية.</string>
+    <string name="kids_settings_unavailable_message">الإعدادات غير متاحة</string>
+    <string name="kids_no_playlist_hint">لا توجد قائمة تشغيل بعد. اطلب من شخص بالغ إعدادها.</string>
+    <string name="profile_settings_title">الملفات الشخصية</string>
+    <string name="profile_add_action">إضافة ملف شخصي</string>
+    <plurals name="profile_add_limit_value">
+        <item quantity="zero">يمكنك امتلاك %1$d ملف شخصي كحد أقصى</item>
+        <item quantity="one">يمكنك امتلاك ملف شخصي واحد كحد أقصى</item>
+        <item quantity="two">يمكنك امتلاك ملفين شخصيين كحد أقصى</item>
+        <item quantity="few">يمكنك امتلاك %1$d ملفات شخصية كحد أقصى</item>
+        <item quantity="many">يمكنك امتلاك %1$d ملفًا شخصيًا كحد أقصى</item>
+        <item quantity="other">يمكنك امتلاك %1$d ملف شخصي كحد أقصى</item>
+    </plurals>
+    <string name="profile_colour_label">اللون</string>
+    <string name="profile_kids_label">الأطفال</string>
+    <string name="profile_kids_hint">للمشاهدة فقط. بدون الإعدادات أو التسجيلات، وتبقى العناصر المقفلة مخفية. الخروج يتطلب رمز PIN.</string>
+    <string name="profile_kids_needs_pin_value">يتطلب رمز PIN في هذا التلفزيون</string>
+    <string name="profile_kids_set_pin_first_value">عيّن رمز PIN أولًا</string>
+    <string name="profile_kids_last_nonkids_value">يجب أن يبقى ملف شخصي واحد على الأقل لغير الأطفال</string>
+    <string name="profile_delete_action">حذف الملف الشخصي</string>
+    <string name="profile_delete_confirm">حذف %1$s؟ ستتم إزالة المفضلة وقائمتي ونقاط الاستئناف والسجل الخاصة به.</string>
+    <string name="profile_first_hint">كل ما كان لديك حتى الآن موجود في الرئيسي. يمكنك إعادة تسميته.</string>
+    <string name="profile_name_taken_value">ملف شخصي آخر يحمل هذا الاسم بالفعل</string>
+    <string name="profile_name_invalid_value">لا يمكن استخدام هذا الاسم</string>
+    <string name="profile_name_empty_value">اكتب اسمًا</string>
+    <string name="profile_delete_unavailable_value">لا يمكن حذف هذا الملف الشخصي</string>
+    <string name="profile_name_characters_value">لا يمكن أن تحتوي الأسماء على أحرف مخفية أو أحرف تحكم</string>
 </resources>

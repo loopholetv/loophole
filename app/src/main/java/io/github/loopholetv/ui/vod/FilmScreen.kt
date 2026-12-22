@@ -54,6 +54,7 @@ import io.github.loopholetv.ui.common.StopPlaybackOnResume
 import io.github.loopholetv.ui.onboarding.PillButton
 import io.github.loopholetv.ui.parental.LocalLockMarks
 import io.github.loopholetv.ui.parental.LocalPinPrompter
+import io.github.loopholetv.ui.profile.LocalProfileKids
 import io.github.loopholetv.ui.theme.LocalLoopholeColors
 import io.github.loopholetv.ui.theme.Tokens
 
@@ -76,6 +77,8 @@ fun FilmScreen(
     CloseWhenGone(present = ui != null, loaded = loaded, onBack = onBack)
     val marks = LocalLockMarks.current
     val prompter = LocalPinPrompter.current
+    // A Kids profile locks nothing: the lock is a house-level write.
+    val kids = LocalProfileKids.current
     // The page is composed afresh when the player closes; the button used last takes focus again.
     var lastButton by rememberSaveable { mutableStateOf<Int?>(null) }
     ui?.let { film ->
@@ -85,9 +88,9 @@ fun FilmScreen(
             onUsed = { lastButton = it },
             onToggleMyList = vm::toggleMyList,
             onWrongDetails = vm::rejectDetails,
-            offerLock = marks.unlocked,
+            offerLock = lockPillOffered(marks.unlocked, kids),
             locked = marks.channel(playlistId, key),
-            onToggleLock = { vm.setLocked(!marks.channel(playlistId, key), prompter::ensurePinThen) },
+            onToggleLock = { if (!kids) vm.setLocked(!marks.channel(playlistId, key), prompter::ensurePinThen) },
         ) { ms ->
             starter.start(VodRef(VodKind.MOVIE, playlistId, key), ms)
         }
@@ -146,7 +149,7 @@ internal fun FilmContent(
                     // The label changes with the state but the pill stays put, so focus stays on it.
                     PillButton(label = myListLabel(ui.inMyList).resolve(), selected = false, onClick = onToggleMyList)
                     if (offerLock) PillButton(label = filmLockLabel(locked).resolve(), selected = false, onClick = onToggleLock)
-                    if (ui.details?.fromTmdb == true) {
+                    if (ui.details?.fromTmdb == true && !LocalProfileKids.current) {
                         // The button goes away with the details, so focus moves to Play first.
                         WrongDetailsButton {
                             requesters[0].tryFocus()

@@ -273,12 +273,12 @@ class VodImportTest {
 
     @Test fun myListFollowsFilmOnAddressChange() = runTest {
         val id = add(res("vod.m3u"))
-        db.vodLibraryDao().add(MyListEntity(TitleKind.FILM, id, "http://s.test/movie/m1.mp4", clock))
+        db.vodLibraryDao().add(MyListEntity("main", TitleKind.FILM, id, "http://s.test/movie/m1.mp4", clock))
 
         enqueue(res("vod.m3u").replace("http://s.test/", "http://new.test/"))
         success(repo.updateSource(id, SourceEdit.M3uUrl(server.url("/list.m3u").toString())) {})
 
-        assertEquals(listOf(KeyRef(id, "http://new.test/movie/m1.mp4")), db.vodLibraryDao().observeListKeys(TitleKind.FILM).first())
+        assertEquals(listOf(KeyRef(id, "http://new.test/movie/m1.mp4")), db.vodLibraryDao().observeListKeys("main", TitleKind.FILM).first())
     }
 
     @Test fun filmLockAndHideFollowTheFilmOnAddressChange() = runTest {
@@ -367,8 +367,8 @@ class VodImportTest {
 
     private fun seedProgress(id: Long, key: String, at: Long = clock.toEpochMilli()) =
         db.openHelper.writableDatabase.execSQL(
-            "INSERT INTO vod_progress(kind, playlistId, `key`, positionMs, durationMs, watched, lastWatchedAt) " +
-                "VALUES ('MOVIE', $id, '$key', 5000, 100000, 0, $at)",
+            "INSERT INTO vod_progress(profileId, kind, playlistId, `key`, positionMs, durationMs, watched, lastWatchedAt) " +
+                "VALUES ('main', 'MOVIE', $id, '$key', 5000, 100000, 0, $at)",
         )
 
     private suspend fun AppDatabase.addPlaylistRow(): Long =

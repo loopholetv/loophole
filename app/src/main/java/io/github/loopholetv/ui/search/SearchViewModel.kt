@@ -10,6 +10,7 @@ import io.github.loopholetv.data.db.ProgrammeEntity
 import io.github.loopholetv.data.db.KeyRef
 import io.github.loopholetv.data.db.ProgrammeHit
 import io.github.loopholetv.data.db.searchPattern
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.shiftedBy
 import io.github.loopholetv.data.vod.FilmCard
 import io.github.loopholetv.data.vod.ShowCard
@@ -80,8 +81,10 @@ class SearchViewModel(
     private val searchProgrammes: suspend (pattern: String, now: Instant) -> List<ProgrammeHit>,
     private val searchFilms: suspend (pattern: String) -> List<FilmCard>,
     private val searchShows: suspend (pattern: String) -> List<ShowCard>,
-    private val myListKeysOf: (TitleKind) -> Flow<Set<KeyRef>> = { flowOf(emptySet()) },
-    private val saveMyList: suspend (TitleKind, Long, String, Boolean) -> Unit = { _, _, _, _ -> },
+    /** Whose My list the screen shows and changes; taken once when the screen opens. */
+    private val profile: ProfileId,
+    private val myListKeysOf: (ProfileId, TitleKind) -> Flow<Set<KeyRef>> = { _, _ -> flowOf(emptySet()) },
+    private val saveMyList: suspend (ProfileId, TitleKind, Long, String, Boolean) -> Unit = { _, _, _, _, _ -> },
     private val clock: () -> Instant = Instant::now,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Whether the PIN is entered, as stored: the searches read it, so a change runs the search again. */
@@ -94,12 +97,12 @@ class SearchViewModel(
 
     /** The films and shows in My list, so a result's menu offers Add or Remove. */
     val myListKeys: StateFlow<Map<TitleKind, Set<KeyRef>>> = combine(
-        myListKeysOf(TitleKind.FILM), myListKeysOf(TitleKind.SHOW),
+        myListKeysOf(profile, TitleKind.FILM), myListKeysOf(profile, TitleKind.SHOW),
     ) { films, shows -> mapOf(TitleKind.FILM to films, TitleKind.SHOW to shows) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, mapOf(TitleKind.FILM to emptySet(), TitleKind.SHOW to emptySet()))
 
     fun setInMyList(kind: TitleKind, playlistId: Long, key: String, inList: Boolean) {
-        viewModelScope.launch { saveMyList(kind, playlistId, key, inList) }
+        viewModelScope.launch { saveMyList(profile, kind, playlistId, key, inList) }
     }
 
     /** The query last searched for, so a lock change re-runs it without the typing debounce. */
@@ -153,11 +156,13 @@ class SearchViewModel(
                 val dao = app.container.db.searchDao()
                 val vod = app.container.vod
                 val library = app.container.vodLibrary
+                val profile = app.container.currentProfile()
                 return SearchViewModel(
                     searchChannels = { dao.channels(it, SEARCH_LIMIT) },
                     searchProgrammes = { p, now -> dao.programmes(p, now, SEARCH_LIMIT) },
                     searchFilms = { vod.searchFilms(it, SEARCH_LIMIT) },
                     searchShows = { vod.searchShows(it, SEARCH_LIMIT) },
+                    profile = profile,
                     myListKeysOf = library::myListKeys,
                     saveMyList = library::setInMyList,
                     unlocked = app.container.db.lockDao().unlocked(),

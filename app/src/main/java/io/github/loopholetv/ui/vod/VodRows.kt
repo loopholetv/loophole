@@ -54,6 +54,7 @@ import io.github.loopholetv.ui.parental.LocalLockMarks
 import io.github.loopholetv.ui.parental.LocalPinPrompter
 import io.github.loopholetv.ui.parental.LockMarks
 import io.github.loopholetv.ui.parental.Padlock
+import io.github.loopholetv.ui.profile.LocalProfileKids
 import io.github.loopholetv.ui.theme.Tokens
 
 private const val GRID_COLUMNS = 6
@@ -177,6 +178,7 @@ internal fun VodBrowseContent(
     var hiddenFrom by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var options by remember { mutableStateOf<MenuTarget?>(null) }
     val marks = LocalLockMarks.current
+    val kids = LocalProfileKids.current
     var listingHidden by remember { mutableStateOf(false) }
     var panelOpen by rememberSaveable { mutableStateOf(false) }
     // The filter row ([FILTER_BUTTON_ROW] or [FILTER_BAR_ROW]) whose Sort & filter button takes focus once it is first.
@@ -276,7 +278,7 @@ internal fun VodBrowseContent(
         Text(heading, style = MaterialTheme.typography.headlineMedium, color = Tokens.OnBackground)
         if (showNote) {
             // Whatever row held focus is gone; once a category is shown again the first row takes it.
-            AllHiddenNote(onShowHidden = { listingHidden = true }, onFocused = { hiddenFrom = null; wantsEntry = true })
+            AllHiddenNote(onShowHidden = { if (!kids) listingHidden = true }, onFocused = { hiddenFrom = null; wantsEntry = true })
         }
         LazyColumn(
             state = column,
@@ -338,35 +340,21 @@ internal fun VodBrowseContent(
         val row = t.row
         val card = t.card
         val inMyList = row is VodRowModel.MyList || KeyRef(card.playlistId, card.key) in myListKeys
-        val choices = if (card.programme != null) {
-            listOf(ChannelOption(stringResource(R.string.common_cancel_reminder_action)) { options = null; onCancelReminder(card) })
-        } else buildList {
-            if (row is VodRowModel.Continue) {
-                add(ChannelOption(stringResource(R.string.vod_remove_continue_action)) { options = null; onDismissContinue(card) })
-                add(ChannelOption(stringResource(R.string.vod_open_page_action)) { options = null; openPage(row, t.index, card) })
-            }
-            if (inMyList) {
-                add(ChannelOption(stringResource(R.string.vod_remove_my_list_action)) { options = null; onSetInMyList(card, false) })
-            } else {
-                add(ChannelOption(stringResource(R.string.vod_add_my_list_action)) { options = null; onSetInMyList(card, true) })
-            }
-            val category = (row as? VodRowModel.Paged)?.category
-            if (category != null) {
-                add(ChannelOption(stringResource(R.string.vod_hide_category_action)) {
-                    hiddenFrom = rowId(row) to rows.indexOf(row)
-                    onHideCategory(category)
-                    options = null
-                })
-                if (marks.lockAvailable) {
-                    val locked = marks.categoryTitle(category)
-                    add(ChannelOption(stringResource(if (locked) R.string.vod_unlock_category_action else R.string.vod_lock_category_action)) {
-                        options = null
-                        onLockCategory(category, !locked)
-                    })
-                }
-            }
-            if (hidden.isNotEmpty()) add(ChannelOption(stringResource(R.string.vod_show_hidden_action)) { options = null; listingHidden = true })
-        }
+        val choices = cardMenuChoices(
+            texts = rememberTexts(), row = row, card = card, inMyList = inMyList, hasHidden = hidden.isNotEmpty(),
+            lockAvailable = marks.lockAvailable, categoryLocked = marks::categoryTitle, kids = kids,
+            onCancelReminder = { options = null; onCancelReminder(card) },
+            onDismissContinue = { options = null; onDismissContinue(card) },
+            onOpenPage = { options = null; openPage(row, t.index, card) },
+            onSetInMyList = { add -> options = null; onSetInMyList(card, add) },
+            onHideCategory = { category ->
+                hiddenFrom = rowId(row) to rows.indexOf(row)
+                onHideCategory(category)
+                options = null
+            },
+            onLockCategory = { category, locked -> options = null; onLockCategory(category, locked) },
+            onShowHidden = { options = null; listingHidden = true },
+        )
         ChannelOptionsDialog(card.title, choices) { options = null }
     }
     if (panelOpen) {
@@ -382,6 +370,57 @@ internal fun VodBrowseContent(
         ) { listingHidden = false }
     }
 }
+
+/**
+ * The choices of a card's menu. A [kids] profile gets only My list (and a Continue watching card's own two entries,
+ * and a reminder card's Cancel): hiding, showing and locking categories are writes that every profile and every
+ * linked TV would see.
+ */
+internal fun cardMenuChoices(
+    texts: Texts,
+    row: VodRowModel,
+    card: PosterModel,
+    inMyList: Boolean,
+    hasHidden: Boolean,
+    lockAvailable: Boolean,
+    categoryLocked: (String) -> Boolean,
+    kids: Boolean,
+    onCancelReminder: () -> Unit,
+    onDismissContinue: () -> Unit,
+    onOpenPage: () -> Unit,
+    onSetInMyList: (Boolean) -> Unit,
+    onHideCategory: (String) -> Unit,
+    onLockCategory: (String, Boolean) -> Unit,
+    onShowHidden: () -> Unit,
+): List<ChannelOption> {
+    if (card.programme != null) return listOf(ChannelOption(texts.get(R.string.common_cancel_reminder_action), onCancelReminder))
+    return buildList {
+        if (row is VodRowModel.Continue) {
+            add(ChannelOption(texts.get(R.string.vod_remove_continue_action), onDismissContinue))
+            add(ChannelOption(texts.get(R.string.vod_open_page_action), onOpenPage))
+        }
+        if (inMyList) {
+            add(ChannelOption(texts.get(R.string.vod_remove_my_list_action)) { onSetInMyList(false) })
+        } else {
+            add(ChannelOption(texts.get(R.string.vod_add_my_list_action)) { onSetInMyList(true) })
+        }
+        if (kids) return@buildList
+        val category = (row as? VodRowModel.Paged)?.category
+        if (category != null) {
+            add(ChannelOption(texts.get(R.string.vod_hide_category_action)) { onHideCategory(category) })
+            if (lockAvailable) {
+                val locked = categoryLocked(category)
+                add(ChannelOption(texts.get(if (locked) R.string.vod_unlock_category_action else R.string.vod_lock_category_action)) {
+                    onLockCategory(category, !locked)
+                })
+            }
+        }
+        if (hasHidden) add(ChannelOption(texts.get(R.string.vod_show_hidden_action), onShowHidden))
+    }
+}
+
+/** Whether a film or show page offers its lock pill: a PIN is entered, and the profile is not a Kids profile. */
+internal fun lockPillOffered(unlocked: Boolean, kids: Boolean): Boolean = unlocked && !kids
 
 /** The Sort & filter button above the rows; [claim] focuses it. */
 @Composable

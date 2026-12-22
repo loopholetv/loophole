@@ -11,6 +11,7 @@ import io.github.loopholetv.R
 import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.data.db.FilmEntity
 import io.github.loopholetv.data.db.ProviderDetailsEntity
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.XtreamFilmDetails
 import io.github.loopholetv.data.vod.TitleKind
 import io.github.loopholetv.data.vod.VodKind
@@ -80,9 +81,13 @@ class FilmViewModel(
     private val repo: VodRepository,
     progress: VodProgressRepository,
     private val library: VodLibraryRepository,
+    /** Whose progress and My list the page shows and changes. */
+    private val profile: ProfileId,
     filmDetails: XtreamFilmDetails? = null,
     /** Writes the film's own lock. */
     private val writeLocked: suspend (locked: Boolean) -> Unit = {},
+    /** Whether the profile in use is a Kids profile: it cannot change which details the title shows. */
+    private val isKids: kotlinx.coroutines.flow.StateFlow<Boolean> = MutableStateFlow(false),
 ) : ViewModel() {
     private val _ui = MutableStateFlow<FilmUi?>(null)
     private val _loaded = MutableStateFlow(false)
@@ -102,8 +107,8 @@ class FilmViewModel(
         viewModelScope.launch {
             combine(
                 repo.film(playlistId, key),
-                progress.observe(VodRef(VodKind.MOVIE, playlistId, key)),
-                library.inMyList(TitleKind.FILM, playlistId, key),
+                progress.observe(profile, VodRef(VodKind.MOVIE, playlistId, key)),
+                library.inMyList(profile, TitleKind.FILM, playlistId, key),
                 repo.filmDetails(playlistId, key),
                 repo.providerFilmDetails(playlistId, key),
             ) { detail, p, inList, tmdb, provider ->
@@ -132,7 +137,7 @@ class FilmViewModel(
     /** Adds the film to My list, or removes it when it is there. */
     fun toggleMyList() {
         val inList = _ui.value?.inMyList ?: return
-        viewModelScope.launch { library.setInMyList(TitleKind.FILM, playlistId, key, !inList) }
+        viewModelScope.launch { library.setInMyList(profile, TitleKind.FILM, playlistId, key, !inList) }
     }
 
     /**
@@ -145,6 +150,8 @@ class FilmViewModel(
 
     /** Drops the film's TMDB match as wrong; the page goes back to the playlist's details. */
     fun rejectDetails() {
+        // The match is shared by every profile and every linked TV.
+        if (isKids.value) return
         viewModelScope.launch { repo.rejectDetails(TitleKind.FILM, playlistId, key) }
     }
 }
@@ -163,9 +170,11 @@ private fun providerDetailsOf(film: FilmEntity, d: ProviderDetailsEntity?): Titl
 fun filmViewModelFactory(playlistId: Long, key: String): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         val c = (this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as LoopholeApp).container
+        val profile = c.currentProfile()
         FilmViewModel(
-            playlistId, key, c.vod, c.vodProgress, c.vodLibrary, c.xtreamFilmDetails,
+            playlistId, key, c.vod, c.vodProgress, c.vodLibrary, profile, c.xtreamFilmDetails,
             writeLocked = { locked -> c.channelEdits.setLocked(ChannelRef(playlistId, key), locked) },
+            isKids = c.profiles.isKids,
         )
     }
 }

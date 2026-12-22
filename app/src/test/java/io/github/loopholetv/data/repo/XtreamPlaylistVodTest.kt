@@ -129,13 +129,13 @@ class XtreamPlaylistVodTest {
     private fun vodActions() = actions().filter { it.startsWith("get_vod_") || it.startsWith("get_series") }
 
     private suspend fun saveProgressAndList(id: Long) {
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.MOVIE, id, "xm:1", 5_000, 100_000, false, clock))
-        db.vodLibraryDao().add(MyListEntity(TitleKind.SHOW, id, "xs:3", clock))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, id, "xm:1", 5_000, 100_000, false, clock))
+        db.vodLibraryDao().add(MyListEntity("main", TitleKind.SHOW, id, "xs:3", clock))
     }
 
     private suspend fun assertProgressAndListKept(id: Long) {
-        assertNotNull(db.vodProgressDao().get(VodKind.MOVIE, id, "xm:1"))
-        assertTrue(db.vodLibraryDao().observeInList(TitleKind.SHOW, id, "xs:3").first())
+        assertNotNull(db.vodProgressDao().get("main", VodKind.MOVIE, id, "xm:1"))
+        assertTrue(db.vodLibraryDao().observeInList("main", TitleKind.SHOW, id, "xs:3").first())
     }
 
     /** Holds [action]'s replies until the returned latch is released; [arrived] opens on the first. */
@@ -455,7 +455,7 @@ class XtreamPlaylistVodTest {
         assertTrue(filmKeys(id).isEmpty())
         assertTrue(showKeys(id).isEmpty())
         assertEquals(listOf("http://s.test/movie/f1.mp4"), db.vodWriteDao().filmKeys(id).map { it.key })
-        assertNull(db.vodProgressDao().get(VodKind.MOVIE, id, "http://s.test/movie/f1.mp4"))
+        assertNull(db.vodProgressDao().get("main", VodKind.MOVIE, id, "http://s.test/movie/f1.mp4"))
         assertProgressAndListKept(id)
     }
 

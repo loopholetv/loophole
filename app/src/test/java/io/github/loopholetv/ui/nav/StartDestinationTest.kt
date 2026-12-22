@@ -314,4 +314,58 @@ class StartDestinationTest {
         runCurrent()
         assertEquals(listOf(false, true, false), holds)
     }
+
+    @Test
+    fun oneProfileGoesStraightToTheGuide() {
+        assertEquals(Routes.GUIDE, startDestination(hasPlaylist = true, skipped = false, pick = false))
+        assertFalse(showsProfilePicker(fresh = true, liveProfiles = 1))
+    }
+
+    @Test
+    fun oneProfileAfterKidsWasLeftWithoutThePinStillGoesToThePicker() {
+        assertTrue(showsProfilePicker(fresh = true, liveProfiles = 1, kidsAtExit = true))
+        assertFalse("a recreated activity never does", showsProfilePicker(fresh = false, liveProfiles = 1, kidsAtExit = true))
+        assertFalse(showsProfilePicker(fresh = true, liveProfiles = 1, kidsAtExit = false))
+    }
+
+    @Test
+    fun twoProfilesOnAFreshStartGoToThePicker() {
+        assertTrue(showsProfilePicker(fresh = true, liveProfiles = 2))
+        assertEquals(Routes.PROFILE_PICKER, startDestination(hasPlaylist = true, skipped = false, pick = true))
+    }
+
+    @Test
+    fun aRestoredActivityNeverShowsThePicker() {
+        assertFalse(showsProfilePicker(fresh = false, liveProfiles = 5))
+    }
+
+    @Test
+    fun zeroPlaylistsStillShowsThePickerFirst() {
+        assertEquals(Routes.PROFILE_PICKER, startDestination(hasPlaylist = false, skipped = false, pick = true))
+    }
+
+    @Test
+    fun onboardingFollowsThePick() {
+        assertEquals(Routes.ONBOARDING, startDestination(hasPlaylist = false, skipped = false))
+        assertFalse("the picker is never replaced by onboarding", shouldGoToOnboarding(0, Routes.PROFILE_PICKER))
+    }
+
+    @Test
+    fun twoArgumentCallersAreUnchanged() {
+        assertEquals(Routes.GUIDE, startDestination(true, false))
+        assertEquals(Routes.GUIDE, startDestination(false, true))
+        assertEquals(Routes.ONBOARDING, startDestination(false, false))
+    }
+
+    @Test
+    fun theStartSlotFilledByThePickIsTakenOnceOnTheGuideOnly() {
+        val channel = StartPlayback(4, ChannelScope.All)
+        val slot = StartSlot(null)
+        slot.fill(channel)
+        slot.fill(StartPlayback(9, ChannelScope.All))
+        assertEquals(channel, slot.take(Routes.GUIDE))
+        assertNull(slot.take(Routes.GUIDE))
+        val wrong = StartSlot(null).apply { fill(channel) }
+        assertNull(wrong.take(Routes.PROFILE_PICKER))
+    }
 }

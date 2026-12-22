@@ -27,16 +27,17 @@ internal fun playerViewModelFactory(channelId: Long, scope: ChannelScope, archiv
                 DateFormat.is24HourFormat(app), ZoneId.systemDefault(), c.appLocale.locale(),
                 c.appLocale.texts().get(R.string.format_day_date),
             )
+            val profile = c.currentProfile()
             PlayerViewModel(
                 channelId = channelId,
                 scope = scope,
                 playback = c.playback,
-                channels = DaoPlayerChannels(c.db.channelDao(), c.scopedChannels),
+                channels = DaoPlayerChannels(c.db.channelDao(), c.scopedChannels, profile),
                 nowAndNext = c.shiftedProgrammes::nowAndNext,
                 formatClock = { instant -> format().let { "${it.date(instant)}  ${it.time(instant)}" } },
-                favouriteRefs = c.favourites.refs,
-                toggleFavourite = c.favourites::toggle,
-                recent = c.history.recent(),
+                favouriteRefs = c.favourites.refs(profile),
+                toggleFavourite = { c.favourites.toggle(profile, it) },
+                recent = c.history.recent(profile),
                 startGate = c.startGate,
                 settings = c.settingsStore.settings.map { it.playback },
                 updatePlayback = { t -> c.settingsStore.update { it.copy(playback = t(it.playback)) } },
@@ -57,6 +58,7 @@ internal fun playerViewModelFactory(channelId: Long, scope: ChannelScope, archiv
                 isLocked = { ch -> !c.parentalLock.isUnlocked && c.db.lockDao().isChannelLocked(ch.playlistId, ch.key) },
                 schedule = c.scheduleActions,
                 recordingChannels = c.recordingRunner.active.map { it.bookedChannelIds() },
+                isKids = c.profiles.isKids,
                 hideAfterMs = { c.settingsSnapshot.current.appearance.panelHideMs },
             )
         }

@@ -6,6 +6,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -49,6 +50,7 @@ class LinkedTvsPageTest {
             LinkedTvStatus("tv-2", "Bedroom Fire Stick", LinkedTvState.OFFLINE, null),
         ),
     )
+    private val liveProfiles = MutableStateFlow(1)
     private var unlinks = 0
     private var linkAnother = 0
 
@@ -67,6 +69,7 @@ class LinkedTvsPageTest {
         removeAllLocks = {},
         linked = linked,
         linkedTvs = tvs,
+        liveProfiles = liveProfiles,
         unlinkThisTv = { unlinks++; linked.value = false },
     )
 
@@ -179,5 +182,22 @@ class LinkedTvsPageTest {
 
         compose.onNodeWithText("Bedroom Fire Stick", substring = true).assertIsFocused()
         compose.onNodeWithText("In step · Just now").assertExists()
+    }
+
+    @Test fun theUpdateLineShowsOnlyForASync1PeerWithTwoOrMoreProfiles() {
+        tvs.value = listOf(
+            LinkedTvStatus("a", "Den", LinkedTvState.IN_STEP, now - 5_000, peerSync = 1),
+            LinkedTvStatus("b", "Garage", LinkedTvState.IN_STEP, now - 5_000, peerSync = 2),
+            LinkedTvStatus("c", "Attic", LinkedTvState.OFFLINE, null, peerSync = null),
+        )
+        show()
+        // One profile: nothing new is said.
+        compose.onAllNodesWithText("Update Loophole on Den to share all profiles.", substring = true).assertCountEquals(0)
+
+        liveProfiles.value = 2
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Update Loophole on Den to share all profiles.", substring = true).assertCountEquals(1)
+        compose.onAllNodesWithText("Update Loophole on Garage", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Update Loophole on Attic", substring = true).assertCountEquals(0)
     }
 }

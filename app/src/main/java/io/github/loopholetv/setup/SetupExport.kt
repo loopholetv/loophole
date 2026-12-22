@@ -8,7 +8,9 @@ import io.github.loopholetv.data.db.FavouriteEntity
 import io.github.loopholetv.data.db.GroupPrefsEntity
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.db.PlaylistType
+import io.github.loopholetv.data.db.ProfileEntity
 import io.github.loopholetv.data.db.ShowPrefsEntity
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.LocalM3uOpener
 import io.github.loopholetv.data.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
@@ -45,13 +47,14 @@ internal class SetupExporter(
         val groupEdits: List<GroupPrefsEntity>,
         val showLocks: List<ShowPrefsEntity>,
         val favourites: List<FavouriteEntity>,
+        val profiles: List<ProfileEntity>,
     )
 
     suspend fun export(fromName: String): SetupExportResult {
         // One read transaction, so the tables agree with each other.
         val t = db.withTransaction {
             val dao = db.setupDao()
-            Tables(dao.playlists(), dao.epgSources(), dao.channelPrefs(), dao.groupPrefs(), dao.lockedShowPrefs(), dao.favourites())
+            Tables(dao.playlists(), dao.epgSources(), dao.channelPrefs(), dao.groupPrefs(), dao.lockedShowPrefs(), dao.favourites(), dao.liveProfiles())
         }
         val current = settings.current()
         val links = t.links.groupBy { it.playlistId }
@@ -91,8 +94,12 @@ internal class SetupExporter(
             withContext(NonCancellable + Dispatchers.IO) { staged.forEach { f -> f.staged?.let { runCatching { it.delete() } } } }
             throw e
         }
-        val favourites = t.favourites.mapNotNull { f ->
-            position[f.playlistId]?.let { SetupFavourite(it, f.channelKey, f.addedAt.toEpochMilli()) }
+        // Every live profile, the original always; each one's favourites follow in its own order.
+        val profiles = t.profiles.map { SetupProfile(it.id, it.name, it.colour, it.kids) }
+            .let { list -> if (list.any { it.id == ProfileId.MAIN.value }) list else listOf(SetupProfile(ProfileId.MAIN.value, null, 0, false)) + list }
+        val listed = profiles.map { it.id }.toSet()
+        val favourites = t.favourites.filter { it.profileId in listed }.mapNotNull { f ->
+            position[f.playlistId]?.let { SetupFavourite(it, f.channelKey, f.addedAt.toEpochMilli(), f.profileId) }
         }
         val bundle = SetupBundle(
             fromName = fromName,
@@ -100,6 +107,7 @@ internal class SetupExporter(
             favourites = favourites,
             settings = SetupSettings.from(current),
             skippedFiles = skipped,
+            profiles = profiles,
         )
         return SetupExportResult(bundle, skipped)
     }

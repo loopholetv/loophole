@@ -6,8 +6,10 @@ import io.github.loopholetv.data.db.ContinueDismissalEntity
 import io.github.loopholetv.data.db.KeyRef
 import io.github.loopholetv.data.db.MyListEntity
 import io.github.loopholetv.data.db.SyncMarkEntity
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.sync.MarkMerge
 import io.github.loopholetv.sync.MarkWriter
+import io.github.loopholetv.sync.key
 import io.github.loopholetv.sync.titleKind
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -49,21 +51,22 @@ class VodLibraryRepository(
 ) {
     private val dao = db.vodLibraryDao()
 
-    fun continueFilms(): Flow<List<ContinueCard>> = dao.continueFilms(NOT_STARTED_MS, CONTINUE_LIMIT).map { rows ->
-        rows.map { row ->
-            ContinueCard(
-                title = row.card.name,
-                playlistId = row.card.playlistId,
-                key = row.card.key,
-                logo = row.card.logo,
-                caption = null,
-                fraction = fractionOf(row.positionMs, row.durationMs),
-                play = VodRef(VodKind.MOVIE, row.card.playlistId, row.card.key),
-                startMs = row.positionMs.takeIf { it >= NOT_STARTED_MS } ?: 0L,
-                badge = row.card.badge,
-            )
+    fun continueFilms(profile: ProfileId): Flow<List<ContinueCard>> =
+        dao.continueFilms(profile.value, NOT_STARTED_MS, CONTINUE_LIMIT).map { rows ->
+            rows.map { row ->
+                ContinueCard(
+                    title = row.card.name,
+                    playlistId = row.card.playlistId,
+                    key = row.card.key,
+                    logo = row.card.logo,
+                    caption = null,
+                    fraction = fractionOf(row.positionMs, row.durationMs),
+                    play = VodRef(VodKind.MOVIE, row.card.playlistId, row.card.key),
+                    startMs = row.positionMs.takeIf { it >= NOT_STARTED_MS } ?: 0L,
+                    badge = row.card.badge,
+                )
+            }
         }
-    }
 
     /**
      * Shows with something to continue, most recently watched first. Each show's episodes and
@@ -71,8 +74,11 @@ class VodLibraryRepository(
      * dropped shows are loaded.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun continueShows(): Flow<List<ContinueCard>> =
-        combine(dao.recentEpisodeProgress(RECENT_PROGRESS_ROWS), dao.observeDismissals(TitleKind.SHOW)) { rows, dismissals ->
+    fun continueShows(profile: ProfileId): Flow<List<ContinueCard>> =
+        combine(
+            dao.recentEpisodeProgress(profile.value, RECENT_PROGRESS_ROWS),
+            dao.observeDismissals(profile.value, TitleKind.SHOW),
+        ) { rows, dismissals ->
             val dismissedAt = dismissals.associate { KeyRef(it.playlistId, it.key) to it.dismissedAt }
             // Rows come most recent first, so the first row of a show is its latest watch.
             rows.distinctBy { KeyRef(it.playlistId, it.showKey) }
@@ -81,14 +87,14 @@ class VodLibraryRepository(
             val cards = ArrayList<ContinueCard>()
             for (s in shows) {
                 if (cards.size >= CONTINUE_LIMIT) break
-                showCard(s.playlistId, s.showKey)?.let { cards += it }
+                showCard(profile, s.playlistId, s.showKey)?.let { cards += it }
             }
             cards
         }
 
-    private suspend fun showCard(playlistId: Long, showKey: String): ContinueCard? {
+    private suspend fun showCard(profile: ProfileId, playlistId: Long, showKey: String): ContinueCard? {
         val show = db.vodBrowseDao().showCard(playlistId, showKey) ?: return null
-        val progress = db.vodProgressDao().observeForShow(VodKind.EPISODE, playlistId, showKey).first()
+        val progress = db.vodProgressDao().observeForShow(profile.value, VodKind.EPISODE, playlistId, showKey).first()
             .associateBy { it.key }
         val views = repo.episodesOnce(playlistId, showKey)
             .map { EpisodeView(it.key, it.season, it.episode, it.name, progress[it.key]) }
@@ -107,18 +113,26 @@ class VodLibraryRepository(
         )
     }
 
-    fun myListFilms(): Flow<List<FilmCard>> = dao.myListFilms()
+    fun myListFilms(profile: ProfileId): Flow<List<FilmCard>> = dao.myListFilms(profile.value)
 
-    fun myListShows(): Flow<List<ShowCard>> = dao.myListShows()
+    fun myListShows(profile: ProfileId): Flow<List<ShowCard>> = dao.myListShows(profile.value)
 
-    fun inMyList(kind: TitleKind, playlistId: Long, key: String): Flow<Boolean> = dao.observeInList(kind, playlistId, key)
+    fun inMyList(profile: ProfileId, kind: TitleKind, playlistId: Long, key: String): Flow<Boolean> =
+        dao.observeInList(profile.value, kind, playlistId, key)
 
-    fun myListKeys(kind: TitleKind): Flow<Set<KeyRef>> = dao.observeListKeys(kind).map { it.toSet() }
+    fun myListKeys(profile: ProfileId, kind: TitleKind): Flow<Set<KeyRef>> =
+        dao.observeListKeys(profile.value, kind).map { it.toSet() }
 
-    suspend fun setInMyList(kind: TitleKind, playlistId: Long, key: String, inList: Boolean) = db.withTransaction {
-        if (inList) dao.add(MyListEntity(kind, playlistId, key, clock())) else dao.remove(kind, playlistId, key)
-        marks?.stampMyList(kind, playlistId, key, present = inList)
-    }
+    /** Adds or removes a title for [profile]; the change is stamped for sync under [profile]. */
+    suspend fun setInMyList(profile: ProfileId, kind: TitleKind, playlistId: Long, key: String, inList: Boolean) =
+        db.withTransaction {
+            if (inList) {
+                dao.add(MyListEntity(profile.value, kind, playlistId, key, clock()))
+            } else {
+                dao.remove(profile.value, kind, playlistId, key)
+            }
+            marks?.stampMyList(profile, kind, playlistId, key, present = inList)
+        }
 
     /**
      * Stores a mark that came from another TV, with its own stamp (never stamped again here), and applies it in
@@ -142,28 +156,29 @@ class VodLibraryRepository(
      */
     suspend fun applyWaiting(mark: SyncMarkEntity, target: KeyRef, writeRow: Boolean, nowMs: Long, alias: SyncMarkEntity? = null): Boolean = db.withTransaction {
         val markDao = db.syncMarkDao()
-        val current = markDao.get(mark.kind, mark.tag, mark.itemKey)
+        val current = markDao.get(mark.key())
         if (current == null || !current.unresolved || MarkMerge.compare(current, mark) != 0) return@withTransaction false
         if (writeRow) {
             writeMarked(mark, target)
             alias?.let { markDao.putIfNewer(it, nowMs) }
         }
-        markDao.settle(mark.kind, mark.tag, mark.itemKey)
+        markDao.settle(mark.key())
         true
     }
 
     /** An entry already on My list is left alone, so it keeps its place. */
     private suspend fun writeMarked(mark: SyncMarkEntity, target: KeyRef) {
         val kind = mark.kind.titleKind()
+        val profile = mark.profileId
         if (!mark.present) {
-            dao.remove(kind, target.playlistId, target.key)
-        } else if (!dao.isInList(kind, target.playlistId, target.key)) {
-            dao.add(MyListEntity(kind, target.playlistId, target.key, clock()))
+            dao.remove(profile, kind, target.playlistId, target.key)
+        } else if (!dao.isInList(profile, kind, target.playlistId, target.key)) {
+            dao.add(MyListEntity(profile, kind, target.playlistId, target.key, clock()))
         }
     }
 
-    suspend fun dismissContinue(kind: TitleKind, playlistId: Long, key: String) {
-        dao.dismiss(ContinueDismissalEntity(kind, playlistId, key, clock()))
+    suspend fun dismissContinue(profile: ProfileId, kind: TitleKind, playlistId: Long, key: String) {
+        dao.dismiss(ContinueDismissalEntity(profile.value, kind, playlistId, key, clock()))
     }
 
     private fun fractionOf(positionMs: Long, durationMs: Long?): Float? =

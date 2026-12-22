@@ -1145,4 +1145,43 @@
     <string name="multiview_leave_action">Multiview verlaten</string>
     <string name="multiview_closed_for_recording">Gesloten voor een opname</string>
     <string name="multiview_locked_closed">Vergrendelde zenders zijn gesloten.</string>
+
+    <!-- Profiles -->
+    <string name="profile_picker_title">Wie kijkt er?</string>
+    <string name="profile_main_name">Hoofdprofiel</string>
+    <string name="profile_avatar_description">Profiel %1$s</string>
+    <string name="profile_colour_0_value">Blauw</string>
+    <string name="profile_colour_1_value">Paars</string>
+    <string name="profile_colour_2_value">Roze</string>
+    <string name="profile_colour_3_value">Rood</string>
+    <string name="profile_colour_4_value">Oranje</string>
+    <string name="profile_colour_6_value">Groen</string>
+    <string name="profile_colour_7_value">Turquoise</string>
+    <string name="profile_name_duplicate_value">%1$s (2)</string>
+    <string name="profile_this_profile_value">(dit profiel)</string>
+    <string name="profile_switch_action">Profiel wisselen</string>
+    <string name="profile_leave_kids_prompt">Voer de pincode in om Kids te verlaten</string>
+    <string name="profile_peer_update_line">Werk Loophole op %1$s bij om alle profielen te delen.</string>
+    <string name="kids_settings_unavailable_message">Instellingen is niet beschikbaar</string>
+    <string name="kids_no_playlist_hint">Nog geen afspeellijst. Vraag een volwassene om er een in te stellen.</string>
+    <string name="profile_settings_title">Profielen</string>
+    <string name="profile_add_action">Profiel toevoegen</string>
+    <plurals name="profile_add_limit_value">
+        <item quantity="one">Je kunt maximaal %1$d profiel hebben</item>
+        <item quantity="other">Je kunt maximaal %1$d profielen hebben</item>
+    </plurals>
+    <string name="profile_colour_label">Kleur</string>
+    <string name="profile_kids_label">Kids</string>
+    <string name="profile_kids_hint">Alleen kijken. Geen Instellingen of Opnames, en vergrendelde items blijven verborgen. Verlaten kan alleen met de pincode.</string>
+    <string name="profile_kids_needs_pin_value">Pincode nodig op deze tv</string>
+    <string name="profile_kids_set_pin_first_value">Eerst pincode instellen</string>
+    <string name="profile_kids_last_nonkids_value">Minstens één profiel mag geen Kids zijn</string>
+    <string name="profile_delete_action">Profiel verwijderen</string>
+    <string name="profile_delete_confirm">%1$s verwijderen? De favorieten, Mijn lijst, Verder kijken en geschiedenis van dit profiel worden verwijderd.</string>
+    <string name="profile_first_hint">Alles wat je tot nu toe had, staat in Hoofdprofiel. Je kunt het hernoemen.</string>
+    <string name="profile_name_taken_value">Een ander profiel heeft deze naam al</string>
+    <string name="profile_name_invalid_value">Deze naam kan niet worden gebruikt</string>
+    <string name="profile_name_empty_value">Typ een naam</string>
+    <string name="profile_delete_unavailable_value">Dit profiel kan niet worden verwijderd</string>
+    <string name="profile_name_characters_value">Namen mogen geen verborgen tekens of besturingstekens bevatten</string>
 </resources>

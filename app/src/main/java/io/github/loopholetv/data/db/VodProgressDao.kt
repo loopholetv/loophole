@@ -9,22 +9,31 @@ import java.time.Instant
 
 @Dao
 interface VodProgressDao {
-    @Query("SELECT * FROM vod_progress WHERE kind = :kind AND playlistId = :playlistId AND `key` = :key")
-    fun observe(kind: VodKind, playlistId: Long, key: String): Flow<VodProgressEntity?>
+    @Query(
+        "SELECT * FROM vod_progress WHERE profileId = :profileId AND kind = :kind AND playlistId = :playlistId " +
+            "AND `key` = :key",
+    )
+    fun observe(profileId: String, kind: VodKind, playlistId: Long, key: String): Flow<VodProgressEntity?>
 
     /** Progress rows of every episode of one show, resolved in SQL so the episode count is not bound as variables. */
     @Query(
-        "SELECT * FROM vod_progress WHERE kind = :kind AND playlistId = :playlistId AND `key` IN " +
-            "(SELECT `key` FROM vod_episodes WHERE playlistId = :playlistId AND showKey = :showKey)",
+        "SELECT * FROM vod_progress WHERE profileId = :profileId AND kind = :kind AND playlistId = :playlistId " +
+            "AND `key` IN (SELECT `key` FROM vod_episodes WHERE playlistId = :playlistId AND showKey = :showKey)",
     )
-    fun observeForShow(kind: VodKind, playlistId: Long, showKey: String): Flow<List<VodProgressEntity>>
+    fun observeForShow(profileId: String, kind: VodKind, playlistId: Long, showKey: String): Flow<List<VodProgressEntity>>
 
-    @Query("SELECT * FROM vod_progress WHERE kind = :kind AND playlistId = :playlistId AND `key` = :key")
-    suspend fun get(kind: VodKind, playlistId: Long, key: String): VodProgressEntity?
+    @Query(
+        "SELECT * FROM vod_progress WHERE profileId = :profileId AND kind = :kind AND playlistId = :playlistId " +
+            "AND `key` = :key",
+    )
+    suspend fun get(profileId: String, kind: VodKind, playlistId: Long, key: String): VodProgressEntity?
 
     @Upsert suspend fun upsert(row: VodProgressEntity)
 
-    /** Moves one item's progress to a new key. A row already present under [to] wins and the old one stays. */
+    /**
+     * Moves one item's progress to a new key, for every profile. A row already present under [to] wins and the old
+     * one stays.
+     */
     @Query("UPDATE OR IGNORE vod_progress SET `key` = :to WHERE kind = :kind AND playlistId = :p AND `key` = :from")
     suspend fun rekey(kind: VodKind, p: Long, from: String, to: String)
 

@@ -300,6 +300,7 @@ button:disabled { cursor: default; opacity: .5; }
         <div class="pick" id="chPickWrap" hidden><label for="chPick">Playlist</label><select class="input" id="chPick"></select></div>
         <input class="input" id="search" type="search" placeholder="Search channels…" aria-label="Search channels" autocomplete="off" enterkeyhint="search">
         <div class="chips" id="chips" role="group" aria-label="Groups"></div>
+        <p class="hint" id="chProfile" hidden></p>
         <p class="hint" id="chHint"></p>
         <ul class="rows" id="chList"></ul>
         <p id="chNote" class="muted" role="status"></p>
@@ -363,6 +364,12 @@ button:disabled { cursor: default; opacity: .5; }
           </div>
         </div>
         <p id="bkRestoreMsg" class="muted small" role="status"></p>
+      </div>
+      <div class="card" id="forgotCard">
+        <strong>PIN</strong>
+        <p id="forgotMsg" class="muted small" role="status"></p>
+        <div><button class="btn danger" type="button" id="forgotBtn"></button></div>
+        <p class="muted small" id="forgotNoteText"></p>
       </div>
       <div><button class="btn danger" type="button" id="forgetBtn">Forget this phone</button></div>
     </section>
@@ -442,7 +449,17 @@ button:disabled { cursor: default; opacity: .5; }
     sending: "Sending the file…",
     replaceFile: "Replace file",
     rename: "Rename",
-    renameAsk: "New name for this playlist"
+    renameAsk: "New name for this playlist",
+    favouritesOf: "Favourites are {name}'s on this TV.",
+    profileMain: "Main",
+    profileChanged: "The TV switched to another profile. The list is up to date now.",
+    kidsLocked: "Locked items stay hidden in a Kids profile",
+    forgotPin: "Forgot PIN",
+    forgotNote: "Works on the TV this phone is paired with",
+    forgotAsk: "Remove the PIN and every lock on this TV? Kids profiles stay as they are, and only work again once a new PIN is set.",
+    forgotDone: "The PIN and every lock are removed.",
+    forgotFailed: "Couldn't remove the PIN. Try again.",
+    forgotWait: "Too many tries. Try again in {n} s"
   };
   var TABS = ["playlists", "channels", "groups", "recordings", "more"];
   var TAB_KEY = "loophole.tab";
@@ -471,7 +488,7 @@ button:disabled { cursor: default; opacity: .5; }
   var state = {
     tv: "", selected: null, tvs: [], unlinked: [], tvsKnown: false, epoch: 0, tab: null, playlists: [], playlistId: null, jobs: [], fails: {}, removed: {}, pollTimer: null, noteIsJob: false, form: null, dragging: false
   };
-  var cs = { groups: [], group: null, q: "", rows: [], more: false, loading: false, seq: 0, editing: null };
+  var cs = { groups: [], group: null, q: "", rows: [], more: false, loading: false, seq: 0, editing: null, profileId: null };
   var gs = { rows: [], seq: 0, editing: null };
   var rs = { seq: 0, data: null, reminders: [] };
 
@@ -606,7 +623,11 @@ button:disabled { cursor: default; opacity: .5; }
         } catch (e) {
           btn.disabled = false;
           input.value = "";
-          if (e instanceof ApiError && e.status === 403) {
+          if (e instanceof ApiError && e.status === 403 && e.code === "kids") {
+            say(msg, TEXT.kidsLocked, "error");
+            btn.disabled = true;
+            input.disabled = true;
+          } else if (e instanceof ApiError && e.status === 403) {
             say(msg, "Wrong PIN", "error");
           } else if (e instanceof ApiError && e.status === 429) {
             wait(e.data && e.data.wait);
@@ -865,6 +886,8 @@ button:disabled { cursor: default; opacity: .5; }
     // A backup and the TMDB key belong to the TV this phone is paired with.
     $("backupCard").hidden = state.selected !== null;
     $("tmdbCard").hidden = state.selected !== null;
+    // PIN recovery works only on the TV this phone is paired with; another TV never forwards it.
+    $("forgotCard").hidden = state.selected !== null;
   }
 
   /** Reads the TV list. On the first read the TV chosen last time comes back, when it is online. Never rejects. */
@@ -2001,6 +2024,7 @@ button:disabled { cursor: default; opacity: .5; }
     var target = reset ? Math.max(PAGE, want || 0) : PAGE;
     var rows = [];
     var more = true;
+    var profile = null;
     cs.loading = true;
     say($("chNote"), "Loading…");
     try {
@@ -2009,6 +2033,7 @@ button:disabled { cursor: default; opacity: .5; }
           playlist: pid, group: cs.group, q: cs.q, offset: offset + rows.length, limit: Math.min(MAX_PAGE, target - rows.length)
         }));
         if (seq !== cs.seq) return;
+        profile = r;
         rows = rows.concat(r.rows);
         more = r.more === true;
       }
@@ -2020,10 +2045,21 @@ button:disabled { cursor: default; opacity: .5; }
       return;
     }
     cs.loading = false;
+    showProfile(profile);
     cs.rows = reset ? rows : cs.rows.concat(rows);
     cs.more = more;
     renderChannels(reset ? 0 : offset);
     loadMoreIfNear();
+  }
+
+  /** Remembers which profile the list was drawn for, and says whose favourites the stars are once there are two or more. */
+  function showProfile(r) {
+    var line = $("chProfile");
+    cs.profileId = r && typeof r.profileId === "string" ? r.profileId : null;
+    var many = !!r && Number(r.profiles) >= 2;
+    var name = r && typeof r.profile === "string" && r.profile !== "" ? r.profile : TEXT.profileMain;
+    line.textContent = many ? TEXT.favouritesOf.replace("{name}", function () { return name; }) : "";
+    line.hidden = !many;
   }
 
   function renderChannels(from) {
@@ -2103,11 +2139,17 @@ button:disabled { cursor: default; opacity: .5; }
     var on = !c.favourite;
     star.disabled = true;
     try {
-      await api("POST", "/api/channels/favourite", { playlist: state.playlistId, key: c.key, favourite: on });
+      await api("POST", "/api/channels/favourite", { playlist: state.playlistId, key: c.key, favourite: on, profileId: cs.profileId });
       c.favourite = on;
       star.textContent = on ? "★" : "☆";
       star.setAttribute("aria-pressed", on ? "true" : "false");
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.code === "profile_changed") {
+        // The TV is on another profile than this list was drawn for: draw it again before anything is starred.
+        await fetchChannels(true, cs.rows.length);
+        say($("chNote"), TEXT.profileChanged, "info");
+        return;
+      }
       fail(e, $("chNote"), true);
     } finally {
       star.disabled = false;
@@ -2282,6 +2324,28 @@ button:disabled { cursor: default; opacity: .5; }
       }
     }
     showPair(null);
+  }
+
+  /** Recovery of a forgotten PIN on the TV this phone is paired with: removes the PIN and every lock after one confirmation. */
+  async function forgotPin() {
+    if (!window.confirm(TEXT.forgotAsk)) return;
+    var msg = $("forgotMsg");
+    var btn = $("forgotBtn");
+    btn.disabled = true;
+    say(msg, "");
+    try {
+      await api("POST", "/api/parental/forgot", undefined, PAIRED);
+      say(msg, TEXT.forgotDone, "info");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) {
+        say(msg, TEXT.forgotWait.replace("{n}", function () { return String(Math.max(1, Number(e.data && e.data.wait) || 30)); }), "error");
+      } else if (!(e instanceof ApiError) || e.status !== 401) {
+        say(msg, TEXT.forgotFailed, "error");
+        fail(e);
+      }
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   /* ---------- Backup ---------- */
@@ -2618,6 +2682,9 @@ button:disabled { cursor: default; opacity: .5; }
   window.addEventListener("scroll", loadMoreIfNear, { passive: true });
   window.addEventListener("resize", loadMoreIfNear);
   $("forgetBtn").addEventListener("click", forget);
+  $("forgotBtn").addEventListener("click", forgotPin);
+  $("forgotBtn").textContent = TEXT.forgotPin;
+  $("forgotNoteText").textContent = TEXT.forgotNote;
   $("tmdbSave").addEventListener("click", saveTmdb);
   $("tmdbRemove").addEventListener("click", removeTmdb);
   $("bkPass").addEventListener("input", onBackupPassInput);

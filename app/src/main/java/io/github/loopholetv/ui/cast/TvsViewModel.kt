@@ -87,7 +87,7 @@ data class TvMenu(
 
 /** [ownTag] is the tag of this TV's group, if it has one. */
 internal fun linkOffer(peer: CastPeer, ownTag: String?): LinkOffer = when {
-    peer.sync < CastAnnounce.SYNC_VERSION -> LinkOffer.OLDER_VERSION
+    peer.sync < CastAnnounce.MIN_LINK_SYNC -> LinkOffer.OLDER_VERSION
     ownTag != null && peer.grp == ownTag -> LinkOffer.LINKED
     else -> LinkOffer.AVAILABLE
 }
@@ -140,6 +140,8 @@ class TvsViewModel(
     /** The PIN: with one, sending a setup asks for it. */
     parental: Flow<ParentalSettings> = flowOf(ParentalSettings()),
     private val link: LinkView = NoLink,
+    /** Whether the profile in use is a Kids profile: another TV's menu offers only joining its cast. */
+    private val isKids: StateFlow<Boolean> = MutableStateFlow(false),
 ) : ViewModel() {
     // Null until the settings are read: asking then is harmless (nothing to unlock without a PIN).
     private val guard = parental.stateIn<ParentalSettings?>(viewModelScope, SharingStarted.Eagerly, null)
@@ -150,11 +152,13 @@ class TvsViewModel(
     private val menuFor = MutableStateFlow<String?>(null)
 
     /** The open menu, kept up to date with what that TV does; null when closed or the TV left. */
-    val menu: StateFlow<TvMenu?> = combine(menuFor, cast.peers, link.groupTag, ::currentMenu)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, currentMenu(menuFor.value, cast.peers.value, link.groupTag.value))
+    val menu: StateFlow<TvMenu?> = combine(menuFor, cast.peers, link.groupTag, isKids, ::currentMenu)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, currentMenu(menuFor.value, cast.peers.value, link.groupTag.value, isKids.value))
 
-    private fun currentMenu(id: String?, peers: List<CastPeer>, ownTag: String?): TvMenu? =
+    // Copying, sending and linking could replace the PIN and the locks: a Kids profile is offered none of them.
+    private fun currentMenu(id: String?, peers: List<CastPeer>, ownTag: String?, kids: Boolean): TvMenu? =
         id?.let { peers.firstOrNull { p -> p.id == it } }?.let { tvMenu(it, ownTag) }
+            ?.let { if (kids) it.copy(actions = it.actions.filter { a -> a == TvAction.JOIN }) else it }
 
     /** OK on [row]; true when the panel should close. Another TV's row opens its [menu]. */
     fun onOk(row: TvRow): Boolean = when (row) {
@@ -173,6 +177,7 @@ class TvsViewModel(
      * copy or link started). Decided by what the TV does now, not by the menu, which may be a moment old.
      */
     fun onAction(action: TvAction): Boolean {
+        if (isKids.value && action != TvAction.JOIN) return false
         val id = menuFor.value ?: return false
         val peer = cast.peers.value.firstOrNull { it.id == id } ?: return false
         val act = when (action) {
@@ -220,6 +225,7 @@ class TvsViewModel(
                     setup = c.setup,
                     link = c.link,
                     parental = c.settingsStore.settings.map { it.parental },
+                    isKids = c.profiles.isKids,
                 ) as T
             }
         }

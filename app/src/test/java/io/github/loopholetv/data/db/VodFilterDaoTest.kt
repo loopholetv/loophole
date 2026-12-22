@@ -2,6 +2,7 @@ package io.github.loopholetv.data.db
 
 import androidx.paging.PagingSource
 import app.cash.turbine.test
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.tmdb.Genre
 import io.github.loopholetv.data.tmdb.TmdbKind
 import io.github.loopholetv.data.vod.RatingMin
@@ -74,11 +75,11 @@ class VodFilterDaoTest {
         )
     }
 
-    private suspend fun films(f: VodFilter): List<String> = db.filmGrid(f).loadAll().map { it.key }
+    private suspend fun films(f: VodFilter): List<String> = db.filmGrid(ProfileId.MAIN, f).loadAll().map { it.key }
 
-    private suspend fun shows(f: VodFilter): List<String> = db.showGrid(f).loadAll().map { it.key }
+    private suspend fun shows(f: VodFilter): List<String> = db.showGrid(ProfileId.MAIN, f).loadAll().map { it.key }
 
-    private suspend fun count(kind: TitleKind, f: VodFilter): Int = dao.count(filterQuery(kind, f, countOnly = true)).first()
+    private suspend fun count(kind: TitleKind, f: VodFilter): Int = dao.count(filterQuery(ProfileId.MAIN, kind, f, countOnly = true)).first()
 
     @Test fun filterByGenreAnyOf() = runTest {
         film(a, "action"); film(a, "drama"); film(a, "comedy"); film(a, "both")
@@ -151,10 +152,10 @@ class VodFilterDaoTest {
         assertEquals(listOf("heatA", "other"), films(VodFilter(sort = VodSort.TITLE)))
         assertEquals(listOf("heatA", "other"), films(VodFilter(decades = setOf(2000), sort = VodSort.TITLE)))
         // The copy with watch progress wins.
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.MOVIE, b, "heatB", 1_000, 100_000, false, at(10)))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, b, "heatB", 1_000, 100_000, false, at(10)))
         assertEquals(listOf("heatB", "other"), films(VodFilter(sort = VodSort.TITLE)))
         // The latest progress wins when both have some.
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.MOVIE, a, "heatA", 1_000, 100_000, false, at(20)))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, a, "heatA", 1_000, 100_000, false, at(20)))
         assertEquals(listOf("heatA", "other"), films(VodFilter(sort = VodSort.TITLE)))
 
         // Shows: any episode's progress counts.
@@ -163,7 +164,7 @@ class VodFilterDaoTest {
         details(a, TitleKind.SHOW, "officeA", 2316, "The Office")
         details(b, TitleKind.SHOW, "officeB", 2316, "The Office")
         assertEquals(listOf("officeA"), shows(VodFilter(sort = VodSort.TITLE)))
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.EPISODE, b, "e1", 1_000, 100_000, false, at(5)))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.EPISODE, b, "e1", 1_000, 100_000, false, at(5)))
         assertEquals(listOf("officeB"), shows(VodFilter(sort = VodSort.TITLE)))
 
         // Same position in the same playlist: still exactly one copy.
@@ -192,7 +193,7 @@ class VodFilterDaoTest {
         film(a, "heatHidden", category = "Hidden"); film(b, "heatShown")
         details(a, TitleKind.FILM, "heatHidden", 949, "Heat")
         details(b, TitleKind.FILM, "heatShown", 949, "Heat")
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.MOVIE, a, "heatHidden", 1_000, 100_000, false, at(10)))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, a, "heatHidden", 1_000, 100_000, false, at(10)))
         db.groupPrefsDao().upsert(GroupPrefsEntity(a, "Hidden", hidden = true))
         db.channelPrefsDao().upsert(ChannelPrefsEntity(a, "hiddenOne", hidden = true))
         assertEquals(listOf("heatShown", "shown"), films(VodFilter(sort = VodSort.TITLE)))
@@ -251,15 +252,15 @@ class VodFilterDaoTest {
         db.lockDao().setUnlocked(true)
         val f = VodFilter(genres = setOf(28), sort = VodSort.TITLE)
 
-        dao.count(filterQuery(TitleKind.FILM, f, countOnly = true)).test {
+        dao.count(filterQuery(ProfileId.MAIN, TitleKind.FILM, f, countOnly = true)).test {
             assertEquals(2, awaitItem())
-            val grid = db.filmGrid(f)
+            val grid = db.filmGrid(ProfileId.MAIN, f)
             assertEquals(listOf("kept", "open"), grid.loadAll().map { it.key })
 
             db.lockDao().setUnlocked(false)
             assertEquals(1, awaitItem())
             awaitInvalid(grid)
-            val relocked = db.filmGrid(f)
+            val relocked = db.filmGrid(ProfileId.MAIN, f)
             assertEquals(listOf("open"), relocked.loadAll().map { it.key })
 
             db.lockDao().setUnlocked(true)
@@ -276,22 +277,22 @@ class VodFilterDaoTest {
         details(a, TitleKind.SHOW, "kept", 2, "Kept", genres = listOf(18))
         val f = VodFilter(genres = setOf(18), sort = VodSort.TITLE)
 
-        dao.count(filterQuery(TitleKind.SHOW, f, countOnly = true)).test {
+        dao.count(filterQuery(ProfileId.MAIN, TitleKind.SHOW, f, countOnly = true)).test {
             assertEquals(2, awaitItem())
-            val grid = db.showGrid(f)
+            val grid = db.showGrid(ProfileId.MAIN, f)
             assertEquals(listOf("kept", "open"), grid.loadAll().map { it.key })
 
             // Locking the show while the PIN is not entered hides it at once.
             db.lockDao().upsertShowPrefs(ShowPrefsEntity(a, "kept", locked = true))
             assertEquals(1, awaitItem())
             awaitInvalid(grid)
-            val locked = db.showGrid(f)
+            val locked = db.showGrid(ProfileId.MAIN, f)
             assertEquals(listOf("open"), locked.loadAll().map { it.key })
 
             db.lockDao().setUnlocked(true)
             assertEquals(2, awaitItem())
             awaitInvalid(locked)
-            val unlocked = db.showGrid(f)
+            val unlocked = db.showGrid(ProfileId.MAIN, f)
             assertEquals(listOf("kept", "open"), unlocked.loadAll().map { it.key })
 
             db.lockDao().setUnlocked(false)
@@ -300,5 +301,42 @@ class VodFilterDaoTest {
             assertEquals(listOf("open"), shows(f))
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test fun gridWatchedOrderingAndCopyChoiceArePerProfile() = runTest {
+        val other = ProfileId.parse("0123456789abcdef")!!
+        film(a, "heatA"); film(b, "heatB")
+        details(a, TitleKind.FILM, "heatA", 949, "Heat")
+        details(b, TitleKind.FILM, "heatB", 949, "Heat")
+        // The same title, watched on the second playlist by the original profile only.
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, b, "heatB", 1_000, 100_000, false, at(10)))
+
+        suspend fun films(profile: ProfileId) =
+            db.filmGrid(profile, VodFilter(sort = VodSort.TITLE)).loadAll().map { it.key }
+        assertEquals(listOf("heatB"), films(ProfileId.MAIN))
+        assertEquals("the other profile has watched nothing: the first playlist's copy", listOf("heatA"), films(other))
+
+        db.vodProgressDao().upsert(VodProgressEntity(other.value, VodKind.MOVIE, a, "heatA", 1_000, 100_000, false, at(30)))
+        assertEquals(listOf("heatA"), films(other))
+        assertEquals(listOf("heatB"), films(ProfileId.MAIN))
+    }
+
+    @Test fun showGridCopyChoiceIsPerProfile() = runTest {
+        val other = ProfileId.parse("0123456789abcdef")!!
+        show(a, "officeA"); show(b, "officeB")
+        episode(a, "ea", "officeA"); episode(b, "eb", "officeB")
+        details(a, TitleKind.SHOW, "officeA", 2316, "The Office")
+        details(b, TitleKind.SHOW, "officeB", 2316, "The Office")
+        // Only the original profile has watched an episode, of the second playlist's copy.
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.EPISODE, b, "eb", 1_000, 100_000, false, at(5)))
+
+        suspend fun shows(profile: ProfileId) =
+            db.showGrid(profile, VodFilter(sort = VodSort.TITLE)).loadAll().map { it.key }
+        assertEquals(listOf("officeB"), shows(ProfileId.MAIN))
+        assertEquals(listOf("officeA"), shows(other))
+
+        db.vodProgressDao().upsert(VodProgressEntity(other.value, VodKind.EPISODE, a, "ea", 1_000, 100_000, false, at(9)))
+        assertEquals(listOf("officeA"), shows(other))
+        assertEquals(listOf("officeB"), shows(ProfileId.MAIN))
     }
 }

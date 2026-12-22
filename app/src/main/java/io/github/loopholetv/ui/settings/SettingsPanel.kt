@@ -43,10 +43,12 @@ import io.github.loopholetv.update.AboutCheck
 import io.github.loopholetv.update.aboutCheckText
 import io.github.loopholetv.update.cardFor
 import androidx.compose.ui.platform.LocalContext
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.Texts
 import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.ui.manage.GroupsAndChannelsEditor
 import io.github.loopholetv.ui.parental.LocalPinPrompter
+import io.github.loopholetv.ui.profile.LocalProfileKids
 import io.github.loopholetv.ui.onboarding.PillButton as OnboardingPillButton
 import io.github.loopholetv.ui.theme.Tokens
 import kotlinx.coroutines.launch
@@ -70,13 +72,17 @@ sealed interface SettingsPage {
     /** "Film and show details": the TMDB key. */
     data object Details : SettingsPage { override val key = "details" }
     data object Parental : SettingsPage { override val key = "parental" }
+    /** Who is on this TV: add, and a page for each. */
+    data object Profiles : SettingsPage { override val key = "profiles" }
+    /** The page of profile [id]. */
+    data class Profile(val id: ProfileId) : SettingsPage { override val key = "profile:${id.value}" }
     data object Appearance : SettingsPage { override val key = "appearance" }
     /** The buttons set up for [context], one row each. */
     data class RemoteButtons(val context: BindingContext) : SettingsPage { override val key = "remoteButtons:${context.key}" }
     data object About : SettingsPage { override val key = "about" }
 
     companion object {
-        private val fixed = listOf(Sections, General, Playlists, Epg, Playback, Recordings, Details, Remote, Phone, LinkedTvs, Appearance, Parental, About).associateBy { it.key }
+        private val fixed = listOf(Sections, General, Playlists, Epg, Playback, Recordings, Details, Remote, Phone, LinkedTvs, Appearance, Parental, Profiles, About).associateBy { it.key }
 
         /** Unknown or malformed keys give [Sections]. */
         fun fromKey(key: String): SettingsPage {
@@ -84,6 +90,7 @@ sealed interface SettingsPage {
             if (key.startsWith("remoteButtons:")) {
                 return BindingContext.entries.firstOrNull { it.key == key.substringAfter(':') }?.let(::RemoteButtons) ?: Sections
             }
+            if (key.startsWith("profile:")) return ProfileId.parse(key.substringAfter(':'))?.let(::Profile) ?: Sections
             val id = key.substringAfter(':', "").toLongOrNull() ?: return Sections
             return when (key.substringBefore(':')) {
                 "playlist" -> Playlist(id)
@@ -120,6 +127,7 @@ internal fun SettingsPage.titleRes(): Int = when (this) {
     SettingsPage.Recordings -> R.string.settings_section_recordings
     SettingsPage.Details -> R.string.settings_section_details
     SettingsPage.Parental -> R.string.settings_section_parental
+    SettingsPage.Profiles, is SettingsPage.Profile -> R.string.profile_settings_title
     SettingsPage.Appearance -> R.string.settings_section_appearance
     is SettingsPage.RemoteButtons -> context.titleRes
     SettingsPage.About -> R.string.settings_section_about
@@ -158,6 +166,8 @@ fun SettingsPanel(
     pageState: MutableState<SettingsPage> = rememberSettingsPage(startPage),
     vm: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
 ) {
+    // A Kids profile has no Settings: the screen shows nothing and reads nothing.
+    if (LocalProfileKids.current) return
     val ui by vm.state.collectAsStateWithLifecycle()
 
     var page by pageState
@@ -200,6 +210,7 @@ fun SettingsPanel(
         when (val p = page) {
             is SettingsPage.Playlist -> go(SettingsPage.Playlists, playlistRowKey(p.id))
             is SettingsPage.RemoteButtons -> go(SettingsPage.Remote, remoteRowKey(p.context.titleRes))
+            is SettingsPage.Profile -> go(SettingsPage.Profiles, profileRowKey(p.id))
             else -> go(SettingsPage.Sections, null)
         }
     }
@@ -278,6 +289,15 @@ fun SettingsPanel(
                 SettingsPage.Details -> DetailsPage(ui, vm, focusKey, consumeFocus)
                 SettingsPage.Appearance -> AppearancePage(ui, vm, focusKey, consumeFocus)
                 SettingsPage.Parental -> ParentalPage(ui, vm, focusKey, consumeFocus, onTurnOff = vm::requestTurnOff)
+                SettingsPage.Profiles -> ProfilesPage(
+                    viewModel(factory = ProfilesViewModel.Factory), focusKey, consumeFocus,
+                    // The list was opened with the PIN, so the page of a profile does not ask again.
+                    onOpen = { id, key -> go(SettingsPage.Profile(id), key) },
+                )
+                is SettingsPage.Profile -> ProfileEditorPage(
+                    p.id, viewModel(factory = ProfilesViewModel.Factory), focusKey, consumeFocus,
+                    onBack = { key -> go(SettingsPage.Profiles, key ?: profileRowKey(p.id)) },
+                )
                 SettingsPage.About -> AboutPage()
             }
         }
@@ -294,7 +314,7 @@ internal fun playlistRowKey(id: Long) = "row:$id"
 internal fun PillButton(label: String, modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onClick: () -> Unit) =
     OnboardingPillButton(label, selected = false, modifier = modifier, containerColor = Tokens.Surface, onFocus = onFocus, onClick = onClick)
 
-internal val SECTIONS = listOf(SettingsPage.General, SettingsPage.Playlists, SettingsPage.Epg, SettingsPage.Playback, SettingsPage.Recordings, SettingsPage.Details, SettingsPage.Remote, SettingsPage.Phone, SettingsPage.LinkedTvs, SettingsPage.Appearance, SettingsPage.Parental, SettingsPage.About)
+internal val SECTIONS = listOf(SettingsPage.General, SettingsPage.Playlists, SettingsPage.Epg, SettingsPage.Playback, SettingsPage.Recordings, SettingsPage.Details, SettingsPage.Remote, SettingsPage.Phone, SettingsPage.LinkedTvs, SettingsPage.Appearance, SettingsPage.Parental, SettingsPage.Profiles, SettingsPage.About)
 
 @Composable
 internal fun SectionList(focus: SettingsPage, refocus: Int, onOpen: (SettingsPage) -> Unit) {

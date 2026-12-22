@@ -14,6 +14,7 @@ import io.github.loopholetv.data.db.addPlaylist
 import io.github.loopholetv.data.db.inMemoryDb
 import io.github.loopholetv.data.db.matchTitle
 import io.github.loopholetv.data.db.filterQuery
+import io.github.loopholetv.data.profile.ProfileId
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -82,12 +83,12 @@ class VodQueryPlanTest {
         db.vodWriteDao().upsertFilms(
             (0 until 3000).map { FilmEntity(a, "f$it", "Film $it", "Cat ${it % 20}", null, "u", null, null, null, it, Instant.EPOCH) },
         )
-        db.vodProgressDao().upsert(VodProgressEntity(VodKind.MOVIE, a, "f1", 60_000, 100_000, false, Instant.EPOCH))
+        db.vodProgressDao().upsert(VodProgressEntity("main", VodKind.MOVIE, a, "f1", 60_000, 100_000, false, Instant.EPOCH))
         db.matchTitle(a, TitleKind.FILM, "f1", 1, "Title", "/p.jpg")
         val sql = "SELECT $FILM_CARD, p.positionMs AS positionMs, p.durationMs AS durationMs " +
             "FROM vod_progress p JOIN vod_films f ON f.playlistId = p.playlistId AND f.`key` = p.`key` $FILM_MATCH_JOIN " +
-            "WHERE p.kind = 'MOVIE' AND p.positionMs >= 30000 AND $FILM_VISIBLE " +
-            "AND NOT EXISTS (SELECT 1 FROM vod_continue_dismissed d WHERE d.kind = 'FILM' " +
+            "WHERE p.profileId = 'main' AND p.kind = 'MOVIE' AND p.positionMs >= 30000 AND $FILM_VISIBLE " +
+            "AND NOT EXISTS (SELECT 1 FROM vod_continue_dismissed d WHERE d.profileId = 'main' AND d.kind = 'FILM' " +
             "AND d.playlistId = p.playlistId AND d.`key` = p.`key` AND d.dismissedAt >= p.lastWatchedAt) " +
             "ORDER BY p.lastWatchedAt DESC LIMIT 20"
         val plan = plan(db, sql)
@@ -116,8 +117,8 @@ class VodQueryPlanTest {
             db.matchTitle(a, TitleKind.FILM, "f${i * 2}", i.toLong(), "Title $i", "/p$i.jpg")
             db.matchTitle(a, TitleKind.SHOW, "s$i", i.toLong(), "Show title $i", "/s$i.jpg")
         }
-        val films = plan(db, filterQuery(TitleKind.FILM, VodFilter(genres = setOf(28), rating = RatingMin.SEVEN, sort = VodSort.RATING)).sql)
-        val shows = plan(db, filterQuery(TitleKind.SHOW, VodFilter(decades = setOf(1990)), countOnly = true).sql)
+        val films = plan(db, filterQuery(ProfileId.MAIN, TitleKind.FILM, VodFilter(genres = setOf(28), rating = RatingMin.SEVEN, sort = VodSort.RATING)).sql)
+        val shows = plan(db, filterQuery(ProfileId.MAIN, TitleKind.SHOW, VodFilter(decades = setOf(1990)), countOnly = true).sql)
         for ((name, plan) in mapOf("films" to films, "shows" to shows)) {
             assertFalse(name, plan.contains("SCAN TABLE vod_matches") || plan.contains("SCAN TABLE tmdb_titles"))
             assertFalse(name, plan.contains("SCAN TABLE vod_progress") || plan.contains("SCAN TABLE vod_episodes"))

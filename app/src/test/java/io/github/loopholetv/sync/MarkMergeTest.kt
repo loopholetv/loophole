@@ -9,7 +9,7 @@ import kotlin.random.Random
 
 class MarkMergeTest {
     private fun mark(key: String, present: Boolean, stamp: Long, node: String = "a") =
-        SyncMarkEntity(SyncKind.FAVOURITE, "t", key, present, stamp, node)
+        SyncMarkEntity(SyncKind.FAVOURITE, "main", "t", key, present, stamp, node)
 
     /** Applies [marks] in order to an in-memory table keyed like the database. */
     private fun apply(marks: List<SyncMarkEntity>): Map<Triple<SyncKind, String, String>, SyncMarkEntity> {

@@ -185,10 +185,11 @@ class CastModelsTest {
     fun announceCarriesSyncAndGroupTag() {
         val linked = bare.copy(sync = CastAnnounce.SYNC_VERSION, grp = "0a1b2c3d")
         val json = CastJson.announce(linked)
-        assertTrue(json, json.contains("\"sync\":1"))
+        assertTrue(json, json.contains("\"sync\":2"))
         assertTrue(json, json.contains("\"grp\":\"0a1b2c3d\""))
         assertEquals(linked, CastJson.announce(json))
-        assertEquals(1, CastAnnounce.SYNC_VERSION)
+        assertEquals(2, CastAnnounce.SYNC_VERSION)
+        assertEquals(1, CastAnnounce.MIN_LINK_SYNC)
         assertEquals(0, bare.sync)
         assertNull(bare.grp)
     }

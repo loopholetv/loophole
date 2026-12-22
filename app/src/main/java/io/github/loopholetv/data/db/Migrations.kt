@@ -273,10 +273,58 @@ val MIGRATION_13_14: Migration = SqlMigration(
     "CREATE INDEX IF NOT EXISTS `index_sync_marks_seq` ON `sync_marks` (`seq`)",
 )
 
+/** The original profile's row: no name yet, no colour, not Kids, stamp 0 so any real edit wins. */
+internal const val PROFILES_MAIN_INSERT =
+    "INSERT OR IGNORE INTO `profiles` (`id`, `name`, `colour`, `kids`, `deleted`, `stamp`, `stampNode`, `createdAt`, `mergedInto`) " +
+        "VALUES ('main', NULL, 0, 0, 0, 0, '-', 0, NULL)"
+
+/**
+ * v14 → v15: the `profiles` table and its original row, and a profile in the key of the watching state
+ * (favourites, history, watch progress, My list, Continue watching dismissals) and in the key of the sync marks,
+ * every existing row going to `main`. Each table is rebuilt (SQLite 3.9 has no column drop or key change). SQL matches Room's schema 15
+ * export.
+ */
+val MIGRATION_14_15: Migration = SqlMigration(
+    14,
+    15,
+    "CREATE TABLE IF NOT EXISTS `profiles` (`id` TEXT NOT NULL, `name` TEXT, `colour` INTEGER NOT NULL, `kids` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `stamp` INTEGER NOT NULL, `stampNode` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `mergedInto` TEXT, PRIMARY KEY(`id`))",
+    PROFILES_MAIN_INSERT,
+    "CREATE TABLE `favourites_new` (`playlistId` INTEGER NOT NULL, `channelKey` TEXT NOT NULL, `profileId` TEXT NOT NULL, `position` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`playlistId`, `channelKey`, `profileId`), FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "INSERT INTO `favourites_new` (`playlistId`, `channelKey`, `profileId`, `position`, `addedAt`) SELECT `playlistId`, `channelKey`, 'main', `position`, `addedAt` FROM `favourites`",
+    "DROP TABLE `favourites`",
+    "ALTER TABLE `favourites_new` RENAME TO `favourites`",
+    "CREATE INDEX IF NOT EXISTS `index_favourites_profileId_position` ON `favourites` (`profileId`, `position`)",
+    "CREATE TABLE `history_new` (`playlistId` INTEGER NOT NULL, `channelKey` TEXT NOT NULL, `profileId` TEXT NOT NULL, `watchedAt` INTEGER NOT NULL, PRIMARY KEY(`playlistId`, `channelKey`, `profileId`), FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "INSERT INTO `history_new` (`playlistId`, `channelKey`, `profileId`, `watchedAt`) SELECT `playlistId`, `channelKey`, 'main', `watchedAt` FROM `history`",
+    "DROP TABLE `history`",
+    "ALTER TABLE `history_new` RENAME TO `history`",
+    "CREATE INDEX IF NOT EXISTS `index_history_profileId_watchedAt` ON `history` (`profileId`, `watchedAt`)",
+    "CREATE TABLE `vod_progress_new` (`profileId` TEXT NOT NULL, `kind` TEXT NOT NULL, `playlistId` INTEGER NOT NULL, `key` TEXT NOT NULL, `positionMs` INTEGER NOT NULL, `durationMs` INTEGER, `watched` INTEGER NOT NULL, `lastWatchedAt` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `kind`, `playlistId`, `key`))",
+    "INSERT INTO `vod_progress_new` (`profileId`, `kind`, `playlistId`, `key`, `positionMs`, `durationMs`, `watched`, `lastWatchedAt`) SELECT 'main', `kind`, `playlistId`, `key`, `positionMs`, `durationMs`, `watched`, `lastWatchedAt` FROM `vod_progress`",
+    "DROP TABLE `vod_progress`",
+    "ALTER TABLE `vod_progress_new` RENAME TO `vod_progress`",
+    "CREATE INDEX IF NOT EXISTS `index_vod_progress_profileId_lastWatchedAt` ON `vod_progress` (`profileId`, `lastWatchedAt`)",
+    "CREATE TABLE `vod_my_list_new` (`profileId` TEXT NOT NULL, `kind` TEXT NOT NULL, `playlistId` INTEGER NOT NULL, `key` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `kind`, `playlistId`, `key`))",
+    "INSERT INTO `vod_my_list_new` (`profileId`, `kind`, `playlistId`, `key`, `addedAt`) SELECT 'main', `kind`, `playlistId`, `key`, `addedAt` FROM `vod_my_list`",
+    "DROP TABLE `vod_my_list`",
+    "ALTER TABLE `vod_my_list_new` RENAME TO `vod_my_list`",
+    "CREATE INDEX IF NOT EXISTS `index_vod_my_list_profileId_addedAt` ON `vod_my_list` (`profileId`, `addedAt`)",
+    "CREATE TABLE `vod_continue_dismissed_new` (`profileId` TEXT NOT NULL, `kind` TEXT NOT NULL, `playlistId` INTEGER NOT NULL, `key` TEXT NOT NULL, `dismissedAt` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `kind`, `playlistId`, `key`))",
+    "INSERT INTO `vod_continue_dismissed_new` (`profileId`, `kind`, `playlistId`, `key`, `dismissedAt`) SELECT 'main', `kind`, `playlistId`, `key`, `dismissedAt` FROM `vod_continue_dismissed`",
+    "DROP TABLE `vod_continue_dismissed`",
+    "ALTER TABLE `vod_continue_dismissed_new` RENAME TO `vod_continue_dismissed`",
+    "CREATE TABLE `sync_marks_new` (`kind` TEXT NOT NULL, `profileId` TEXT NOT NULL, `tag` TEXT NOT NULL, `itemKey` TEXT NOT NULL, `present` INTEGER NOT NULL, `stamp` INTEGER NOT NULL, `stampNode` TEXT NOT NULL, `name` TEXT, `group` TEXT, `guideId` TEXT, `year` INTEGER, `seq` INTEGER NOT NULL, `unresolved` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`kind`, `profileId`, `tag`, `itemKey`))",
+    "INSERT INTO `sync_marks_new` (`kind`, `profileId`, `tag`, `itemKey`, `present`, `stamp`, `stampNode`, `name`, `group`, `guideId`, `year`, `seq`, `unresolved`) SELECT `kind`, 'main', `tag`, `itemKey`, `present`, `stamp`, `stampNode`, `name`, `group`, `guideId`, `year`, `seq`, `unresolved` FROM `sync_marks`",
+    "DROP TABLE `sync_marks`",
+    "ALTER TABLE `sync_marks_new` RENAME TO `sync_marks`",
+    "CREATE INDEX IF NOT EXISTS `index_sync_marks_stamp` ON `sync_marks` (`stamp`)",
+    "CREATE INDEX IF NOT EXISTS `index_sync_marks_seq` ON `sync_marks` (`seq`)",
+)
+
 val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
     MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
-    MIGRATION_13_14,
+    MIGRATION_13_14, MIGRATION_14_15,
 )
 
 /** Runs [statements] in order, via either Room API (support database or driver connection). */

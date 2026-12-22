@@ -74,9 +74,11 @@ import io.github.loopholetv.data.db.ChannelScope
 import io.github.loopholetv.data.db.toArg
 import io.github.loopholetv.data.db.ProgrammeEntity
 import io.github.loopholetv.ui.parental.LocalLockMarks
+import io.github.loopholetv.ui.profile.LocalProfileKids
 import io.github.loopholetv.ui.parental.LocalPinPrompter
 import io.github.loopholetv.ui.parental.lockRailAction
 import io.github.loopholetv.ui.parental.lockRailLabel
+import io.github.loopholetv.ui.profile.ProfileColours
 import io.github.loopholetv.ui.settings.allSettingsGuardsOutside
 import io.github.loopholetv.ui.settings.focusSoon
 import io.github.loopholetv.ui.theme.LocalAppearance
@@ -137,6 +139,7 @@ fun GuideScreen(
     onSeries: () -> Unit = {},
     /** The side menu's Recordings. */
     onRecordings: () -> Unit = {},
+    onSwitchProfile: () -> Unit = {},
     /** A showing to open here (focus its channel, show its details), from a reminder on another screen; [onOpenAtHandled] once taken. */
     openAt: GuideAt? = null,
     onOpenAtHandled: () -> Unit = {},
@@ -152,10 +155,16 @@ fun GuideScreen(
     val format = rememberGuideFormat()
 
     val railItems by vm.railItems.collectAsStateWithLifecycle()
+    val railProfile by vm.railProfile.collectAsStateWithLifecycle()
+    val mainName = stringResource(R.string.profile_main_name)
+    val railAvatar = railProfile?.let { RailProfile(ProfileColours.of(it.colour), it.name ?: mainName) }
     val groups by vm.groups.collectAsStateWithLifecycle()
     val groupEntries by vm.groupEntries.collectAsStateWithLifecycle()
     val allPlaylistsOff by vm.allPlaylistsOff.collectAsStateWithLifecycle()
     val noPlaylists by vm.noPlaylists.collectAsStateWithLifecycle()
+    // A Kids profile cannot add a playlist or copy a setup: no button, and nothing for focus to land on.
+    val kids = LocalProfileKids.current
+    val copyFromShown = noPlaylists && !kids
     val moveKind by vm.moveKind.collectAsStateWithLifecycle()
     val movingGroup by vm.movingGroup.collectAsStateWithLifecycle()
     // One state for the scope and its list, so they always change in the same frame. Null only at
@@ -215,7 +224,7 @@ fun GuideScreen(
     val lockState by container.parentalLock.state.collectAsStateWithLifecycle()
     val pinScope = rememberCoroutineScope()
     val copyFromAnotherTv: () -> Unit = {
-        pinScope.launch {
+        if (!kids) pinScope.launch {
             val parental = runCatching { container.settingsStore.current().parental }.getOrNull()
             if ((parental != null && !allSettingsGuardsOutside(parental)) || pinPrompter.ask()) onCopyFromAnotherTv()
             else focusSoon(copyFromFocus)
@@ -263,14 +272,14 @@ fun GuideScreen(
             }
         }
     }
-    LaunchedEffect(gridFocusPending, channels, channels.itemCount > 0, listEmpty, noPlaylists) {
+    LaunchedEffect(gridFocusPending, channels, channels.itemCount > 0, listEmpty, copyFromShown) {
         if (!gridFocusPending) return@LaunchedEffect
         if (channels.itemCount == 0) {
             // An empty list (e.g. no favourites yet) has nothing to land on: the selected group,
             // or with no playlist at all the "Copy from another TV" button, so OK works at once.
             if (listEmpty) {
                 for (attempt in 0 until 20) {
-                    if (if (noPlaylists) copyFromFocus.tryFocus() else selectedGroupFocus.tryFocus()) break
+                    if (if (copyFromShown) copyFromFocus.tryFocus() else selectedGroupFocus.tryFocus()) break
                     delay(50)
                 }
                 gridFocusPending = false
@@ -480,7 +489,7 @@ fun GuideScreen(
 
     /** An empty list: the "Copy from another TV" button when there is no playlist, else the selected group. */
     fun focusEmptyList() {
-        if (noPlaylists && copyFromFocus.tryFocus()) return
+        if (copyFromShown && copyFromFocus.tryFocus()) return
         focusSelectedGroup()
     }
 
@@ -619,7 +628,7 @@ fun GuideScreen(
 
     /** Hold OK on a playlist's group: its options. */
     fun openGroupOptions(group: GroupItem) {
-        if (moveKind == null) groupOptions = group
+        if (moveKind == null && !kids) groupOptions = group
     }
 
     /** Hides [group]: focus moves to a neighbouring group first (the hidden one leaves the column). */
@@ -779,7 +788,7 @@ fun GuideScreen(
                             marks = marksByChannel,
                             movingId = movingId,
                             pastWindow = pastWindow,
-                            emptyHint = emptyHintFor(allPlaylistsOff, selectedScope, listEmpty, noPlaylists),
+                            emptyHint = emptyHintFor(allPlaylistsOff, selectedScope, listEmpty, noPlaylists, kids),
                             emptyButtonFocus = copyFromFocus,
                             onCopyFromAnotherTv = copyFromAnotherTv,
                             modifier = Modifier.fillMaxSize()
@@ -796,6 +805,7 @@ fun GuideScreen(
         }
         SideRail(
             items = railItems,
+            profile = railAvatar,
             lockLabel = lockRailLabel(lockState)?.let { stringResource(it) },
             onFocused = vm::commitPendingGroup,
             // Right from any rail item enters the grid like TV does (never focus search to the preview).
@@ -811,6 +821,7 @@ fun GuideScreen(
                     RailItem.MOVIES -> onMovies()
                     RailItem.SERIES -> onSeries()
                     RailItem.RECORDINGS -> onRecordings()
+                    RailItem.PROFILE -> onSwitchProfile()
                     RailItem.LOCK -> pinScope.launch {
                         lockRailAction(lockState, ask = { pinPrompter.ask() }, relock = { container.parentalLock.relock() })
                     }
@@ -858,14 +869,17 @@ fun GuideScreen(
                     }
                 },
             )
-            // A channel with a recording running offers to stop it; otherwise to record from now.
-            if (channel.id in recordingChannels) {
+            // A channel with a recording running offers to stop it; otherwise to record from now. A Kids profile
+            // records nothing.
+            if (kids) {
+                // Favourite is all it offers.
+            } else if (channel.id in recordingChannels) {
                 add(ChannelOption(stringResource(R.string.common_stop_recording_action)) { vm.stopRecording(channel); closeOptions(back) })
             } else {
                 add(ChannelOption(stringResource(R.string.common_record_now_action)) { vm.recordNow(channel); closeOptions(back) })
             }
             // Reordering is for the Favourites list, from its rows.
-            if (isFavourite && selectedScope == ChannelScope.Favourites && !target.fromPreview) {
+            if (!kids && isFavourite && selectedScope == ChannelScope.Favourites && !target.fromPreview) {
                 add(
                     ChannelOption(stringResource(R.string.common_move_action)) {
                         vm.startMove(channel)
@@ -879,6 +893,7 @@ fun GuideScreen(
                 channelEditOptions(
                     texts, channel, hidden = false, canMove = canMove, playback = rememberChannelPlayback(channel) ?: ChannelPlaybackPrefs.NONE,
                     locked = lockMarks.channel(channel.playlistId, channel.key), lockAvailable = lockMarks.lockAvailable,
+                    kids = kids,
                 ) { edit ->
                     when (edit) {
                         ChannelEdit.Move -> {
@@ -933,6 +948,7 @@ fun GuideScreen(
             texts, hidden = false, sort = group.sortMode,
             locked = groupScope != null && lockMarks.group(groupScope.playlistId, groupScope.title),
             lockAvailable = lockMarks.lockAvailable,
+            kids = kids,
         ) { edit ->
             groupOptions = null
             when (edit) {

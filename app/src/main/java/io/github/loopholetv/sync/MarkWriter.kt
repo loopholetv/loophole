@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.SyncMarkEntity
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.vod.TitleKind
 
 /** What another TV can use to find the same item when its keys differ. */
@@ -15,9 +16,10 @@ data class MarkHints(
     val year: Int? = null,
 )
 
-/** One mark to write: [tag] is null for an item of a playlist that never syncs, which is skipped. */
+/** One mark to write for [profile]: [tag] is null for an item of a playlist that never syncs, which is skipped. */
 data class MarkInput(
     val kind: SyncKind,
+    val profile: ProfileId,
     val tag: String?,
     val key: String,
     val present: Boolean,
@@ -56,15 +58,15 @@ class MarkWriter(
     /** The sync tag of [playlistId], or null when it has none (a local file, or no such playlist). */
     suspend fun tagOf(playlistId: Long): String? = db.playlistDao().byId(playlistId)?.let(::syncTag)
 
-    suspend fun stampFavourite(c: ChannelEntity, tag: String?, present: Boolean) {
+    suspend fun stampFavourite(profile: ProfileId, c: ChannelEntity, tag: String?, present: Boolean) {
         if (tag == null) return
-        put(MarkInput(SyncKind.FAVOURITE, tag, c.key, present, MarkHints(c.name, c.groupTitle, c.tvgId)))
+        put(MarkInput(SyncKind.FAVOURITE, profile, tag, c.key, present, MarkHints(c.name, c.groupTitle, c.tvgId)))
     }
 
     /** [hints] are read from the film or show row when left null. */
-    suspend fun stampMyList(kind: TitleKind, playlistId: Long, key: String, hints: MarkHints? = null, present: Boolean) {
+    suspend fun stampMyList(profile: ProfileId, kind: TitleKind, playlistId: Long, key: String, hints: MarkHints? = null, present: Boolean) {
         val tag = tagOf(playlistId) ?: return
-        put(MarkInput(kind.syncKind(), tag, key, present, hints ?: myListHints(kind, playlistId, key)))
+        put(MarkInput(kind.syncKind(), profile, tag, key, present, hints ?: myListHints(kind, playlistId, key)))
     }
 
     /** Marks items an import added, stamped now. Items without a tag are skipped. */
@@ -72,24 +74,30 @@ class MarkWriter(
         for (i in items) if (i.tag != null) put(i)
     }
 
-    /** A favourite moved to [key] by a re-key: it gets a present mark of its own; the old key's mark is left alone. */
+    /**
+     * A favourite moved to [key] by a re-key: every profile that holds it gets a present mark of its own; the old
+     * key's marks are left alone.
+     */
     suspend fun stampMovedFavourite(playlistId: Long, key: String) {
-        if (!db.favouriteDao().contains(playlistId, key)) return
+        val holders = db.favouriteDao().profilesHolding(playlistId, key).mapNotNull(ProfileId::parse)
+        if (holders.isEmpty()) return
         val tag = tagOf(playlistId) ?: return
         val hints = db.channelDao().byKey(playlistId, key)?.let { MarkHints(it.name, it.groupTitle, it.tvgId) } ?: MarkHints()
-        put(MarkInput(SyncKind.FAVOURITE, tag, key, true, hints))
+        for (profile in holders) put(MarkInput(SyncKind.FAVOURITE, profile, tag, key, true, hints))
     }
 
     /** A film's My list entry moved to [key] by a re-key, as [stampMovedFavourite]. */
     suspend fun stampMovedFilm(playlistId: Long, key: String) {
-        if (!db.vodLibraryDao().isInList(TitleKind.FILM, playlistId, key)) return
+        val holders = db.vodLibraryDao().profilesHoldingTitle(TitleKind.FILM, playlistId, key).mapNotNull(ProfileId::parse)
+        if (holders.isEmpty()) return
         val tag = tagOf(playlistId) ?: return
-        put(MarkInput(SyncKind.MY_FILM, tag, key, true, myListHints(TitleKind.FILM, playlistId, key)))
+        val hints = myListHints(TitleKind.FILM, playlistId, key)
+        for (profile in holders) put(MarkInput(SyncKind.MY_FILM, profile, tag, key, true, hints))
     }
 
     /**
      * Brings the marks in line with the rows, at start and when this TV joins a group. For every favourite and My
-     * list entry whose playlist has a tag:
+     * list entry of every profile whose playlist has a tag:
      * - no mark: a present mark stamped with the entry's own added time, so an older mark from another TV still
      *   decides;
      * - a removal mark made by this TV while the row is live (a write that never completed): a fresh present mark;
@@ -123,14 +131,16 @@ class MarkWriter(
             val tags = db.setupDao().playlists().mapNotNull { p -> syncTag(p)?.let { p.id to it } }.toMap()
             for (f in db.setupDao().favourites()) {
                 val tag = tags[f.playlistId] ?: continue
+                val profile = ProfileId.parse(f.profileId) ?: continue
                 val hints = db.channelDao().byKey(f.playlistId, f.channelKey)
                     ?.let { MarkHints(it.name, it.groupTitle, it.tvgId) } ?: MarkHints()
-                reconcile(MarkInput(SyncKind.FAVOURITE, tag, f.channelKey, true, hints), f.addedAt.toEpochMilli(), fresh)
+                reconcile(MarkInput(SyncKind.FAVOURITE, profile, tag, f.channelKey, true, hints), f.addedAt.toEpochMilli(), fresh)
             }
-            for (row in db.vodLibraryDao().myListRows()) {
+            for (row in db.vodLibraryDao().allMyListRows()) {
                 val tag = tags[row.playlistId] ?: continue
+                val profile = ProfileId.parse(row.profileId) ?: continue
                 val hints = myListHints(row.kind, row.playlistId, row.key)
-                reconcile(MarkInput(row.kind.syncKind(), tag, row.key, true, hints), row.addedAt.toEpochMilli(), fresh)
+                reconcile(MarkInput(row.kind.syncKind(), profile, tag, row.key, true, hints), row.addedAt.toEpochMilli(), fresh)
             }
         }
     }
@@ -138,7 +148,8 @@ class MarkWriter(
     private suspend fun reconcile(i: MarkInput, addedAtMs: Long, fresh: Boolean) {
         val dao = db.syncMarkDao()
         val tag = i.tag!!
-        val existing = dao.get(i.kind, tag, i.key)
+        val key = MarkKey(i.kind, i.profile.value, tag, i.key)
+        val existing = dao.get(key)
         when {
             existing == null -> {
                 val nowMs = System.currentTimeMillis()
@@ -149,7 +160,7 @@ class MarkWriter(
                 }
             }
             !existing.present && existing.stampNode == clock.node() -> put(i)
-            existing.present -> dao.fillHints(i.kind, tag, i.key, i.hints.name, i.hints.group, i.hints.guideId, i.hints.year)
+            existing.present -> dao.fillHints(key, i.hints.name, i.hints.group, i.hints.guideId, i.hints.year)
         }
     }
 
@@ -160,7 +171,7 @@ class MarkWriter(
     }
 
     private fun entity(i: MarkInput, stamp: Long, node: String) = SyncMarkEntity(
-        kind = i.kind, tag = i.tag!!, itemKey = i.key, present = i.present, stamp = stamp, stampNode = node,
+        kind = i.kind, profileId = i.profile.value, tag = i.tag!!, itemKey = i.key, present = i.present, stamp = stamp, stampNode = node,
         name = i.hints.name, group = i.hints.group, guideId = i.hints.guideId, year = i.hints.year,
     )
 

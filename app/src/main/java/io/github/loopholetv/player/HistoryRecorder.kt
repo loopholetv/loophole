@@ -2,6 +2,7 @@ package io.github.loopholetv.player
 
 import android.os.SystemClock
 import io.github.loopholetv.data.db.ChannelEntity
+import io.github.loopholetv.data.profile.ProfileId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -22,12 +23,16 @@ const val HISTORY_MIN_PLAY_MS = 10_000L
  * A viewing is keyed on the channel id: [PlaybackState.Buffering] / [PlaybackState.Error] of the
  * same channel pause the count without resetting it, and a re-emitted Playing (stream tags
  * changed, behind-live-window recovery) changes nothing. Records at most once per viewing and
- * never throws (a failed write is dropped).
+ * never throws (a failed write is dropped). A viewing belongs to the profile in use when it began, so a write
+ * that lands after a profile switch still goes to the profile that watched.
  */
 class HistoryRecorder(
     private val state: StateFlow<PlaybackState>,
     private val channelById: suspend (Long) -> ChannelEntity?,
-    private val record: suspend (ChannelEntity) -> Unit,
+    /** Writes the channel into the history of the profile that watched it. */
+    private val record: suspend (ProfileId, ChannelEntity) -> Unit,
+    /** The profile in use; read once, when a viewing begins. */
+    private val profile: () -> ProfileId,
     /** Only measures accumulated Playing time; waiting itself uses [delay]. */
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
@@ -38,6 +43,7 @@ class HistoryRecorder(
     private var playedMs = 0L
     private var playingSince: Long? = null
     private var recorded = false
+    private var viewingProfile: ProfileId? = null
 
     /** Starts watching [state] in [scope]; null if already started. */
     fun start(scope: CoroutineScope): Job? {
@@ -57,6 +63,7 @@ class HistoryRecorder(
             playedMs = 0L
             playingSince = null
             recorded = false
+            viewingProfile = if (id != null) profile() else null
         }
         if (id == null || recorded) return
         if (s !is PlaybackState.Playing) {
@@ -69,12 +76,13 @@ class HistoryRecorder(
         if (remaining > 0) delay(remaining)
         recorded = true
         // A later emission (e.g. new tags) must not cut the write short.
-        withContext(NonCancellable) { save(id) }
+        val watcher = viewingProfile ?: return
+        withContext(NonCancellable) { save(watcher, id) }
     }
 
-    private suspend fun save(id: Long) {
+    private suspend fun save(watcher: ProfileId, id: Long) {
         try {
-            channelById(id)?.let { record(it) }
+            channelById(id)?.let { record(watcher, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

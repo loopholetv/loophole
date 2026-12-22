@@ -55,10 +55,16 @@ data class CastAnnounce(
 
     companion object {
         /** The setup-copy protocol this build speaks. */
-        const val SETUP_VERSION = 2
+        const val SETUP_VERSION = 3
 
         /** The linked-TV protocol this build speaks. */
-        const val SYNC_VERSION = 1
+        const val SYNC_VERSION = 2
+
+        /** The oldest linked-TV protocol a TV may speak and still be linked: a TV from before profiles still links. */
+        const val MIN_LINK_SYNC = 1
+
+        /** The first linked-TV protocol that carries profiles; a TV below it shares only the original profile. */
+        const val PROFILES_SYNC = 2
 
         private val GROUP_TAG = Regex("[0-9a-f]{8}")
 

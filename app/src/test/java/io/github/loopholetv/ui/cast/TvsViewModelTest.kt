@@ -214,6 +214,33 @@ class TvsViewModelTest {
     }
 
     @Test
+    fun copySetupWithASetup2TvIsRefused() {
+        val cast = FakeCast()
+        val setup = FakeSetup()
+        cast.peers.value = listOf(peer("o", "Den", CastStatus.IDLE, setup = 2))
+        val vm = TvsViewModel(cast, setup = setup)
+
+        vm.onOk(vm.ui.value.rows[1])
+        assertEquals("Den is on an older version of Loophole.", vm.menu.value!!.olderVersion?.resolve(EnglishTexts))
+        assertFalse(vm.onAction(TvAction.COPY_FROM))
+        assertFalse(vm.onAction(TvAction.SEND_TO))
+        assertEquals(emptyList<String>(), setup.calls)
+    }
+
+    @Test
+    fun copySetupWithASetup3TvIsOffered() {
+        val cast = FakeCast()
+        val setup = FakeSetup()
+        cast.peers.value = listOf(peer("o", "Den", CastStatus.IDLE, setup = 3))
+        val vm = TvsViewModel(cast, setup = setup)
+
+        vm.onOk(vm.ui.value.rows[1])
+        assertNull(vm.menu.value!!.olderVersion)
+        assertTrue(vm.onAction(TvAction.COPY_FROM))
+        assertEquals(listOf("copyFrom:o"), setup.calls)
+    }
+
+    @Test
     fun joinOnTvThatStoppedMeanwhileDoesNothing() {
         val cast = FakeCast()
         cast.peers.value = listOf(peer("c", "Living room", CastStatus.CASTING))
@@ -351,5 +378,26 @@ class TvsViewModelTest {
         assertFalse(locked.needsPin(TvAction.COPY_FROM))
         val open = TvsViewModel(FakeCast(), parental = kotlinx.coroutines.flow.flowOf(ParentalSettings()), link = FakeLink())
         assertFalse(open.needsPin(TvAction.LINK))
+    }
+
+    @Test
+    fun linkingATvWithSync1IsAllowedAtAllFourSites() {
+        val cast = FakeCast()
+        val link = FakeLink()
+        cast.peers.value = listOf(peer("a", "Bedroom", CastStatus.IDLE, sync = CastAnnounce.MIN_LINK_SYNC))
+        val vm = TvsViewModel(cast, link = link)
+        vm.onOk(vm.ui.value.rows[1])
+        assertEquals(LinkOffer.AVAILABLE, vm.menu.value!!.link)
+        assertTrue(vm.onAction(TvAction.LINK))
+        assertEquals(listOf("a"), link.started)
+    }
+
+    @Test
+    fun aTvBelowSync1IsStillTurnedAway() {
+        val cast = FakeCast()
+        cast.peers.value = listOf(peer("o", "Den", CastStatus.IDLE, sync = CastAnnounce.MIN_LINK_SYNC - 1))
+        val vm = TvsViewModel(cast, link = FakeLink())
+        vm.onOk(vm.ui.value.rows[1])
+        assertEquals(LinkOffer.OLDER_VERSION, vm.menu.value!!.link)
     }
 }

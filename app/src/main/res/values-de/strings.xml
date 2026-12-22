@@ -1146,4 +1146,43 @@
     <string name="multiview_leave_action">Multiview verlassen</string>
     <string name="multiview_closed_for_recording">Für eine Aufnahme geschlossen</string>
     <string name="multiview_locked_closed">Gesperrte Sender wurden geschlossen.</string>
+
+    <!-- Profiles -->
+    <string name="profile_picker_title">Wer schaut zu?</string>
+    <string name="profile_main_name">Hauptprofil</string>
+    <string name="profile_avatar_description">Profil %1$s</string>
+    <string name="profile_colour_0_value">Blau</string>
+    <string name="profile_colour_1_value">Lila</string>
+    <string name="profile_colour_2_value">Rosa</string>
+    <string name="profile_colour_3_value">Rot</string>
+    <string name="profile_colour_4_value">Orange</string>
+    <string name="profile_colour_6_value">Grün</string>
+    <string name="profile_colour_7_value">Petrol</string>
+    <string name="profile_name_duplicate_value">%1$s (2)</string>
+    <string name="profile_this_profile_value">(dieses Profil)</string>
+    <string name="profile_switch_action">Profil wechseln</string>
+    <string name="profile_leave_kids_prompt">PIN eingeben, um das Kinderprofil zu verlassen</string>
+    <string name="profile_peer_update_line">Aktualisieren Sie Loophole auf %1$s, um alle Profile zu teilen.</string>
+    <string name="kids_settings_unavailable_message">Einstellungen nicht verfügbar</string>
+    <string name="kids_no_playlist_hint">Noch keine Playlist. Bitte einen Erwachsenen, eine einzurichten.</string>
+    <string name="profile_settings_title">Profile</string>
+    <string name="profile_add_action">Profil hinzufügen</string>
+    <plurals name="profile_add_limit_value">
+        <item quantity="one">Sie können bis zu %1$d Profil haben</item>
+        <item quantity="other">Sie können bis zu %1$d Profile haben</item>
+    </plurals>
+    <string name="profile_colour_label">Farbe</string>
+    <string name="profile_kids_label">Kinder</string>
+    <string name="profile_kids_hint">Nur ansehen. Keine Einstellungen oder Aufnahmen, gesperrte Inhalte bleiben ausgeblendet. Zum Verlassen ist die PIN nötig.</string>
+    <string name="profile_kids_needs_pin_value">PIN auf diesem Fernseher nötig</string>
+    <string name="profile_kids_set_pin_first_value">Zuerst PIN festlegen</string>
+    <string name="profile_kids_last_nonkids_value">Mindestens ein Profil darf kein Kinderprofil sein</string>
+    <string name="profile_delete_action">Profil löschen</string>
+    <string name="profile_delete_confirm">%1$s löschen? Favoriten, „Meine Liste“, „Weiterschauen“ und Verlauf werden entfernt.</string>
+    <string name="profile_first_hint">Alles, was Sie bisher hatten, befindet sich im Hauptprofil. Sie können es umbenennen.</string>
+    <string name="profile_name_taken_value">Ein anderes Profil hat diesen Namen bereits</string>
+    <string name="profile_name_invalid_value">Dieser Name kann nicht verwendet werden</string>
+    <string name="profile_name_empty_value">Namen eingeben</string>
+    <string name="profile_delete_unavailable_value">Dieses Profil kann nicht gelöscht werden</string>
+    <string name="profile_name_characters_value">Namen dürfen keine unsichtbaren Zeichen oder Steuerzeichen enthalten</string>
 </resources>

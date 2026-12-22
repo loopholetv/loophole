@@ -1,9 +1,11 @@
 package io.github.loopholetv.sync
 
 import io.github.loopholetv.data.db.SyncMarkEntity
+import io.github.loopholetv.data.profile.ProfileId
 import java.io.ByteArrayInputStream
 import java.util.Random
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -77,8 +79,8 @@ class SyncExchangeTest {
         a.db.syncMarkDao().put(markFor(a.tag(pa), "f1", true, 1_699_000_000_000L, "tv-a").copy(kind = SyncKind.MY_FILM))
         b.db.syncMarkDao().put(markFor(a.tag(pa), "f1", false, 1_699_100_000_000L, "tv-b").copy(kind = SyncKind.MY_FILM))
         link(a, b)
-        assertTrue(a.db.syncMarkDao().get(SyncKind.MY_FILM, a.tag(pa), "f1")!!.present)
-        assertTrue(b.db.syncMarkDao().get(SyncKind.MY_FILM, a.tag(pa), "f1")?.present != false)
+        assertTrue(a.db.syncMarkDao().get(MarkKey(SyncKind.MY_FILM, "main", a.tag(pa), "f1"))!!.present)
+        assertTrue(b.db.syncMarkDao().get(MarkKey(SyncKind.MY_FILM, "main", a.tag(pa), "f1"))?.present != false)
     }
 
     @Test fun aRemovalMadeAfterLinkingStillPropagates() = runBlocking {
@@ -185,8 +187,8 @@ class SyncExchangeTest {
         a.service().reconcile(b.peer())
 
         for (tv in listOf(a, b)) {
-            val k1 = tv.db.syncMarkDao().get(SyncKind.FAVOURITE, tag, "k1")!!
-            val k2 = tv.db.syncMarkDao().get(SyncKind.FAVOURITE, tag, "k2")!!
+            val k1 = tv.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", tag, "k1"))!!
+            val k2 = tv.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", tag, "k2"))!!
             assertFalse(k1.present)
             assertTrue(k2.present)
         }
@@ -229,7 +231,7 @@ class SyncExchangeTest {
 
     @Test fun newerVersionIsRefusedWithUpdateNeeded() = runBlocking {
         val tag = "tag-v"
-        val reply = a.caller.call(b.peer(), "/l/sync/exchange", bodyOf(2, 0, listOf(markFor(tag, "k1"))))
+        val reply = a.caller.call(b.peer(), "/l/sync/exchange", bodyOf(3, 0, listOf(markFor(tag, "k1"))))
         assertEquals(409, reply!!.code)
         assertEquals("update_needed", String(reply.body))
         assertEquals(0, b.db.syncMarkDao().count())
@@ -306,12 +308,12 @@ class SyncExchangeTest {
 
         // Purged or not yet purged, the old removal is never sent.
         assertEquals(SyncOutcome.DONE, a.service().reconcile(b.peer()))
-        assertNull(b.db.syncMarkDao().get(SyncKind.FAVOURITE, "t", "gone"))
-        assertTrue(b.db.syncMarkDao().get(SyncKind.FAVOURITE, "t", "fresh") != null)
+        assertNull(b.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", "t", "gone")))
+        assertTrue(b.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", "t", "fresh")) != null)
 
         a.service().purge()
-        assertNull(a.db.syncMarkDao().get(SyncKind.FAVOURITE, "t", "gone"))
-        assertTrue(a.db.syncMarkDao().get(SyncKind.FAVOURITE, "t", "fresh") != null)
+        assertNull(a.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", "t", "gone")))
+        assertTrue(a.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", "t", "fresh")) != null)
     }
 
     @Test fun pagesFitTheReceiversByteLimit() = runBlocking {
@@ -352,7 +354,7 @@ class SyncExchangeTest {
     }
 
     @Test fun wireRoundTripKeepsEveryField() {
-        val m = SyncMarkEntity(SyncKind.MY_FILM, "tag", "key", true, stamp = 42L, stampNode = "node", name = "Name", group = "G", guideId = "g1", year = 1999)
+        val m = SyncMarkEntity(SyncKind.MY_FILM, "main", "tag", "key", true, stamp = 42L, stampNode = "node", name = "Name", group = "G", guideId = "g1", year = 1999)
         val ok = SyncWire.decode(SyncWire.encode(1, 7, listOf(m, m.copy(kind = SyncKind.MY_SHOW, present = false, name = null, group = null, guideId = null, year = null), m.copy(kind = SyncKind.FAVOURITE)), more = true)) as SyncWire.Decoded.Ok
         assertEquals(7L, ok.message.since)
         assertTrue(ok.message.more)
@@ -367,5 +369,223 @@ class SyncExchangeTest {
         val ok = SyncWire.decode(json.toByteArray()) as SyncWire.Decoded.Ok
         assertEquals(listOf("ok"), ok.message.marks.map { it.itemKey })
         assertTrue(SyncWire.decode("""{"v":3,"marks":"whatever"}""".toByteArray()) is SyncWire.Decoded.Newer)
+    }
+
+    private val otherProfile = ProfileId.parse("0123456789abcdef")!!
+
+    @Test fun theEchoGuardIncludesTheProfile() {
+        val m = markFor("t", "k", node = "tv-a")
+        val twin = m.copy(profileId = otherProfile.value)
+        // Same item, stamp and node, two profiles: neither stands in for the other.
+        assertTrue(SyncExchange.identity(m) != SyncExchange.identity(twin))
+        assertEquals(SyncExchange.identity(m), SyncExchange.identity(m.copy(seq = 9, name = "Renamed")))
+    }
+
+    @Test fun marksOfOtherProfilesAreNotSentYet() = runBlocking {
+        val pa = a.playlist(); val pb = b.playlist()
+        a.channels(pa, "c1", "c2"); b.channels(pb, "c1", "c2")
+        a.favourite(pa, "c1")
+        a.favourites.toggle(otherProfile, a.db.channelDao().byKey(pa, "c2")!!)
+        assertEquals(2, a.db.syncMarkDao().count())
+
+        val out = a.exchange.outgoing(0)
+
+        assertEquals(listOf("c1"), out.marks.map { it.itemKey })
+        assertEquals("the withheld mark does not hold the cursor back", a.db.syncMarkDao().maxSeq(), out.cursor)
+
+        link(a, b)
+        assertEquals(1, b.db.syncMarkDao().count())
+        assertNull(b.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, otherProfile.value, a.tag(pa), "c2")))
+        assertEquals(setOf("c1"), b.favouriteKeys())
+    }
+
+    @Test fun cursorsAdvanceOverWithheldMarks() = runBlocking {
+        val dao = a.db.syncMarkDao()
+        for (i in 0 until 500) dao.put(markFor("t", "k$i").copy(profileId = otherProfile.value))
+
+        val out = a.exchange.outgoing(0, mainOnly = true)
+
+        assertTrue(out.marks.isEmpty())
+        assertEquals(dao.maxSeq(), out.cursor)
+        assertTrue("a full page of withheld marks says there may be more", out.full)
+    }
+
+    @Test fun mainOnlyPagingNeverStalls() = runBlocking {
+        val dao = a.db.syncMarkDao()
+        for (i in 0 until 1_200) {
+            dao.put(markFor("t", "k$i").copy(profileId = if (i % 3 == 0) "main" else otherProfile.value))
+        }
+        var cursor = 0L
+        var sent = 0
+        var pages = 0
+        while (true) {
+            val page = a.exchange.outgoing(cursor, mainOnly = true)
+            assertTrue(page.marks.all { it.profileId == "main" })
+            sent += page.marks.size
+            pages++
+            assertTrue("page $pages", pages < 10)
+            if (!page.full) break
+            assertTrue(page.cursor > cursor)
+            cursor = page.cursor
+        }
+        assertEquals(400, sent)
+    }
+
+    @Test fun anOutgoingPageCarriesEveryProfileWhenNotMainOnly() = runBlocking {
+        val dao = a.db.syncMarkDao()
+        dao.put(markFor("t", "m"))
+        dao.put(markFor("t", "o").copy(profileId = otherProfile.value))
+        val out = a.exchange.outgoing(0, mainOnly = false)
+        assertEquals(listOf("main", otherProfile.value), out.marks.map { it.profileId })
+    }
+
+    @Test fun skipHeardComparesTheProfileToo() = runBlocking {
+        val dao = a.db.syncMarkDao()
+        val heard = markFor("t", "k1", node = "tv-b")
+        dao.put(heard)
+        // The same stamp and node under another profile is a different fact: it has not been heard.
+        dao.put(markFor("t", "k1", node = "tv-b").copy(profileId = otherProfile.value))
+        val at = a.exchange.skipHeard(0, setOf(SyncExchange.provenance(heard)))
+        assertEquals(dao.get(MarkKey(SyncKind.FAVOURITE, "main", "t", "k1"))!!.seq, at)
+    }
+
+    private fun recordFor(id: ProfileId, name: String) =
+        ProfileRecord(id, name, 2, false, false, null, stampAt(1_699_000_000_000L), "tv-x")
+
+    @Test fun aVersion2BodyIsAnsweredInTheVersionThisTvSupportsWithEveryProfile() = runBlocking {
+        val pa = a.playlist()
+        a.channels(pa, "c1")
+        a.profiles.applyRemote(listOf(recordFor(otherProfile, "Ann")), a.wallMs)
+        a.favourites.toggle(otherProfile, a.db.channelDao().byKey(pa, "c1")!!)
+        a.favourite(pa, "c1")
+
+        val reply = b.caller.call(a.peer(), SyncExchange.EXCHANGE_PATH, SyncWire.encode(2, 0, emptyList()))!!
+
+        assertEquals(200, reply.code)
+        val message = (SyncWire.decode(reply.body) as SyncWire.Decoded.Ok).message
+        assertEquals(minOf(io.github.loopholetv.cast.CastAnnounce.SYNC_VERSION, 2), message.version)
+        assertEquals(setOf("main", otherProfile.value), message.marks.map { it.profileId }.toSet())
+        assertEquals(listOf(otherProfile), message.profiles.map { it.id })
+    }
+
+    @Test fun aVersion1BodyIsAnsweredInVersion1WithMainMarksAndNoProfiles() = runBlocking {
+        val pa = a.playlist()
+        a.channels(pa, "c1")
+        a.profiles.applyRemote(listOf(recordFor(otherProfile, "Ann")), a.wallMs)
+        a.favourites.toggle(otherProfile, a.db.channelDao().byKey(pa, "c1")!!)
+        a.favourite(pa, "c1")
+
+        val reply = b.caller.call(a.peer(), SyncExchange.EXCHANGE_PATH, SyncWire.encode(1, 0, emptyList()))!!
+
+        val message = (SyncWire.decode(reply.body) as SyncWire.Decoded.Ok).message
+        assertEquals(1, message.version)
+        assertEquals(listOf("main"), message.marks.map { it.profileId })
+        assertTrue(message.profiles.isEmpty())
+        assertFalse(String(reply.body).contains("profiles"))
+    }
+
+    @Test fun aFailedProfileApplyAnswers500AndAppliesNoMarkOfTheMessage() = runBlocking {
+        val pa = a.playlist()
+        a.channels(pa, "c1")
+        // Renaming the original updates an existing row; the trigger makes that update fail.
+        a.db.openHelper.writableDatabase.execSQL("CREATE TRIGGER no_profile_update BEFORE UPDATE ON profiles BEGIN SELECT RAISE(ABORT, 'x'); END")
+        val rename = ProfileRecord(ProfileId.MAIN, "Home", 0, false, false, null, stampAt(1_699_000_000_000L), "tv-x")
+        val body = SyncWire.encode(2, 0, listOf(markFor(a.tag(pa), "c1")), listOf(rename))
+
+        val reply = b.caller.call(a.peer(), SyncExchange.EXCHANGE_PATH, body)!!
+
+        assertEquals(500, reply.code)
+        assertEquals(0, a.db.syncMarkDao().count())
+        assertTrue(a.favouriteKeys().isEmpty())
+    }
+
+    private val winner = ProfileId.parse("0123456789abcdef")!!
+    private val loser = ProfileId.parse("fedcba9876543210")!!
+
+    private fun twin(id: ProfileId) = recordFor(id, "Twin")
+
+    private suspend fun SyncTestTv.hold(id: ProfileId, playlist: Long) {
+        db.favouriteDao().add(id.value, io.github.loopholetv.data.db.ChannelRef(playlist, "c1"), java.time.Instant.ofEpochMilli(1))
+    }
+
+    private suspend fun SyncTestTv.heldBy(id: ProfileId) = db.favouriteDao().refs(id.value).first().map { it.key }
+
+    @Test fun applyProfilesReportsThatTheProfileInUseWasTouched() = runBlocking {
+        a.profiles.applyRemote(listOf(twin(loser)), a.wallMs)
+        a.active = loser
+        val newer = ProfileRecord(loser, "Twin", 2, true, false, null, stampAt(1_699_500_000_000L), "tv-x")
+        assertTrue(a.exchange.applyProfiles(listOf(newer)).activeAffected)
+        a.active = ProfileId.MAIN
+        val newest = ProfileRecord(loser, "Twin", 3, true, false, null, stampAt(1_699_600_000_000L), "tv-x")
+        assertFalse(a.exchange.applyProfiles(listOf(newest)).activeAffected)
+    }
+
+    @Test fun theClientPathHoldsAMergeOfTheProfileInUse() = runBlocking {
+        val pa = a.playlist()
+        a.channels(pa, "c1")
+        a.profiles.applyRemote(listOf(twin(loser)), a.wallMs)
+        a.active = loser
+        a.hold(loser, pa)
+        b.profiles.applyRemote(listOf(twin(winner)), b.wallMs)
+
+        assertEquals(SyncOutcome.DONE, a.service().reconcile(b.peer(sync = 2)))
+
+        // What came back from the other TV merged the profile in use away: stored, but nothing under it moved.
+        val row = a.db.profileDao().get(loser.value)!!
+        assertTrue(row.deleted)
+        assertEquals(winner.value, row.mergedInto)
+        assertEquals(listOf("c1"), a.heldBy(loser))
+        assertEquals(emptyList<String>(), a.heldBy(winner))
+    }
+
+    @Test fun theServePathHoldsAMergeOfTheProfileInUse() = runBlocking {
+        val pb = b.playlist()
+        b.channels(pb, "c1")
+        b.profiles.applyRemote(listOf(twin(loser)), b.wallMs)
+        b.active = loser
+        b.hold(loser, pb)
+        a.profiles.applyRemote(listOf(twin(winner)), a.wallMs)
+
+        assertEquals(SyncOutcome.DONE, a.service().reconcile(b.peer(sync = 2)))
+
+        val row = b.db.profileDao().get(loser.value)!!
+        assertTrue(row.deleted)
+        assertEquals(listOf("c1"), b.heldBy(loser))
+    }
+
+    @Test fun aMergeOfAProfileNotInUseMovesItsRowsAtOnce() = runBlocking {
+        val pb = b.playlist()
+        b.channels(pb, "c1")
+        b.profiles.applyRemote(listOf(twin(loser)), b.wallMs)
+        b.hold(loser, pb)
+        a.profiles.applyRemote(listOf(twin(winner)), a.wallMs)
+
+        assertEquals(SyncOutcome.DONE, a.service().reconcile(b.peer(sync = 2)))
+
+        assertEquals(listOf("c1"), b.heldBy(winner))
+        assertEquals(emptyList<String>(), b.heldBy(loser))
+    }
+
+    @Test fun theServicePurgesOldProfileTombstonesButNotTheOneInUse() = runBlocking {
+        val oldMs = a.wallMs - 100L * 24 * 3600 * 1000
+        fun tomb(id: ProfileId) = io.github.loopholetv.data.db.ProfileEntity(id.value, null, 0, false, true, oldMs shl 16, "tv-x", 0, null)
+        a.db.profileDao().upsert(tomb(loser))
+        a.db.profileDao().upsert(tomb(winner))
+        a.db.profileDao().upsert(io.github.loopholetv.data.db.ProfileEntity("1111111111111111", "Live", 0, false, false, a.wallMs shl 16, "tv-x", 0, null))
+        a.active = winner
+        a.service().purge()
+        assertEquals(setOf("main", winner.value, "1111111111111111"), a.db.profileDao().allOnce().map { it.id }.toSet())
+    }
+
+    @Test fun aFailingMergeKeepsTheRecordsAndTheMessageGoing() = runBlocking {
+        a.afterHook = { throw IllegalStateException("boom") }
+        val result = a.exchange.applyProfiles(listOf(twin(winner)))
+        assertTrue(result.changed)
+        assertFalse(a.db.profileDao().get(winner.value)!!.deleted)
+        // The merge runs at the next opportunity.
+        a.afterHook = { a.merger.run(it) }
+        a.profiles.applyRemote(listOf(twin(loser)), a.wallMs)
+        a.exchange.applyProfiles(listOf(recordFor(ProfileId.parse("1111111111111111")!!, "Other")))
+        assertTrue(a.db.profileDao().get(loser.value)!!.deleted)
     }
 }

@@ -15,9 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReminderEntity::class, SeriesRuleEntity::class, RecordingEntity::class,
         TmdbTitleEntity::class, TmdbTitleGenreEntity::class, TmdbGenreEntity::class, TmdbEpisodeEntity::class,
         VodMatchEntity::class, ProviderDetailsEntity::class, ShowPrefsEntity::class, LockStateEntity::class,
-        SyncMarkEntity::class,
+        SyncMarkEntity::class, ProfileEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -46,11 +46,20 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun xtreamVodDao(): XtreamVodDao
     abstract fun lockDao(): LockDao
     abstract fun syncMarkDao(): SyncMarkDao
+    abstract fun profileDao(): ProfileDao
+    abstract fun profileRowsDao(): ProfileRowsDao
 }
 
 /** Seeds the single `lock_state` row (locked) when the database file is first created. */
 val LOCK_STATE_SEED: RoomDatabase.Callback = object : RoomDatabase.Callback() {
     override fun onCreate(db: SupportSQLiteDatabase) {
         db.execSQL("INSERT OR IGNORE INTO `lock_state` (`id`, `unlocked`) VALUES (1, 0)")
+    }
+}
+
+/** Seeds the original profile when the database file is first created; the migration seeds it on upgrade. */
+val PROFILES_SEED: RoomDatabase.Callback = object : RoomDatabase.Callback() {
+    override fun onCreate(db: SupportSQLiteDatabase) {
+        db.execSQL(PROFILES_MAIN_INSERT)
     }
 }

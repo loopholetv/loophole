@@ -72,6 +72,8 @@ class SetupHost internal constructor(
     private val newBuffer: (Int) -> ByteArray = ::ByteArray,
     /** Asks for a garbage collection before a short heap is believed. */
     private val collectGarbage: () -> Unit = { System.gc() },
+    /** While any reason is on, new offers and asks are refused as busy. */
+    private val holds: HoldReasons = HoldReasons(),
 ) {
     /** Called with [lock] held: must not block. */
     internal interface Listener {
@@ -132,8 +134,10 @@ class SetupHost internal constructor(
     private var slot: Slot? = null
     private var bundleInFlight = false
 
-    /** While true (picture-in-picture), new offers and asks are refused as busy. Set under [lock]. */
-    internal var paused = false
+    /** Whether the picture-in-picture reason is on; one reason among [holds]. */
+    internal var paused: Boolean
+        get() = holds.has(HoldReasons.Reason.PIP)
+        set(value) = holds.set(HoldReasons.Reason.PIP, value)
     private val gone = object : LinkedHashMap<String, Gone>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Gone>?) = size > MAX_GONE
     }
@@ -248,7 +252,7 @@ class SetupHost internal constructor(
             is Admit.No -> return Answer(a.code)
             is Admit.Ok -> a.peer
         }
-        if (paused || slot != null || bundleInFlight) return Answer(409, ERROR to BUSY)
+        if (holds.held || slot != null || bundleInFlight) return Answer(409, ERROR to BUSY)
         if (tooSoon(host)) return Answer(429)
         val now = clock()
         lastRequestAt[host] = now
@@ -275,7 +279,7 @@ class SetupHost internal constructor(
             is Admit.No -> return Answer(a.code)
             is Admit.Ok -> a.peer
         }
-        if (paused || slot != null || bundleInFlight) return Answer(409, ERROR to BUSY)
+        if (holds.held || slot != null || bundleInFlight) return Answer(409, ERROR to BUSY)
         if (tooSoon(host)) return Answer(429)
         lastRequestAt[host] = clock()
         // Sending an empty setup would only clear the other TV's playlists.

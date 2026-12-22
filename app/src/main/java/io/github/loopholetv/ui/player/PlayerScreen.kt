@@ -83,6 +83,7 @@ import io.github.loopholetv.ui.guide.tryFocus
 import io.github.loopholetv.ui.manage.ChannelEditHost
 import io.github.loopholetv.ui.manage.channelEditOptions
 import io.github.loopholetv.ui.parental.LocalLockMarks
+import io.github.loopholetv.ui.profile.LocalProfileKids
 import io.github.loopholetv.ui.manage.rememberChannelPlayback
 import io.github.loopholetv.ui.theme.LocalAppearance
 import io.github.loopholetv.ui.theme.OverlayTheme
@@ -356,6 +357,7 @@ fun PlayerScreen(
                     ) + channelEditOptions(
                         rememberTexts(), c, hidden = false, canMove = false, playback = rememberChannelPlayback(c) ?: ChannelPlaybackPrefs.NONE,
                         locked = lockMarks.channel(c.playlistId, c.key), lockAvailable = lockMarks.lockAvailable,
+                        kids = LocalProfileKids.current,
                     ) { edit -> vm.pickEdit(c, edit) },
                     onDismiss = vm::dismissOptions,
                 )

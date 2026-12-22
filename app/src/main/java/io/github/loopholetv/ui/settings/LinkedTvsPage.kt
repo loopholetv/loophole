@@ -104,7 +104,7 @@ fun LinkedTvsPage(
             Modifier.focusRequester(first),
         )
         // Keyed by the TV's id: a row keeps its focus when the list changes order or a state changes.
-        ui.linkedTvs.forEach { tv -> key(tv.id) { LinkedTvRow(tv, linkedTvLine(t, tv, now)) } }
+        ui.linkedTvs.forEach { tv -> key(tv.id) { LinkedTvRow(tv, linkedTvLine(t, tv, now, ui.liveProfiles)) } }
         ActionRow(stringResource(R.string.link_another_action), onLinkAnother)
         ActionRow(
             stringResource(R.string.link_unlink_action),
@@ -124,7 +124,7 @@ private fun LinkedTvRow(tv: LinkedTvStatus, line: String) {
         onClick = {},
         // A long name is cut, never wrapped over the status below it; it reads in its own direction, whatever the language shown.
         headlineContent = { Text(tv.name, style = MaterialTheme.typography.titleMedium.byContent(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis) },
         modifier = Modifier.fillMaxWidth(),
         colors = ListItemDefaults.colors(
             containerColor = Tokens.SurfaceRaised,

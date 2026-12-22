@@ -14,7 +14,9 @@ import okhttp3.mockwebserver.MockWebServer
 
 /** Shared helpers for the Room DAO tests (in-memory database, rows inserted directly). */
 internal fun inMemoryDb(): AppDatabase =
-    Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+    Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
+        .addCallback(PROFILES_SEED)
+        .build()
 
 internal suspend fun AppDatabase.addPlaylist(name: String = "P"): Long = playlistDao().insert(
     PlaylistEntity(
@@ -69,6 +71,11 @@ internal suspend fun AppDatabase.insertChannels(vararg channels: ChannelEntity):
 /** Raw row count of [table] (also rows the joined DAO reads hide). */
 internal suspend fun AppDatabase.rowCount(table: String): Int = withContext(Dispatchers.IO) {
     query("SELECT COUNT(*) FROM $table", null).use { it.moveToFirst(); it.getInt(0) }
+}
+
+/** Raw count of the rows of [table] matching [where]. */
+internal suspend fun AppDatabase.countWhere(table: String, where: String): Int = withContext(Dispatchers.IO) {
+    query("SELECT COUNT(*) FROM $table WHERE $where", null).use { it.moveToFirst(); it.getInt(0) }
 }
 
 internal suspend fun <T : Any> PagingSource<Int, T>.loadAll(): List<T> {

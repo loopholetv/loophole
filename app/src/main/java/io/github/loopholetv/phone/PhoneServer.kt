@@ -86,6 +86,7 @@ class PhoneServer(
         server.route("POST", "/api/pair", PAIR_MAX_BODY, BODY_TIMEOUT_MS, guarded("/api/pair", auth = false, exact = true, ::pair))
         api("POST", "/api/forget", handler = ::forget)
         api("POST", PIN_PATH, PIN_MAX_BODY, ::pin)
+        api("POST", FORGOT_PATH, FORGOT_MAX_BODY, ::forgotPin)
         api("GET", TV_PATH, 0, ::tv, FORWARD_TIMEOUT_MS)
         api("POST", TV_PATH, FORWARD_MAX_BODY, ::tv, FORWARD_TIMEOUT_MS)
     }
@@ -187,7 +188,7 @@ class PhoneServer(
             else -> {
                 // The start-up relock may still be running: nothing answers before it is done.
                 if (path.startsWith("/api/")) parental.ready()
-                if (auth && path != PIN_PATH && sessions.settingsLocked(token(req))) {
+                if (auth && path != PIN_PATH && path != FORGOT_PATH && sessions.settingsLocked(token(req))) {
                     // A browser only reads the answer once its upload is sent, so a large body is read off first.
                     req.discardBody()
                     res.sendPinRequired()
@@ -226,7 +227,7 @@ class PhoneServer(
         }
         parental.ready()
         val key = sessions.forwardedKey(tokenHash)
-        if (route.path != PIN_PATH && sessions.settingsLocked(key)) {
+        if (route.path != PIN_PATH && route.path != FORGOT_PATH && sessions.settingsLocked(key)) {
             req.discardBody()
             return res.sendPinRequired()
         }
@@ -347,6 +348,7 @@ class PhoneServer(
                 name("ok").value(true)
                 endObject()
             }
+            PhonePin.Kids -> res.sendError(403, "kids")
             PhonePin.Wrong -> res.sendJson(403) {
                 beginObject()
                 name("ok").value(false)
@@ -355,6 +357,25 @@ class PhoneServer(
             is PhonePin.Wait -> res.sendJson(429) {
                 beginObject()
                 name("wait").value(result.seconds)
+                endObject()
+            }
+        }
+    }
+
+    /**
+     * `POST /api/parental/forgot`: what the TV's own Forgot PIN does, for a phone paired with this TV (the cookie is
+     * checked before this runs, and the route is never forwarded). 200 with no body, or 429 `{"wait":N}`.
+     */
+    private suspend fun forgotPin(req: HttpRequest, res: HttpResponse) {
+        if (req.path != FORGOT_PATH) return res.sendError(404, "not_found")
+        req.discardBody()
+        val wait = sessions.forgot()
+        if (wait == null) {
+            res.sendEmpty(200)
+        } else {
+            res.sendJson(429) {
+                beginObject()
+                name("wait").value(wait)
                 endObject()
             }
         }
@@ -382,6 +403,8 @@ class PhoneServer(
         const val PAIR_MAX_BODY = 256L
         const val PIN_PATH = "/api/pin"
         const val PIN_MAX_BODY = 256L
+        const val FORGOT_PATH = "/api/parental/forgot"
+        const val FORGOT_MAX_BODY = 256L
         const val TV_PATH = "/api/tv"
 
         /** The largest upload a phone may send on to another TV. */

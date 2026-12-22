@@ -1235,4 +1235,45 @@
     <string name="multiview_leave_action">Wyjdź z Multiview</string>
     <string name="multiview_closed_for_recording">Zamknięto z powodu nagrania</string>
     <string name="multiview_locked_closed">Zablokowane kanały zostały zamknięte.</string>
+
+    <!-- Profiles -->
+    <string name="profile_picker_title">Kto ogląda?</string>
+    <string name="profile_main_name">Główny</string>
+    <string name="profile_avatar_description">Profil %1$s</string>
+    <string name="profile_colour_0_value">Niebieski</string>
+    <string name="profile_colour_1_value">Fioletowy</string>
+    <string name="profile_colour_2_value">Różowy</string>
+    <string name="profile_colour_3_value">Czerwony</string>
+    <string name="profile_colour_4_value">Pomarańczowy</string>
+    <string name="profile_colour_6_value">Zielony</string>
+    <string name="profile_colour_7_value">Turkusowy</string>
+    <string name="profile_name_duplicate_value">%1$s (2)</string>
+    <string name="profile_this_profile_value">(ten profil)</string>
+    <string name="profile_switch_action">Zmień profil</string>
+    <string name="profile_leave_kids_prompt">Wpisz PIN, aby wyjść z profilu Dzieci</string>
+    <string name="profile_peer_update_line">Zaktualizuj Loophole na %1$s, aby udostępnić wszystkie profile.</string>
+    <string name="kids_settings_unavailable_message">Ustawienia są niedostępne</string>
+    <string name="kids_no_playlist_hint">Brak playlisty. Poproś dorosłego o jej skonfigurowanie.</string>
+    <string name="profile_settings_title">Profile</string>
+    <string name="profile_add_action">Dodaj profil</string>
+    <plurals name="profile_add_limit_value">
+        <item quantity="one">Można mieć maksymalnie %1$d profil</item>
+        <item quantity="few">Można mieć maksymalnie %1$d profile</item>
+        <item quantity="many">Można mieć maksymalnie %1$d profili</item>
+        <item quantity="other">Można mieć maksymalnie %1$d profilu</item>
+    </plurals>
+    <string name="profile_colour_label">Kolor</string>
+    <string name="profile_kids_label">Dzieci</string>
+    <string name="profile_kids_hint">Tylko oglądanie. Bez Ustawień i Nagrań, a zablokowane pozycje są ukryte. Wyjście wymaga PIN-u.</string>
+    <string name="profile_kids_needs_pin_value">Wymaga PIN-u na tym telewizorze</string>
+    <string name="profile_kids_set_pin_first_value">Najpierw ustaw PIN</string>
+    <string name="profile_kids_last_nonkids_value">Musi być choć jeden profil inny niż Dzieci</string>
+    <string name="profile_delete_action">Usuń profil</string>
+    <string name="profile_delete_confirm">Usunąć profil %1$s? Ulubione, „Moja lista”, „Kontynuuj oglądanie” i historia tego profilu zostaną usunięte.</string>
+    <string name="profile_first_hint">Wszystko, co było dotąd, jest w profilu Główny. Można zmienić jego nazwę.</string>
+    <string name="profile_name_taken_value">Inny profil ma już taką nazwę</string>
+    <string name="profile_name_invalid_value">Tej nazwy nie można użyć</string>
+    <string name="profile_name_empty_value">Wpisz nazwę</string>
+    <string name="profile_delete_unavailable_value">Tego profilu nie można usunąć</string>
+    <string name="profile_name_characters_value">Nazwa nie może zawierać ukrytych ani sterujących znaków</string>
 </resources>

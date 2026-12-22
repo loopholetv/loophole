@@ -85,6 +85,9 @@ enum class PinPurpose {
 
     /** Type the current PIN, then choose a new one. */
     CHANGE,
+
+    /** Type the PIN to leave a Kids profile; opens nothing, and never offers Forgot PIN. */
+    LEAVE_KIDS,
 }
 
 internal const val PIN_OVERLAY_TAG = "pin-overlay"
@@ -110,24 +113,35 @@ class PinPrompter(internal val lock: ParentalLock) {
      * Suspends until the user is done. True when the PIN was right (unlock), a new PIN was saved
      * (set, change) or the PIN was removed from "Forgot PIN?"; false when cancelled. An unlock with
      * nothing locked (no PIN, or already unlocked) is true at once.
+     *
+     * While a Kids profile is in use every purpose but [PinPurpose.LEAVE_KIDS] answers false at once with no pad, and
+     * a pad already showing when Kids turns on ends false whatever is typed, so no caller can take a right PIN there
+     * as proof. [PinPurpose.LEAVE_KIDS] is true when the PIN was typed right, or at once when there is no PIN: a
+     * Kids profile protects nothing then.
      */
     suspend fun ask(purpose: PinPurpose = PinPurpose.UNLOCK): Boolean {
+        if (purpose != PinPurpose.LEAVE_KIDS && lock.kids) return false
         if (purpose == PinPurpose.UNLOCK && nothingToUnlock()) return true
         return one.withLock {
+            if (purpose != PinPurpose.LEAVE_KIDS && lock.kids) return@withLock false
             // The screen ahead of this one may have unlocked or removed the PIN.
             if (purpose == PinPurpose.UNLOCK && nothingToUnlock()) return@withLock true
+            if (purpose == PinPurpose.LEAVE_KIDS && !lock.hasPin()) return@withLock true
             val request = Request(purpose)
             _current.value = request
             try {
-                request.result.await()
+                request.result.await() && (purpose == PinPurpose.LEAVE_KIDS || !lock.kids)
             } finally {
                 _current.value = null
             }
         }
     }
 
-    /** Sets a PIN when there is none, otherwise asks for it. */
-    suspend fun ensurePinThen(): Boolean = ask(if (lock.hasPin()) PinPurpose.UNLOCK else PinPurpose.SET)
+    /** Sets a PIN when there is none, otherwise asks for it. False at once in a Kids profile. */
+    suspend fun ensurePinThen(): Boolean {
+        if (lock.kids) return false
+        return ask(if (lock.hasPin()) PinPurpose.UNLOCK else PinPurpose.SET)
+    }
 
     private fun nothingToUnlock() = lock.state.value.let { it is LockState.Unlocked || it is LockState.NoPin }
 }
@@ -148,7 +162,7 @@ internal class PinPromptModel(
 ) {
     private var step by mutableStateOf(
         when (purpose) {
-            PinPurpose.UNLOCK -> Step.ENTER
+            PinPurpose.UNLOCK, PinPurpose.LEAVE_KIDS -> Step.ENTER
             PinPurpose.SET -> Step.CHOOSE
             PinPurpose.CHANGE -> Step.CURRENT
         },
@@ -175,7 +189,8 @@ internal class PinPromptModel(
         get() = UiText.Res(
             when (step) {
                 Step.CURRENT -> R.string.parental_current_pin_title
-                Step.ENTER -> R.string.parental_enter_pin_title
+                Step.ENTER ->
+                    if (purpose == PinPurpose.LEAVE_KIDS) R.string.profile_leave_kids_prompt else R.string.parental_enter_pin_title
                 Step.CHOOSE -> R.string.parental_choose_pin_title
                 Step.AGAIN -> R.string.common_type_again
             },
@@ -183,8 +198,13 @@ internal class PinPromptModel(
 
     val error: UiText? get() = if (waitLeft > 0) waitPinText(waitLeft) else errorText
 
-    /** "Forgot PIN?" is for the steps that ask for the existing PIN, never while choosing one. */
-    val forgotAvailable: Boolean get() = step == Step.ENTER || step == Step.CURRENT
+    /**
+     * "Forgot PIN?" is for the steps that ask for the existing PIN, never while choosing one, and never on any pad
+     * while a Kids profile is in use or the last one was Kids: it would remove the PIN and every lock. The one gate.
+     */
+    val forgotAvailable: Boolean
+        get() = (step == Step.ENTER || step == Step.CURRENT) &&
+            purpose != PinPurpose.LEAVE_KIDS && !lock.kids && !lock.kidsAtExit
 
     fun startWait(seconds: Int) {
         waitLeft = seconds
@@ -195,7 +215,16 @@ internal class PinPromptModel(
         if (waitLeft > 0) waitLeft--
     }
 
+    /** Kids began while this screen was open: nothing but leaving Kids may still change or prove anything. */
+    private val kidsOnNow get() = lock.kids && purpose != PinPurpose.LEAVE_KIDS
+
+    /** Ends a screen that Kids has overtaken, with no result. */
+    fun closeIfKids() {
+        if (kidsOnNow) finish(false)
+    }
+
     private fun onCode(code: String) {
+        if (kidsOnNow) return closeIfKids()
         if (busy || waitLeft > 0) return
         errorText = null
         when (step) {
@@ -218,8 +247,9 @@ internal class PinPromptModel(
         busy = true
         scope.launch {
             try {
-                when (val r = lock.check(code)) {
-                    PinCheck.Ok -> if (purpose == PinPurpose.UNLOCK) finish(true) else {
+                val checked = if (purpose == PinPurpose.LEAVE_KIDS) lock.verify(code) else lock.check(code)
+                when (val r = checked) {
+                    PinCheck.Ok -> if (purpose == PinPurpose.UNLOCK || purpose == PinPurpose.LEAVE_KIDS) finish(true) else {
                         step = Step.CHOOSE
                         pad.clear()
                     }
@@ -236,11 +266,12 @@ internal class PinPromptModel(
     }
 
     private fun save(code: String) {
+        if (kidsOnNow) return closeIfKids()
         busy = true
         scope.launch {
             try {
-                lock.setPin(code)
-                finish(true)
+                // Kids may have begun since the key was pressed: the lock refuses too, and the pad ends false.
+                finish(!kidsOnNow && lock.setPin(code))
             } finally {
                 busy = false
             }
@@ -248,11 +279,19 @@ internal class PinPromptModel(
     }
 
     private fun remove() {
+        if (kidsOnNow || !forgotAvailable) {
+            confirming = false
+            return closeIfKids()
+        }
         busy = true
         scope.launch {
             try {
-                lock.removeAll()
-                finish(true)
+                if (kidsOnNow || !forgotAvailable) {
+                    finish(false)
+                } else {
+                    lock.removeAll()
+                    finish(true)
+                }
             } finally {
                 busy = false
             }
@@ -262,7 +301,10 @@ internal class PinPromptModel(
     private fun blocked() = busy || waitLeft > 0
 
     private fun press() {
-        if (forgotFocused) {
+        if (forgotFocused && !forgotAvailable) {
+            forgotFocused = false
+            closeIfKids()
+        } else if (forgotFocused) {
             confirming = true
             confirmFocus = 1
         } else if (!blocked() || pad.focused == PAD_CANCEL) {
@@ -331,6 +373,7 @@ fun PinPromptHost(
     val model = remember(request) {
         PinPromptModel(request.purpose, prompter.lock, scope) { request.result.complete(it) }
     }
+    LaunchedEffect(model) { prompter.lock.kidsState.collect { model.closeIfKids() } }
     LaunchedEffect(model.waitLeft > 0) {
         while (model.waitLeft > 0) {
             delay(WAIT_TICK_MS)

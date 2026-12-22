@@ -9,6 +9,7 @@ import io.github.loopholetv.data.settings.DecoderChoice
 import io.github.loopholetv.data.tmdb.TmdbKind
 import io.github.loopholetv.data.vod.TitleKind
 import io.github.loopholetv.data.vod.VodKind
+import io.github.loopholetv.sync.MarkKey
 import io.github.loopholetv.sync.SyncKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -86,10 +87,10 @@ class MigrationTest {
             assertEquals("Show", db.programmeDao().nowAndNext("e", Instant.EPOCH).single().title)
             assertEquals(1, db.epgStatusDao().get(7)!!.matchedChannels)
 
-            db.favouriteDao().add(ch.ref, Instant.EPOCH)
-            assertEquals(listOf(ChannelRef(7, "k")), db.favouriteDao().refs().first())
-            db.historyDao().record(ch.ref, Instant.EPOCH, keep = 30)
-            assertEquals(ch, db.historyDao().latest())
+            db.favouriteDao().add("main", ch.ref, Instant.EPOCH)
+            assertEquals(listOf(ChannelRef(7, "k")), db.favouriteDao().refs("main").first())
+            db.historyDao().record("main", ch.ref, Instant.EPOCH, keep = 30)
+            assertEquals(ch, db.historyDao().latest("main"))
             assertEquals("Show", db.searchDao().programmes("%sho%", Instant.EPOCH, 10).single().programme.title)
         } finally {
             db.close()
@@ -215,9 +216,9 @@ class MigrationTest {
             )
             assertEquals(200, db.channelDao().countWithEpg(7))
 
-            assertEquals(listOf(ChannelRef(7, "1005"), ChannelRef(7, "1009")), db.favouriteDao().refs().first())
-            assertEquals(c5, db.historyDao().latest())
-            assertEquals(listOf("1005", "1150"), db.historyDao().recent(10).first().map { it.key })
+            assertEquals(listOf(ChannelRef(7, "1005"), ChannelRef(7, "1009")), db.favouriteDao().refs("main").first())
+            assertEquals(c5, db.historyDao().latest("main"))
+            assertEquals(listOf("1005", "1150"), db.historyDao().recent("main", 10).first().map { it.key })
             assertEquals("Show", db.programmeDao().nowAndNext("e5", Instant.EPOCH).single().title)
             assertEquals(200, db.epgStatusDao().get(7)!!.matchedChannels)
             assertEquals("Show", db.searchDao().programmes("%sho%", Instant.EPOCH, 10).single().programme.title)
@@ -301,7 +302,7 @@ class MigrationTest {
             assertEquals(60, ch.epgShiftMinutes)
             assertEquals("b.uk", ch.guideEpgId)
             assertEquals(GroupPrefsEntity(7, "News", false, "Headlines", 1, GroupSort.CUSTOM), db.groupPrefsDao().get(7, "News"))
-            assertEquals(listOf(ChannelRef(7, "b")), db.favouriteDao().refs().first())
+            assertEquals(listOf(ChannelRef(7, "b")), db.favouriteDao().refs("main").first())
             db.openHelper.readableDatabase.query("SELECT channelKey, watchedAt FROM history").use { c ->
                 assertTrue(c.moveToFirst())
                 assertEquals("b", c.getString(0))
@@ -373,7 +374,7 @@ class MigrationTest {
             val prefs = db.channelPrefsDao().get(7, "101")!!
             assertTrue(prefs.hidden)
             assertEquals(AspectMode.ZOOM, prefs.aspectMode)
-            assertEquals(listOf(ChannelRef(7, "101")), db.favouriteDao().refs().first())
+            assertEquals(listOf(ChannelRef(7, "101")), db.favouriteDao().refs("main").first())
             assertEquals(listOf("http://example.test/epg.xml"), db.epgSourceDao().forPlaylist(7).map { it.url })
             db.openHelper.readableDatabase.query("SELECT channelKey, watchedAt FROM history").use { c ->
                 assertTrue(c.moveToFirst())
@@ -425,10 +426,10 @@ class MigrationTest {
             .addMigrations(*ALL_MIGRATIONS)
             .build()
         try {
-            val row = db.vodProgressDao().get(VodKind.MOVIE, 7, "k")!!
+            val row = db.vodProgressDao().get("main", VodKind.MOVIE, 7, "k")!!
             assertEquals(5000L, row.positionMs)
             assertEquals(Instant.ofEpochMilli(42), row.lastWatchedAt)
-            assertTrue(db.vodLibraryDao().observeListKeys(TitleKind.FILM).first().isEmpty())
+            assertTrue(db.vodLibraryDao().observeListKeys("main", TitleKind.FILM).first().isEmpty())
         } finally {
             db.close()
         }
@@ -601,8 +602,8 @@ class MigrationTest {
             assertEquals(4, ch.guideNumber)
             assertEquals(4, ch.groupRank)
             assertTrue(ch.visible)
-            db.favouriteDao().add(ch.ref, Instant.EPOCH)
-            assertEquals(1, db.favouriteDao().count().first())
+            db.favouriteDao().add("main", ch.ref, Instant.EPOCH)
+            assertEquals(1, db.favouriteDao().count("main").first())
             assertEquals(listOf("http://example.test/epg.xml"), db.epgSourceDao().forPlaylist(7).map { it.url })
             assertNull(db.playlistDao().byId(7)!!.manualEpgUrl)
             db.channelPrefsDao().upsert(ChannelPrefsEntity(7, "k", hidden = true))
@@ -699,12 +700,220 @@ class MigrationTest {
             .build()
         try {
             val dao = db.syncMarkDao()
-            dao.put(SyncMarkEntity(SyncKind.MY_FILM, "t", "k", true, 5, "n", name = "x", year = 1999, unresolved = true))
-            assertEquals(1L, dao.get(SyncKind.MY_FILM, "t", "k")!!.seq)
-            assertTrue(dao.get(SyncKind.MY_FILM, "t", "k")!!.unresolved)
+            dao.put(SyncMarkEntity(SyncKind.MY_FILM, "main", "t", "k", true, 5, "n", name = "x", year = 1999, unresolved = true))
+            assertEquals(1L, dao.get(MarkKey(SyncKind.MY_FILM, "main", "t", "k"))!!.seq)
+            assertTrue(dao.get(MarkKey(SyncKind.MY_FILM, "main", "t", "k"))!!.unresolved)
         } finally {
             db.close()
         }
+    }
+
+    @Test fun migrate14To15CreatesAndSeedsTheProfilesTable() = runTest {
+        helper.createDatabase(DB, 14).use { v14 ->
+            v14.execSQL("""INSERT INTO playlists (id, name, type, epgUrlsFromSource) VALUES (7, 'Old', 'M3U', '')""")
+        }
+
+        // Validates the migrated schema against the exported schema 15.json.
+        helper.runMigrationsAndValidate(DB, 15, true, MIGRATION_14_15).close()
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, DB)
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+        try {
+            assertEquals("Old", db.playlistDao().byId(7)!!.name)
+            assertEquals(1, db.rowCount("profiles"))
+            val main = db.profileDao().get("main")!!
+            assertNull(main.name)
+            assertEquals(0, main.colour)
+            assertFalse(main.kids)
+            assertFalse(main.deleted)
+            assertEquals(0L, main.stamp)
+            assertEquals("-", main.stampNode)
+            assertEquals(0L, main.createdAt)
+            assertNull(main.mergedInto)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun aFreshInstallHasExactlyOneProfileRow() = runTest {
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, DB)
+            .addMigrations(*ALL_MIGRATIONS)
+            .addCallback(PROFILES_SEED)
+            .build()
+        try {
+            assertEquals(1, db.rowCount("profiles"))
+            assertEquals("main", db.profileDao().allOnce().single().id)
+            assertEquals(0L, db.profileDao().maxStamp())
+        } finally {
+            db.close()
+        }
+    }
+
+    /** A v14 database with two playlists holding rows in the five tables that gain a profile. */
+    private fun v14WithWatchingState() {
+        helper.createDatabase(DB, 14).use { v14 ->
+            v14.execSQL("""INSERT INTO playlists (id, name, type, epgUrlsFromSource) VALUES (7, 'Old', 'M3U', '')""")
+            v14.execSQL("""INSERT INTO playlists (id, name, type, epgUrlsFromSource) VALUES (8, 'Other', 'M3U', '')""")
+            v14.execSQL("INSERT INTO favourites (playlistId, channelKey, position, addedAt) VALUES (7, 'a', 3, 100)")
+            v14.execSQL("INSERT INTO favourites (playlistId, channelKey, position, addedAt) VALUES (7, 'b', 1, 101)")
+            v14.execSQL("INSERT INTO favourites (playlistId, channelKey, position, addedAt) VALUES (8, 'a', 2, 102)")
+            v14.execSQL("INSERT INTO history (playlistId, channelKey, watchedAt) VALUES (7, 'a', 200)")
+            v14.execSQL("INSERT INTO history (playlistId, channelKey, watchedAt) VALUES (8, 'a', 201)")
+            v14.execSQL(
+                """INSERT INTO vod_progress (kind, playlistId, `key`, positionMs, durationMs, watched, lastWatchedAt)
+                   VALUES ('MOVIE', 7, 'f1', 61000, 7200000, 0, 300)""",
+            )
+            v14.execSQL(
+                """INSERT INTO vod_progress (kind, playlistId, `key`, positionMs, durationMs, watched, lastWatchedAt)
+                   VALUES ('EPISODE', 7, 'e1', 0, NULL, 1, 301)""",
+            )
+            v14.execSQL("INSERT INTO vod_my_list (kind, playlistId, `key`, addedAt) VALUES ('FILM', 7, 'f1', 400)")
+            v14.execSQL("INSERT INTO vod_my_list (kind, playlistId, `key`, addedAt) VALUES ('SHOW', 7, 's1', 401)")
+            v14.execSQL(
+                "INSERT INTO vod_continue_dismissed (kind, playlistId, `key`, dismissedAt) VALUES ('FILM', 7, 'f1', 500)",
+            )
+            v14.execSQL(
+                """INSERT INTO sync_marks (kind, tag, itemKey, present, stamp, stampNode, name, `group`, guideId, year, seq)
+                   VALUES ('FAVOURITE', 'tagA', 'a', 1, 6553600, 'tv-a', 'Alpha', 'News', 'a.id', NULL, 4)""",
+            )
+            v14.execSQL(
+                """INSERT INTO sync_marks (kind, tag, itemKey, present, stamp, stampNode, name, `group`, guideId, year, seq, unresolved)
+                   VALUES ('MY_FILM', 'tagA', 'f1', 0, 13107200, 'tv-b', 'Film', NULL, NULL, 1999, 9, 1)""",
+            )
+        }
+    }
+
+    @Test fun everyRowOfTheSixTablesSurvivesUnderMain() = runTest {
+        v14WithWatchingState()
+        helper.runMigrationsAndValidate(DB, 15, true, MIGRATION_14_15).close()
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, DB)
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+        try {
+            assertEquals(3, db.rowCount("favourites"))
+            assertEquals(2, db.rowCount("history"))
+            assertEquals(2, db.rowCount("vod_progress"))
+            assertEquals(2, db.rowCount("vod_my_list"))
+            assertEquals(1, db.rowCount("vod_continue_dismissed"))
+            assertEquals(2, db.rowCount("sync_marks"))
+            for (table in listOf("favourites", "history", "vod_progress", "vod_my_list", "vod_continue_dismissed", "sync_marks")) {
+                assertEquals(table, 0, db.countWhere(table, "profileId <> 'main'"))
+            }
+
+            // Favourites keep their order and times; history its times.
+            val dao = db.favouriteDao()
+            val rows = db.setupDao().favourites().filter { it.playlistId == 7L }
+            assertEquals(listOf("b" to 1L, "a" to 3L), rows.map { it.channelKey to it.position })
+            assertEquals(listOf(Instant.ofEpochMilli(101), Instant.ofEpochMilli(100)), rows.map { it.addedAt })
+            assertEquals(listOf(ChannelRef(7, "b"), ChannelRef(8, "a"), ChannelRef(7, "a")), dao.refs("main").first())
+            assertEquals(
+                listOf(Instant.ofEpochMilli(201), Instant.ofEpochMilli(200)),
+                db.setupDao().history().map { it.watchedAt },
+            )
+
+            // Progress keeps its positions, My list its added times, dismissals their times.
+            val film = db.vodProgressDao().get("main", VodKind.MOVIE, 7, "f1")!!
+            assertEquals(61_000L, film.positionMs)
+            assertEquals(7_200_000L, film.durationMs)
+            assertFalse(film.watched)
+            assertEquals(Instant.ofEpochMilli(300), film.lastWatchedAt)
+            val episode = db.vodProgressDao().get("main", VodKind.EPISODE, 7, "e1")!!
+            assertTrue(episode.watched)
+            assertNull(episode.durationMs)
+            assertEquals(
+                listOf(Instant.ofEpochMilli(401), Instant.ofEpochMilli(400)),
+                db.vodLibraryDao().myListRows("main").sortedByDescending { it.addedAt }.map { it.addedAt },
+            )
+            assertEquals(Instant.ofEpochMilli(500), db.vodLibraryDao().dismissedAt("main", TitleKind.FILM, 7, "f1"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun playlistDeleteStillCascadesFavouritesAndHistory() = runTest {
+        v14WithWatchingState()
+        helper.runMigrationsAndValidate(DB, 15, true, MIGRATION_14_15).close()
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, DB)
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+        try {
+            db.openHelper.writableDatabase.execSQL("DELETE FROM playlists WHERE id = 7")
+            assertEquals(1, db.rowCount("favourites"))
+            assertEquals(1, db.rowCount("history"))
+            // Progress, My list and dismissals have no foreign key: they outlive the playlist, as before.
+            assertEquals(2, db.rowCount("vod_progress"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun foreignKeyCheckIsClean() = runTest {
+        v14WithWatchingState()
+        helper.runMigrationsAndValidate(DB, 15, true, MIGRATION_14_15).use { db ->
+            db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+        }
+    }
+
+    @Test fun syncMarksKeepStampsSeqAndTheUnresolvedDefault() = runTest {
+        v14WithWatchingState()
+        helper.runMigrationsAndValidate(DB, 15, true, MIGRATION_14_15).close()
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, DB)
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+        try {
+            val marks = db.syncMarkDao().above(0, 10)
+            assertEquals(listOf(4L, 9L), marks.map { it.seq })
+            val (fav, film) = marks
+            assertEquals(SyncKind.FAVOURITE, fav.kind)
+            assertEquals("main", fav.profileId)
+            assertEquals("tagA" to "a", fav.tag to fav.itemKey)
+            assertTrue(fav.present)
+            assertEquals(6_553_600L, fav.stamp)
+            assertEquals("tv-a", fav.stampNode)
+            assertEquals(listOf("Alpha", "News", "a.id", null), listOf(fav.name, fav.group, fav.guideId, fav.year))
+            assertFalse(fav.unresolved)
+            assertEquals(SyncKind.MY_FILM, film.kind)
+            assertFalse(film.present)
+            assertEquals(13_107_200L, film.stamp)
+            assertEquals("tv-b", film.stampNode)
+            assertEquals(1999, film.year)
+            assertTrue(film.unresolved)
+
+            // The column default survived the rebuild: a row written without it is not waiting.
+            db.openHelper.writableDatabase.execSQL(
+                "INSERT INTO sync_marks (kind, profileId, tag, itemKey, present, stamp, stampNode, seq) " +
+                    "VALUES ('FAVOURITE', 'main', 'tagB', 'x', 1, 1, 'n', 10)",
+            )
+            val added = db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", "tagB", "x"))!!
+            assertFalse(added.unresolved)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun profilesTableHoldsExactlyTheSeed() = runTest {
+        v14WithWatchingState()
+        helper.runMigrationsAndValidate(DB, 15, true, MIGRATION_14_15).close()
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, DB)
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+        try {
+            val rows = db.profileDao().allOnce()
+            assertEquals(listOf("main"), rows.map { it.id })
+            assertEquals(0, db.countWhere("profiles", "deleted <> 0 OR kids <> 0 OR name IS NOT NULL OR mergedInto IS NOT NULL"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun exportedSchemaMatchesTheMigration() = runTest {
+        v14WithWatchingState()
+        helper.runMigrationsAndValidate(DB, 15, true, *ALL_MIGRATIONS).close()
     }
 
     @Test fun migrate2To7ViaAllMigrations() = runTest {

@@ -106,7 +106,7 @@ class TvsApi(
 
     /** Announced TVs that speak linking and are not in this TV's group. */
     private fun linkable(me: String, tag: String?, seen: List<CastPeer>) =
-        seen.filter { it.id != me && it.sync >= CastAnnounce.SYNC_VERSION && (tag == null || it.grp != tag) }
+        seen.filter { it.id != me && it.sync >= CastAnnounce.MIN_LINK_SYNC && (tag == null || it.grp != tag) }
 
     private suspend fun start(req: HttpRequest, res: HttpResponse) {
         val id = try {

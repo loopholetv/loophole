@@ -23,35 +23,55 @@ data class EpisodeProgressRow(val playlistId: Long, val showKey: String, val las
 /** My list and Continue watching dismissals. Reads apply the same visibility rules as browse. */
 @Dao
 abstract class VodLibraryDao {
-    @Query("SELECT EXISTS (SELECT 1 FROM vod_my_list WHERE kind = :kind AND playlistId = :playlistId AND `key` = :key)")
-    abstract fun observeInList(kind: TitleKind, playlistId: Long, key: String): Flow<Boolean>
+    @Query(
+        "SELECT EXISTS (SELECT 1 FROM vod_my_list WHERE profileId = :profileId AND kind = :kind " +
+            "AND playlistId = :playlistId AND `key` = :key)",
+    )
+    abstract fun observeInList(profileId: String, kind: TitleKind, playlistId: Long, key: String): Flow<Boolean>
 
-    @Query("SELECT EXISTS (SELECT 1 FROM vod_my_list WHERE kind = :kind AND playlistId = :playlistId AND `key` = :key)")
-    abstract suspend fun isInList(kind: TitleKind, playlistId: Long, key: String): Boolean
+    @Query(
+        "SELECT EXISTS (SELECT 1 FROM vod_my_list WHERE profileId = :profileId AND kind = :kind " +
+            "AND playlistId = :playlistId AND `key` = :key)",
+    )
+    abstract suspend fun isInList(profileId: String, kind: TitleKind, playlistId: Long, key: String): Boolean
 
-    @Query("SELECT playlistId, `key` FROM vod_my_list WHERE kind = :kind")
-    abstract fun observeListKeys(kind: TitleKind): Flow<List<KeyRef>>
+    @Query("SELECT playlistId, `key` FROM vod_my_list WHERE profileId = :profileId AND kind = :kind")
+    abstract fun observeListKeys(profileId: String, kind: TitleKind): Flow<List<KeyRef>>
 
-    /** Every My list row, for marking them when this TV is first linked. */
+    /** Every My list row of [profileId], for marking them when this TV is first linked. */
+    @Query("SELECT * FROM vod_my_list WHERE profileId = :profileId")
+    abstract suspend fun myListRows(profileId: String): List<MyListEntity>
+
+    /** Every My list row of every profile, for keeping the sync marks in line with the rows. */
     @Query("SELECT * FROM vod_my_list")
-    abstract suspend fun myListRows(): List<MyListEntity>
+    abstract suspend fun allMyListRows(): List<MyListEntity>
+
+    /** The profiles that hold the title on My list, for stamping a change under each of them. */
+    @Query(
+        "SELECT profileId FROM vod_my_list WHERE kind = :kind AND playlistId = :playlistId AND `key` = :key " +
+            "ORDER BY profileId",
+    )
+    abstract suspend fun profilesHoldingTitle(kind: TitleKind, playlistId: Long, key: String): List<String>
 
     @Upsert abstract suspend fun add(row: MyListEntity)
 
-    @Query("DELETE FROM vod_my_list WHERE kind = :kind AND playlistId = :playlistId AND `key` = :key")
-    abstract suspend fun remove(kind: TitleKind, playlistId: Long, key: String)
+    @Query(
+        "DELETE FROM vod_my_list WHERE profileId = :profileId AND kind = :kind AND playlistId = :playlistId " +
+            "AND `key` = :key",
+    )
+    abstract suspend fun remove(profileId: String, kind: TitleKind, playlistId: Long, key: String)
 
     @Query(
         """SELECT $FILM_CARD FROM vod_my_list l JOIN vod_films f ON f.playlistId = l.playlistId AND f.`key` = l.`key` $FILM_MATCH_JOIN
-           WHERE l.kind = 'FILM' AND $FILM_VISIBLE ORDER BY l.addedAt DESC""",
+           WHERE l.profileId = :profileId AND l.kind = 'FILM' AND $FILM_VISIBLE ORDER BY l.addedAt DESC""",
     )
-    abstract fun myListFilms(): Flow<List<FilmCard>>
+    abstract fun myListFilms(profileId: String): Flow<List<FilmCard>>
 
     @Query(
         """SELECT $SHOW_CARD FROM vod_my_list l JOIN vod_shows s ON s.playlistId = l.playlistId AND s.`key` = l.`key` $SHOW_MATCH_JOIN
-           WHERE l.kind = 'SHOW' AND $SHOW_VISIBLE ORDER BY l.addedAt DESC""",
+           WHERE l.profileId = :profileId AND l.kind = 'SHOW' AND $SHOW_VISIBLE ORDER BY l.addedAt DESC""",
     )
-    abstract fun myListShows(): Flow<List<ShowCard>>
+    abstract fun myListShows(profileId: String): Flow<List<ShowCard>>
 
     @Upsert abstract suspend fun dismiss(row: ContinueDismissalEntity)
 
@@ -62,12 +82,12 @@ abstract class VodLibraryDao {
     @Query(
         """SELECT $FILM_CARD, p.positionMs AS positionMs, p.durationMs AS durationMs
            FROM vod_progress p JOIN vod_films f ON f.playlistId = p.playlistId AND f.`key` = p.`key` $FILM_MATCH_JOIN
-           WHERE p.kind = 'MOVIE' AND p.positionMs >= :minMs AND $FILM_VISIBLE
-           AND NOT EXISTS (SELECT 1 FROM vod_continue_dismissed d WHERE d.kind = 'FILM'
+           WHERE p.profileId = :profileId AND p.kind = 'MOVIE' AND p.positionMs >= :minMs AND $FILM_VISIBLE
+           AND NOT EXISTS (SELECT 1 FROM vod_continue_dismissed d WHERE d.profileId = :profileId AND d.kind = 'FILM'
                            AND d.playlistId = p.playlistId AND d.`key` = p.`key` AND d.dismissedAt >= p.lastWatchedAt)
            ORDER BY p.lastWatchedAt DESC LIMIT :limit""",
     )
-    abstract fun continueFilms(minMs: Long, limit: Int): Flow<List<ContinueFilmRow>>
+    abstract fun continueFilms(profileId: String, minMs: Long, limit: Int): Flow<List<ContinueFilmRow>>
 
     /** Episode progress of visible shows, most recent first. */
     @Query(
@@ -75,19 +95,25 @@ abstract class VodLibraryDao {
            FROM vod_progress p
            JOIN vod_episodes e ON e.playlistId = p.playlistId AND e.`key` = p.`key`
            JOIN vod_shows s ON s.playlistId = e.playlistId AND s.`key` = e.showKey
-           WHERE p.kind = 'EPISODE' AND $SHOW_VISIBLE
+           WHERE p.profileId = :profileId AND p.kind = 'EPISODE' AND $SHOW_VISIBLE
            AND NOT EXISTS (SELECT 1 FROM channel_prefs c WHERE c.playlistId = e.playlistId AND c.channelKey = e.`key` AND c.hidden = 1)
            ORDER BY p.lastWatchedAt DESC LIMIT :limit""",
     )
-    abstract fun recentEpisodeProgress(limit: Int): Flow<List<EpisodeProgressRow>>
+    abstract fun recentEpisodeProgress(profileId: String, limit: Int): Flow<List<EpisodeProgressRow>>
 
-    @Query("SELECT dismissedAt FROM vod_continue_dismissed WHERE kind = :kind AND playlistId = :playlistId AND `key` = :key")
-    abstract suspend fun dismissedAt(kind: TitleKind, playlistId: Long, key: String): Instant?
+    @Query(
+        "SELECT dismissedAt FROM vod_continue_dismissed WHERE profileId = :profileId AND kind = :kind " +
+            "AND playlistId = :playlistId AND `key` = :key",
+    )
+    abstract suspend fun dismissedAt(profileId: String, kind: TitleKind, playlistId: Long, key: String): Instant?
 
-    @Query("SELECT * FROM vod_continue_dismissed WHERE kind = :kind")
-    abstract fun observeDismissals(kind: TitleKind): Flow<List<ContinueDismissalEntity>>
+    @Query("SELECT * FROM vod_continue_dismissed WHERE profileId = :profileId AND kind = :kind")
+    abstract fun observeDismissals(profileId: String, kind: TitleKind): Flow<List<ContinueDismissalEntity>>
 
-    /** Moves a film's list entry and dismissal to a new key. A row already present under [to] wins and the old one stays. */
+    /**
+     * Moves a film's list entry and dismissal to a new key, for every profile. A row already present under [to]
+     * wins and the old one stays.
+     */
     @Transaction
     open suspend fun rekeyFilm(p: Long, from: String, to: String) {
         rekeyListFilm(p, from, to)

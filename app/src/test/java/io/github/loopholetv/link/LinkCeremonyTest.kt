@@ -54,13 +54,14 @@ private class LinkTestTv(
     senderGraceMs: Long = 5_000L,
     newCode: () -> String = LinkRequest::newCode,
 ) {
+    val holds = io.github.loopholetv.setup.HoldReasons()
     val server = LocalHttpServer(scope)
     val table = PeerTable(id, clock, expiryMs = Long.MAX_VALUE / 4)
     val store = MemoryStore()
     val controller = LinkController(
         scope = scope, server = server, table = table, http = http, store = store,
         selfId = { id }, selfName = { name }, clock = clock, lifetimeMs = lifetimeMs, isLocal = isLocal,
-        waitRetryMs = waitRetryMs, senderGraceMs = senderGraceMs, newCode = newCode,
+        waitRetryMs = waitRetryMs, senderGraceMs = senderGraceMs, newCode = newCode, holds = holds,
     )
     val port: Int
 
@@ -351,6 +352,21 @@ class LinkCeremonyTest {
         a.await { it is LinkState.EnteringCode }
         a.controller.submitCode(first.code)
         a.await { it is LinkState.Done }
+    }
+
+    @Test fun linkRequestsAreRefusedWhileThePickerIsUp() {
+        val a = tv("a", "Living room")
+        val b = tv("b", "Bedroom")
+        a.sees(b)
+        b.sees(a)
+        b.holds.set(io.github.loopholetv.setup.HoldReasons.Reason.PICKER, true)
+        a.controller.start(a.peer("b"))
+        assertEquals(LinkState.Failed(LinkFailure.BUSY), a.await { it is LinkState.Failed })
+        assertEquals(LinkState.Idle, b.state)
+        a.controller.cancel()
+        b.holds.set(io.github.loopholetv.setup.HoldReasons.Reason.PICKER, false)
+        a.controller.start(a.peer("b"))
+        b.showing()
     }
 
     @Test fun olderTvIsNotLinked() {
@@ -913,5 +929,56 @@ class LinkCeremonyTest {
         assertEquals(LinkFailure.DECLINED, failed.reason)
         val posts = settled(gate)
         assertEquals(posts, gate.posts.get())
+    }
+
+    @Test fun linkingATvWithSync1IsAllowedAtAllFourSites() {
+        // Both ends of the ceremony (the asking controller and the answering ceremony) accept a TV from before profiles.
+        val a = tv("a", "Living room")
+        val b = tv("b", "Bedroom")
+        a.sees(b, sync = CastAnnounce.MIN_LINK_SYNC)
+        b.sees(a, sync = CastAnnounce.MIN_LINK_SYNC)
+        a.controller.start(a.peer("b"))
+        val code = b.code()
+        a.await { it is LinkState.EnteringCode }
+        a.controller.submitCode(code)
+        a.await { it is LinkState.Done }
+        b.await { it is LinkState.Done }
+    }
+
+    @Test fun aTvBelowSync1IsStillTurnedAway() {
+        val a = tv("a", "Living room")
+        val b = tv("b", "Bedroom")
+        a.sees(b, sync = CastAnnounce.MIN_LINK_SYNC - 1)
+        b.sees(a)
+        a.controller.start(a.peer("b"))
+        assertEquals(LinkState.Failed(LinkFailure.OLDER_VERSION), a.await { it is LinkState.Failed })
+    }
+
+    @Test fun incomingLinkRequestsAreRefusedInKids() {
+        val a = tv("a", "Living room")
+        val b = tv("b", "Bedroom")
+        a.sees(b)
+        b.sees(a)
+        b.holds.set(io.github.loopholetv.setup.HoldReasons.Reason.KIDS, true)
+        a.controller.start(a.peer("b"))
+        assertEquals(LinkState.Failed(LinkFailure.BUSY), a.await { it is LinkState.Failed })
+        assertEquals(LinkState.Idle, b.state)
+        a.controller.cancel()
+    }
+
+    @Test fun kidsPlusOnResumeStillRefusesLink() {
+        val a = tv("a", "Living room")
+        val b = tv("b", "Bedroom")
+        a.sees(b)
+        b.sees(a)
+        b.holds.set(io.github.loopholetv.setup.HoldReasons.Reason.KIDS, true)
+        b.holds.set(io.github.loopholetv.setup.HoldReasons.Reason.PIP, true)
+        b.holds.set(io.github.loopholetv.setup.HoldReasons.Reason.PIP, false)
+        a.controller.start(a.peer("b"))
+        assertEquals(LinkState.Failed(LinkFailure.BUSY), a.await { it is LinkState.Failed })
+        a.controller.cancel()
+        b.holds.set(io.github.loopholetv.setup.HoldReasons.Reason.KIDS, false)
+        a.controller.start(a.peer("b"))
+        b.showing()
     }
 }

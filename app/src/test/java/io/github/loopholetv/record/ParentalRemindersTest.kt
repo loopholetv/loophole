@@ -1,5 +1,6 @@
 package io.github.loopholetv.record
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.i18n.EnglishTexts
 import android.app.Application
@@ -123,7 +124,7 @@ class ParentalRemindersTest {
         )
         val vm = main.keep(
             VodBrowseViewModel(
-                VodKind.EPISODE, repo, VodLibraryRepository(db, repo) { now }, ChannelEdits(db, ChannelOverlay(db)),
+                VodKind.EPISODE, repo, VodLibraryRepository(db, repo) { now }, ProfileId.MAIN, ChannelEdits(db, ChannelOverlay(db)),
                 reminders = kotlinx.coroutines.flow.flowOf(listOf(reminder(1, "c1"), reminder(2, "c2"))),
                 clock = { now }, lockedNow = locked,
                 channelLocked = { p, k -> db.lockDao().isChannelLocked(p, k) },

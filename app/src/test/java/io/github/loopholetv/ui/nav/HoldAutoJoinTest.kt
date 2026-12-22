@@ -27,4 +27,11 @@ class HoldAutoJoinTest {
         )
         assertEquals(listOf(false, true, false), held)
     }
+
+    @Test fun holdAutoJoinAndInvitesCoverThePicker() {
+        assertTrue(holdsAutoJoin(Routes.PROFILE_PICKER))
+        assertFalse(invitesShowOn(Routes.PROFILE_PICKER))
+        assertTrue(invitesShowOn(Routes.GUIDE))
+        assertFalse(invitesShowOn(Routes.MULTIVIEW))
+    }
 }

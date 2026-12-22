@@ -370,6 +370,46 @@ class PhonePageAssetTest {
         assertTrue(body.contains("\$(\"tmdbCard\").hidden = state.selected !== null"))
     }
 
+    @Test
+    fun theProfileLineThePinRefusalLineAndTheForgotButtonAreInTheTextTable() {
+        val block = textBlock()
+        for (key in listOf("favouritesOf", "profileMain", "profileChanged", "kidsLocked", "forgotPin", "forgotNote", "forgotAsk", "forgotDone")) {
+            assertTrue(key, block.contains("$key:"))
+        }
+        assertTrue(block.contains("Favourites are {name}'s on this TV."))
+        assertTrue(block.contains("Locked items stay hidden in a Kids profile"))
+        assertTrue(block.contains("Works on the TV this phone is paired with"))
+        assertTrue(page.contains("id=\"forgotBtn\""))
+        // The profile line shows only once there are two profiles, and an unrenamed original reads "Main".
+        val line = functionBody("showProfile")
+        assertTrue(line.contains(") >= 2"))
+        assertTrue(line.contains("TEXT.profileMain"))
+        // The refusal shows where the PIN pad would have opened.
+        assertTrue(page.contains("e.code === \"kids\""))
+        // A star names the profile it was drawn for, and a refusal reloads the list.
+        assertTrue(functionBody("toggleFavourite").contains("profileId: cs.profileId"))
+        assertTrue(functionBody("toggleFavourite").contains("profile_changed"))
+    }
+
+    @Test
+    fun theForgotButtonAsksToConfirmBeforePosting() {
+        val body = functionBody("forgotPin")
+        val ask = body.indexOf("window.confirm(TEXT.forgotAsk)")
+        val post = body.indexOf("api(\"POST\", \"/api/parental/forgot\", undefined, PAIRED)")
+        assertTrue("confirm is missing", ask >= 0)
+        assertTrue("the request is missing", post >= 0)
+        assertTrue("the request comes before the confirmation", ask < post)
+        assertTrue(page.contains("\$(\"forgotBtn\").addEventListener(\"click\", forgotPin)"))
+        // It is the only caller of the route, and nothing sends it through the TV switcher.
+        assertEquals(1, Regex("""/api/parental/forgot""").findAll(page).count())
+    }
+
+    @Test
+    fun theButtonIsHiddenWhileBrowsingAnotherTv() {
+        assertTrue(functionBody("showTv").contains("\$(\"forgotCard\").hidden = state.selected !== null"))
+        assertTrue(page.contains("id=\"forgotCard\""))
+    }
+
     private fun functionBody(name: String): String {
         val start = page.indexOf("function $name(")
         assertTrue("function $name not found", start >= 0)

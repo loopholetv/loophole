@@ -26,7 +26,7 @@ class PhoneChannelsQueryTest {
     @After fun tearDown() = db.close()
 
     private suspend fun page(group: String?, query: String? = null, limit: Int = 100, offset: Int = 0) =
-        db.channelDao().phoneChannels(p, group, query, limit, offset)
+        db.channelDao().phoneChannels("main", p, group, query, limit, offset)
 
     private fun ch(key: String, number: Int, group: String, groupOrder: Int, name: String = key) =
         channel(p, key, number, name = name, groupTitle = group).copy(groupOrder = groupOrder)
@@ -36,7 +36,7 @@ class PhoneChannelsQueryTest {
             ch("a", 3, "G", 0), ch("b", 1, "G", 0), ch("c", 2, "G", 0), ch("d", 4, "G", 0),
         )
         db.channelPrefsDao().upsert(ChannelPrefsEntity(p, "c", hidden = true))
-        db.favouriteDao().add(ChannelRef(p, "d"), Instant.ofEpochMilli(1))
+        db.favouriteDao().add("main", ChannelRef(p, "d"), Instant.ofEpochMilli(1))
 
         val first = page("G", limit = 3)
         assertEquals(listOf("b", "c", "a"), first.map { it.channel.key })
@@ -89,5 +89,17 @@ class PhoneChannelsQueryTest {
         val ms = (System.nanoTime() - start) / 1_000_000
         assertEquals(200, rows.size)
         assertTrue("took $ms ms", ms < 1_000)
+    }
+
+    @Test fun theFavouriteFlagIsPerProfile() = runTest {
+        db.insertChannels(ch("a", 1, "G", 0), ch("b", 2, "G", 0))
+        val other = "0123456789abcdef"
+        db.favouriteDao().add("main", ChannelRef(p, "a"), Instant.ofEpochMilli(1))
+        db.favouriteDao().add(other, ChannelRef(p, "b"), Instant.ofEpochMilli(2))
+
+        val asMain = db.channelDao().phoneChannels("main", p, "G", null, 10, 0)
+        val asOther = db.channelDao().phoneChannels(other, p, "G", null, 10, 0)
+        assertEquals(mapOf("a" to true, "b" to false), asMain.associate { it.channel.key to it.favourite })
+        assertEquals(mapOf("a" to false, "b" to true), asOther.associate { it.channel.key to it.favourite })
     }
 }

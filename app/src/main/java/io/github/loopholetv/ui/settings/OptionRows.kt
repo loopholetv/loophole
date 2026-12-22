@@ -27,6 +27,7 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.loopholetv.i18n.byContent
 import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.ui.theme.LocalSizes
 import io.github.loopholetv.ui.theme.Tokens
@@ -40,21 +41,30 @@ private fun OptionItem(
     supporting: String? = null,
     supportingIsError: Boolean = false,
     enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+    /** The label is a name the person typed: it reads in its own direction, whatever the language shown. */
+    labelByContent: Boolean = false,
+    /** The second line is a name the person typed. */
+    supportingByContent: Boolean = false,
+    supportingLines: Int = 4,
     onClick: () -> Unit,
 ) {
     ListItem(
         selected = false,
         onClick = onClick,
         enabled = enabled,
+        leadingContent = leading?.let { l -> { l() } },
         // The label wraps as far as it needs: only the value is cut.
-        headlineContent = { Text(label, style = MaterialTheme.typography.titleMedium) },
+        headlineContent = {
+            Text(label, style = MaterialTheme.typography.titleMedium.let { if (labelByContent) it.byContent() else it })
+        },
         supportingContent = supporting?.let { s ->
             {
                 Text(
                     s,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.let { if (supportingByContent) it.byContent() else it },
                     color = if (supportingIsError) Tokens.Error else Color.Unspecified,
-                    maxLines = 4,
+                    maxLines = supportingLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -86,8 +96,15 @@ private fun OptionItem(
 
 /** OK flips the value; the trailing text shows "On" / "Off". */
 @Composable
-fun ToggleRow(label: String, value: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, supporting: String? = null) =
-    OptionItem(label, onOff(rememberTexts(), value), modifier, supporting, onClick = onToggle)
+fun ToggleRow(
+    label: String,
+    value: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    /** How many lines the explanation under the label may take before it is cut. */
+    supportingLines: Int = 4,
+) = OptionItem(label, onOff(rememberTexts(), value), modifier, supporting, onClick = onToggle, supportingLines = supportingLines)
 
 /** The widest a row's value gets at Normal text; it grows with the text size. */
 private val TRAILING_MAX_WIDTH = 140.dp
@@ -117,7 +134,16 @@ fun ActionRow(
     supportingIsError: Boolean = false,
     trailing: String? = null,
     enabled: Boolean = true,
-) = OptionItem(label, trailing, modifier, supporting, supportingIsError, enabled, onClick)
+    /** A picture before the label (an avatar). */
+    leading: (@Composable () -> Unit)? = null,
+    /** [label] is a name the person typed. */
+    labelByContent: Boolean = false,
+    /** [supporting] is a name the person typed. */
+    supportingByContent: Boolean = false,
+) = OptionItem(
+    label, trailing, modifier, supporting, supportingIsError, enabled, leading,
+    labelByContent = labelByContent, supportingByContent = supportingByContent, onClick = onClick,
+)
 
 /** A row showing its value as the second line (long values such as a user agent). */
 @Composable

@@ -1187,4 +1187,44 @@
     <string name="multiview_leave_action">Sair do Multiview</string>
     <string name="multiview_closed_for_recording">Fechada para uma gravação</string>
     <string name="multiview_locked_closed">Os canais bloqueados foram fechados.</string>
+
+    <!-- Profiles -->
+    <string name="profile_picker_title">Quem está assistindo?</string>
+    <string name="profile_main_name">Principal</string>
+    <string name="profile_avatar_description">Perfil %1$s</string>
+    <string name="profile_colour_0_value">Azul</string>
+    <string name="profile_colour_1_value">Roxo</string>
+    <string name="profile_colour_2_value">Rosa</string>
+    <string name="profile_colour_3_value">Vermelho</string>
+    <string name="profile_colour_4_value">Laranja</string>
+    <string name="profile_colour_6_value">Verde</string>
+    <string name="profile_colour_7_value">Turquesa</string>
+    <string name="profile_name_duplicate_value">%1$s (2)</string>
+    <string name="profile_this_profile_value">(este perfil)</string>
+    <string name="profile_switch_action">Trocar de perfil</string>
+    <string name="profile_leave_kids_prompt">Digite o PIN para sair do perfil Infantil</string>
+    <string name="profile_peer_update_line">Atualize o Loophole em %1$s para compartilhar todos os perfis.</string>
+    <string name="kids_settings_unavailable_message">Configurações indisponíveis</string>
+    <string name="kids_no_playlist_hint">Nenhuma lista ainda. Peça a um adulto para configurar uma.</string>
+    <string name="profile_settings_title">Perfis</string>
+    <string name="profile_add_action">Adicionar perfil</string>
+    <plurals name="profile_add_limit_value">
+        <item quantity="one">Você pode ter até %1$d perfil</item>
+        <item quantity="many">Você pode ter até %1$d de perfis</item>
+        <item quantity="other">Você pode ter até %1$d perfis</item>
+    </plurals>
+    <string name="profile_colour_label">Cor</string>
+    <string name="profile_kids_label">Infantil</string>
+    <string name="profile_kids_hint">Só para assistir. Sem Configurações nem Gravações, e os itens bloqueados ficam ocultos. Para sair, é preciso o PIN.</string>
+    <string name="profile_kids_needs_pin_value">Precisa de um PIN nesta TV</string>
+    <string name="profile_kids_set_pin_first_value">Defina um PIN antes</string>
+    <string name="profile_kids_last_nonkids_value">Pelo menos um perfil não pode ser Infantil</string>
+    <string name="profile_delete_action">Excluir perfil</string>
+    <string name="profile_delete_confirm">Excluir %1$s? Os favoritos, a Minha lista, os pontos de retomada e o histórico desse perfil serão removidos.</string>
+    <string name="profile_first_hint">Tudo o que você tinha até agora está em Principal. Você pode renomeá-lo.</string>
+    <string name="profile_name_taken_value">Outro perfil já tem esse nome</string>
+    <string name="profile_name_invalid_value">Esse nome não pode ser usado</string>
+    <string name="profile_name_empty_value">Digite um nome</string>
+    <string name="profile_delete_unavailable_value">Este perfil não pode ser excluído</string>
+    <string name="profile_name_characters_value">Os nomes não podem ter caracteres ocultos ou de controle</string>
 </resources>

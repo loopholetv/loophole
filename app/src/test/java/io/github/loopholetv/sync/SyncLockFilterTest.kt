@@ -106,10 +106,10 @@ class SyncLockFilterTest {
         assertEquals(SyncOutcome.DONE, c.service().reconcile(tv.peer()))
 
         assertEquals(setOf("c2"), c.favouriteKeys())
-        assertNull(c.db.syncMarkDao().get(SyncKind.FAVOURITE, tag, "c1"))
+        assertNull(c.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", tag, "c1")))
         // And the other way: this TV pushing to C holds the locked mark back too.
         assertEquals(SyncOutcome.DONE, tv.service().reconcile(c.peer()))
-        assertNull(c.db.syncMarkDao().get(SyncKind.FAVOURITE, tag, "c1"))
+        assertNull(c.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", tag, "c1")))
     }
 
     @Test fun unlockedTvStillWithholds() = runBlocking {
@@ -133,7 +133,7 @@ class SyncLockFilterTest {
         assertEquals(before, tv.db.syncMarkDao().maxSeq())
         assertEquals(emptyList<SyncMarkEntity>(), tv.db.syncMarkDao().above(before ?: 0L, 10))
         assertEquals(setOf("c1"), other.favouriteKeys())
-        assertTrue(tv.db.syncMarkDao().get(SyncKind.FAVOURITE, tag, "c1")!!.present)
+        assertTrue(tv.db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, "main", tag, "c1"))!!.present)
     }
 
     @Test fun unresolvedMarkIsSent() = runBlocking {
@@ -146,7 +146,7 @@ class SyncLockFilterTest {
         lockChannel("c1")
         tv.applier.apply(listOf(fav("c1")))
         assertEquals(setOf("c1"), tv.favouriteKeys())
-        assertTrue(tv.db.favouriteDao().channels().loadAll().isEmpty())
+        assertTrue(tv.db.favouriteDao().channels("main").loadAll().isEmpty())
     }
 
     @Test fun cursorAdvancesOverWithheldMarks() = runBlocking {

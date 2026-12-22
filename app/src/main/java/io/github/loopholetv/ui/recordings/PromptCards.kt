@@ -19,6 +19,7 @@ import io.github.loopholetv.i18n.Texts
 import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.i18n.resolve
+import io.github.loopholetv.record.PromptChoice
 import io.github.loopholetv.record.RecordPrompt
 import io.github.loopholetv.record.ReminderPrompt
 import io.github.loopholetv.record.Use
@@ -67,29 +68,48 @@ fun ReminderCard(p: ReminderPrompt, onWatch: () -> Unit, onDismiss: () -> Unit) 
 
 /** The 30 s warning before a recording takes the stream; Back keeps watching. */
 @Composable
-fun RecordWarningCard(w: RecordPrompt.Warning, onKeep: () -> Unit, onSwitch: () -> Unit) {
+fun RecordWarningCard(w: RecordPrompt.Warning, onKeep: () -> Unit, onSwitch: () -> Unit, canSkip: Boolean = true) {
     val t = rememberTexts()
     val lines = listOfNotNull(warningHeadline(t, w.secondsLeft), warningDetail(t, w), warningStops(t, w.stops))
-    PromptCard(
-        lines,
-        stringResource(R.string.record_keep_watching_action) to onKeep,
-        stringResource(R.string.record_switch_now_action) to onSwitch,
-        onBack = onKeep,
-    )
+    // Without [canSkip] the booking goes ahead as booked: the only button switches, and so does Back.
+    if (canSkip) {
+        PromptCard(
+            lines,
+            stringResource(R.string.record_keep_watching_action) to onKeep,
+            stringResource(R.string.record_switch_now_action) to onSwitch,
+            onBack = onKeep,
+        )
+    } else {
+        PromptCard(lines, stringResource(R.string.record_switch_now_action) to onSwitch, null, onBack = onSwitch)
+    }
+}
+
+/**
+ * What a Kids profile's answer to a recording question becomes: it never stops a running recording or skips a booked
+ * one, so Stop recording is a cancel of the play and Keep watching lets the booking go ahead.
+ */
+fun PromptChoice.forKids(): PromptChoice = when (this) {
+    PromptChoice.STOP_RECORDING -> PromptChoice.CANCEL
+    PromptChoice.KEEP_WATCHING -> PromptChoice.SWITCH_NOW
+    else -> this
 }
 
 /** A recording holds the stream the viewer asked for; Back cancels the play. */
 @Composable
-fun HoldsStreamDialog(p: RecordPrompt.HoldsStream, onStop: () -> Unit, onCancel: () -> Unit) {
+fun HoldsStreamDialog(p: RecordPrompt.HoldsStream, onStop: () -> Unit, onCancel: () -> Unit, canStop: Boolean = true) {
     val t = rememberTexts()
     val text = remember(p, t) { holdsStreamText(t, p.title, p.until, ZoneId.systemDefault(), p.hidden) }
-    PromptCard(
-        listOf(text),
-        stringResource(R.string.common_stop_recording_action) to onStop,
-        stringResource(R.string.common_cancel_action) to onCancel,
-        onBack = onCancel,
-        focusSecond = true,
-    )
+    if (canStop) {
+        PromptCard(
+            listOf(text),
+            stringResource(R.string.common_stop_recording_action) to onStop,
+            stringResource(R.string.common_cancel_action) to onCancel,
+            onBack = onCancel,
+            focusSecond = true,
+        )
+    } else {
+        PromptCard(listOf(text), stringResource(R.string.common_cancel_action) to onCancel, null, onBack = onCancel)
+    }
 }
 
 /** Its own window, so the screen below keeps its focus and gets it back, and keys can't reach it meanwhile. */
@@ -97,7 +117,7 @@ fun HoldsStreamDialog(p: RecordPrompt.HoldsStream, onStop: () -> Unit, onCancel:
 private fun PromptCard(
     lines: List<String>,
     primary: Pair<String, () -> Unit>,
-    secondary: Pair<String, () -> Unit>,
+    secondary: Pair<String, () -> Unit>?,
     onBack: () -> Unit,
     /** Focus starts on the secondary button, when the primary is the destructive one. */
     focusSecond: Boolean = false,
@@ -115,7 +135,9 @@ private fun PromptCard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
             Button(onClick = primary.second, modifier = if (focusSecond) Modifier else Modifier.focusRequester(focus)) { Text(primary.first) }
-            Button(onClick = secondary.second, modifier = if (focusSecond) Modifier.focusRequester(focus) else Modifier) { Text(secondary.first) }
+            if (secondary != null) {
+                Button(onClick = secondary.second, modifier = if (focusSecond) Modifier.focusRequester(focus) else Modifier) { Text(secondary.first) }
+            }
         }
     }
     RequestFocusOnOpen(focus)

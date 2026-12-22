@@ -25,6 +25,7 @@ import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.record.Mark
 import io.github.loopholetv.ui.onboarding.PillButton
+import io.github.loopholetv.ui.profile.LocalProfileKids
 import io.github.loopholetv.ui.theme.LoopholeDialog
 import io.github.loopholetv.ui.theme.Tokens
 
@@ -43,8 +44,11 @@ enum class DetailsButton(@StringRes val labelRes: Int) {
     CANCEL_SERIES(R.string.guide_details_cancel_series_action),
 }
 
-/** The four booking buttons of a future programme; each turns into its "Cancel ..." when [booked] has that booking. */
-fun detailsButtons(booked: CellBookings): List<DetailsButton> = listOf(
+/**
+ * The four booking buttons of a future programme; each turns into its "Cancel ..." when [booked] has that booking.
+ * A [kids] profile has none: it books and cancels nothing.
+ */
+fun detailsButtons(booked: CellBookings, kids: Boolean = false): List<DetailsButton> = if (kids) emptyList() else listOf(
     if (booked.reminder) DetailsButton.CANCEL_REMINDER else DetailsButton.REMIND,
     if (booked.reminderSeries) DetailsButton.CANCEL_SERIES_REMINDER else DetailsButton.REMIND_SERIES,
     if (booked.recording) DetailsButton.CANCEL_RECORDING else DetailsButton.RECORD,
@@ -81,7 +85,10 @@ fun ProgrammeDetailsDialog(
     onClose: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(booked == null) { if (booked != null || !bookable) first.tryFocus() }
+    // A Kids profile books and cancels nothing: the dialog is the details and Close.
+    val kids = LocalProfileKids.current
+    val canBook = bookable && !kids
+    LaunchedEffect(booked == null) { if (booked != null || !canBook) first.tryFocus() }
     LoopholeDialog(onDismissRequest = onClose) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -97,8 +104,8 @@ fun ProgrammeDetailsDialog(
                 style = MaterialTheme.typography.bodyMedium,
                 color = Tokens.Muted,
             )
-            if (bookable && booked != null) {
-                detailsButtons(booked).forEachIndexed { i, button ->
+            if (canBook && booked != null) {
+                detailsButtons(booked, kids).forEachIndexed { i, button ->
                     PillButton(
                         stringResource(button.labelRes),
                         selected = false,
@@ -112,7 +119,7 @@ fun ProgrammeDetailsDialog(
             }
             Button(
                 onClick = onClose,
-                modifier = Modifier.padding(top = 8.dp).then(if (bookable) Modifier else Modifier.focusRequester(first)),
+                modifier = Modifier.padding(top = 8.dp).then(if (canBook) Modifier else Modifier.focusRequester(first)),
             ) { Text(stringResource(R.string.common_close_action)) }
         }
     }

@@ -1155,4 +1155,43 @@
     <string name="multiview_leave_action">Leave Multiview</string>
     <string name="multiview_closed_for_recording">Closed for a recording</string>
     <string name="multiview_locked_closed">Locked channels were closed.</string>
+
+    <!-- Profiles -->
+    <string name="profile_picker_title">Who\'s watching?</string>
+    <string name="profile_main_name">Main</string>
+    <string name="profile_avatar_description">%1$s profile</string>
+    <string name="profile_colour_0_value">Blue</string>
+    <string name="profile_colour_1_value">Purple</string>
+    <string name="profile_colour_2_value">Pink</string>
+    <string name="profile_colour_3_value">Red</string>
+    <string name="profile_colour_4_value">Orange</string>
+    <string name="profile_colour_6_value">Green</string>
+    <string name="profile_colour_7_value">Teal</string>
+    <string name="profile_name_duplicate_value">%1$s (2)</string>
+    <string name="profile_this_profile_value">(this profile)</string>
+    <string name="profile_switch_action">Switch profile</string>
+    <string name="profile_leave_kids_prompt">Enter the PIN to leave Kids</string>
+    <string name="profile_peer_update_line">Update Loophole on %1$s to share all profiles.</string>
+    <string name="kids_settings_unavailable_message">Settings isn\'t available</string>
+    <string name="kids_no_playlist_hint">No playlist yet. Ask a grown-up to set one up.</string>
+    <string name="profile_settings_title">Profiles</string>
+    <string name="profile_add_action">Add profile</string>
+    <plurals name="profile_add_limit_value">
+        <item quantity="one">You can have up to %1$d profile</item>
+        <item quantity="other">You can have up to %1$d profiles</item>
+    </plurals>
+    <string name="profile_colour_label">Colour</string>
+    <string name="profile_kids_label">Kids</string>
+    <string name="profile_kids_hint">Watch only. No Settings or Recordings, and locked items stay hidden. Leaving needs the PIN.</string>
+    <string name="profile_kids_needs_pin_value">Needs a PIN on this TV</string>
+    <string name="profile_kids_set_pin_first_value">Set a PIN first</string>
+    <string name="profile_kids_last_nonkids_value">At least one profile must not be Kids</string>
+    <string name="profile_delete_action">Delete profile</string>
+    <string name="profile_delete_confirm">Delete %1$s? Their favourites, My list, resume points and history are removed.</string>
+    <string name="profile_first_hint">Everything you had so far is in Main. You can rename it.</string>
+    <string name="profile_name_taken_value">Another profile already has that name</string>
+    <string name="profile_name_invalid_value">That name can\'t be used</string>
+    <string name="profile_name_empty_value">Type a name</string>
+    <string name="profile_delete_unavailable_value">This profile can\'t be deleted</string>
+    <string name="profile_name_characters_value">Names can\'t contain hidden or control characters</string>
 </resources>

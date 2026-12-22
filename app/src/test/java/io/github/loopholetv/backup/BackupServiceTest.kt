@@ -155,7 +155,7 @@ class BackupServiceTest {
         runBlocking {
             tv.edits.setLocked(ChannelRef(m3u, "ch1"), true)
             tv.edits.setGroupLocked(m3u, "News", true)
-            tv.db.favouriteDao().add(ChannelRef(xtream, "7"), Instant.ofEpochMilli(10))
+            tv.db.favouriteDao().add("main", ChannelRef(xtream, "7"), Instant.ofEpochMilli(10))
             tv.lock.setPin("4321")
             tv.settings.update { it.copy(userAgent = "Source/1", playlistUpdateHours = 6, openOnBoot = false, castTvName = "Source name") }
         }

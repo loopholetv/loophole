@@ -53,6 +53,7 @@ internal class SetupTestTv(
     val server = LocalHttpServer(scope)
     val table = PeerTable(id, clock, expiryMs = Long.MAX_VALUE / 4)
     val importCalls = AtomicInteger()
+    val holds = HoldReasons()
     val imported = CopyOnWriteArrayList<SetupImportResult.Ok>()
 
     /** Replaces the real import when set. */
@@ -109,6 +110,7 @@ internal class SetupTestTv(
             availableAfterGc?.let { availableMemory = it }
         },
         noticeMs = noticeMs,
+        holds = holds,
     )
     val port: Int
 

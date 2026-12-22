@@ -23,15 +23,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.mutableStateOf
-import io.github.loopholetv.data.db.channelScopeFromArg
-import io.github.loopholetv.data.db.isChannelLocked
+import io.github.loopholetv.setup.HoldReasons
 import io.github.loopholetv.data.settings.orDefaultsOnError
 import io.github.loopholetv.i18n.wrapForLanguage
 import io.github.loopholetv.player.DisplayModeSwitcher
 import io.github.loopholetv.player.enterPictureInPicture
 import androidx.compose.runtime.remember
 import io.github.loopholetv.ui.nav.StartSlot
-import io.github.loopholetv.ui.nav.resolveStartPlayback
+import io.github.loopholetv.ui.nav.resolveStartFor
+import io.github.loopholetv.ui.nav.showsProfilePicker
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.lifecycle.Lifecycle
@@ -105,6 +105,12 @@ class MainActivity : ComponentActivity() {
         // (e.g. all playlists deleted -> onboarding -> new playlist) can't replay it.
         var startSlot = StartSlot(null)
         val fresh = savedInstanceState == null
+        // Whether "Who's watching?" comes first; known together with [hasPlaylist].
+        var pick = false
+        // Whether the profile in use is a Kids profile, known with [hasPlaylist]: it has no first-start screens.
+        var kidsAtStart = false
+        // A fresh start may turn out to need the profile page: until that is known nothing is taken from other TVs.
+        if (fresh) app.container.holds.set(HoldReasons.Reason.PICKER, true)
         lifecycleScope.launch {
             // Channel visibility must reflect the PIN being asked for again before any screen reads it.
             // A failed start-up lock throws here, so nothing is shown from stale visibility.
@@ -112,19 +118,12 @@ class MainActivity : ComponentActivity() {
             val exists = repo.playlists().first().isNotEmpty()
             // Resolve before the refresh starts so it cannot remove the channel in between;
             // never on recreation.
-            if (exists && fresh) {
-                val c = app.container
-                val s = c.settingsStore.current()
-                startSlot = StartSlot(
-                    resolveStartPlayback(
-                        s.lastChannelOnStart, c.history::latest, channelScopeFromArg(s.lastGuideScope), c.scopedChannels::contains,
-                        c.scopedChannels::resolve,
-                        isLocked = { ch ->
-                            !c.parentalLock.isUnlocked && c.db.lockDao().isChannelLocked(ch.playlistId, ch.key)
-                        },
-                    ),
-                )
-            }
+            val c = app.container
+            pick = showsProfilePicker(fresh, c.profiles.profiles.value.size, c.profiles.kidsAtExit.value)
+            kidsAtStart = c.profiles.isKids.value
+            if (fresh) c.holds.set(HoldReasons.Reason.PICKER, pick)
+            // With a choice to make, the start channel is found after it, from the chosen profile's history.
+            if (exists && fresh && !pick) startSlot = StartSlot(resolveStartFor(c, c.currentProfile()))
             if (exists) app.startupRefresher.start() else app.startupRefresher.markFilledWithoutPlaylists()
             skipped = app.container.settingsStore.settings.orDefaultsOnError().first().onboardingSkipped
             hasPlaylist.value = exists
@@ -184,9 +183,10 @@ class MainActivity : ComponentActivity() {
                         if (decided != null && session.contentAllowed) {
                             LaunchedEffect(Unit) { session.onContentComposed(SystemClock.uptimeMillis()) }
                             AppNav(
-                                rememberNavController(), startDestination(decided, skipped),
+                                rememberNavController(), startDestination(decided, skipped, pick, kidsAtStart),
                                 startPlayback = startSlot, confirmExit = settings.confirmExit,
                                 playChannel = playRequest.value, onPlayChannelHandled = { playRequest.value = null },
+                                afterPick = startDestination(decided, skipped),
                             )
                         }
                     }
@@ -221,6 +221,8 @@ class MainActivity : ComponentActivity() {
     /** Reminders show inside Loophole only while it is on screen and not in a picture-in-picture window. */
     private fun updateForeground() {
         container.uiForeground = started && !isInPictureInPictureMode
+        // A reminder kept for the profile page goes out the background way once the app is not in front.
+        if (!container.uiForeground) container.reminders.postHeldAway()
     }
 
     /** While the splash shows, a remote key skips it; that key never reaches the screen below. */
@@ -279,6 +281,13 @@ class MainActivity : ComponentActivity() {
      * gives the display back its own mode; screens restart playback on return. Picture-in-picture
      * itself only pauses the activity (and locks again, from its mode-change listener).
      */
+    override fun onDestroy() {
+        // Back out of the start page ends the activity with the page's hold on; nothing else would clear it. A
+        // recreation keeps it, for the next activity's page to decide.
+        if (isFinishing) container.holds.set(HoldReasons.Reason.PICKER, false)
+        super.onDestroy()
+    }
+
     override fun onStop() {
         super.onStop()
         started = false

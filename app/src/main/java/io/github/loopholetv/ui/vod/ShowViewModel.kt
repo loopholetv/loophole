@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.episodeNameText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -89,9 +90,13 @@ class ShowViewModel(
     private val repo: VodRepository,
     progress: VodProgressRepository,
     private val library: VodLibraryRepository,
+    /** Whose progress and My list the page shows and changes. */
+    private val profile: ProfileId,
     private val episodes: XtreamEpisodes? = null,
     /** Writes the show's own lock. */
     private val writeLocked: suspend (locked: Boolean) -> Unit = {},
+    /** Whether the profile in use is a Kids profile: it cannot change which details the title shows. */
+    private val isKids: kotlinx.coroutines.flow.StateFlow<Boolean> = MutableStateFlow(false),
 ) : ViewModel() {
     private val fetchesEpisodes = episodes != null && XtreamEpisodes.isXtreamShow(key)
 
@@ -119,9 +124,9 @@ class ShowViewModel(
         viewModelScope.launch {
             combine(
                 repo.show(playlistId, key),
-                progress.observeEpisodes(playlistId, key),
+                progress.observeEpisodes(profile, playlistId, key),
                 pick,
-                library.inMyList(TitleKind.SHOW, playlistId, key),
+                library.inMyList(profile, TitleKind.SHOW, playlistId, key),
                 combine(repo.showDetails(playlistId, key), fetch, ::Pair),
             ) { detail, progress, picked, inMyList, (tmdb, fetched) ->
                 ShowInputs(detail, progress, inMyList, tmdb, fetched.takeIf { fetchesEpisodes })
@@ -167,7 +172,7 @@ class ShowViewModel(
     /** Adds the show to My list, or removes it when it is there. */
     fun toggleMyList() {
         val inList = _ui.value?.inMyList ?: return
-        viewModelScope.launch { library.setInMyList(TitleKind.SHOW, playlistId, key, !inList) }
+        viewModelScope.launch { library.setInMyList(profile, TitleKind.SHOW, playlistId, key, !inList) }
     }
 
     /**
@@ -180,6 +185,8 @@ class ShowViewModel(
 
     /** Drops the show's TMDB match as wrong; the page goes back to the playlist's details. */
     fun rejectDetails() {
+        // The match is shared by every profile and every linked TV.
+        if (isKids.value) return
         viewModelScope.launch { repo.rejectDetails(TitleKind.SHOW, playlistId, key) }
     }
 }
@@ -300,9 +307,11 @@ private fun continueLabel(t: ContinueTarget): UiText = if (t.season != null && t
 fun showViewModelFactory(playlistId: Long, key: String): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         val c = (this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as LoopholeApp).container
+        val profile = c.currentProfile()
         ShowViewModel(
-            playlistId, key, c.vod, c.vodProgress, c.vodLibrary, c.xtreamEpisodes,
+            playlistId, key, c.vod, c.vodProgress, c.vodLibrary, profile, c.xtreamEpisodes,
             writeLocked = { locked -> c.channelEdits.setShowLocked(playlistId, key, locked) },
+            isKids = c.profiles.isKids,
         )
     }
 }

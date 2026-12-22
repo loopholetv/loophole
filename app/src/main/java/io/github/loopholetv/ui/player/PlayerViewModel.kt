@@ -137,6 +137,8 @@ class PlayerViewModel(
     private val schedule: ScheduleActions = NoSchedule,
     /** Ids of the channels recording now. */
     recordingChannels: Flow<Set<Long>> = flowOf(emptySet()),
+    /** Whether the profile in use is a Kids profile: no Record and no Settings in the quick menu. */
+    private val isKids: StateFlow<Boolean> = MutableStateFlow(false),
     /** How long the overlay, banner and catch-up bar stay up after the last input; read at each restart. */
     private val hideAfterMs: () -> Long = { OVERLAY_TIMEOUT_MS },
 ) : ViewModel() {
@@ -237,6 +239,7 @@ class PlayerViewModel(
                 pause = pauseLiveOn,
                 multiview = multiviewTileOffered(multiviewOffered, inPip, replaying = playback.mode.value is PlayMode.Archive),
                 cast = castOffered,
+                kids = isKids.value,
             )
         },
         sleepTimer = sleepTimer,
@@ -846,6 +849,8 @@ class PlayerViewModel(
 
     /** Runs a booking change for the channel playing; a failure leaves the recording as it was. */
     private fun bookRecording(change: suspend (ChannelEntity) -> Unit) {
+        // A Kids profile changes no booking; a recording already running goes on.
+        if (isKids.value) return
         val c = _ui.value?.channel ?: return
         viewModelScope.launch {
             try {

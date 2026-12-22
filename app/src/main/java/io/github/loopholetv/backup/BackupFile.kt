@@ -240,10 +240,10 @@ object BackupFile {
         return bundleVersionOutcome(r.nextLong())
     }
 
-    /** Null for a bundle version this reader takes; a newer one is [BackupRead.Newer], and no backup was written with an older one. */
+    /** Null for a bundle version this reader takes (the current one and the one before it, which has no profiles); a newer one is [BackupRead.Newer], and no backup was written with an older one. */
     private fun bundleVersionOutcome(version: Long): BackupRead? = when {
         version > SetupBundle.VERSION -> BackupRead.Newer
-        version < SetupBundle.VERSION -> BackupRead.NotBackup
+        version < SetupBundle.MIN_VERSION -> BackupRead.NotBackup
         else -> null
     }
 

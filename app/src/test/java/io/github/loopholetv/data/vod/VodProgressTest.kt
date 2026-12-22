@@ -1,6 +1,7 @@
 package io.github.loopholetv.data.vod
 
 import io.github.loopholetv.data.db.VodProgressEntity
+import io.github.loopholetv.data.profile.ProfileId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,14 +15,14 @@ class VodProgressTest {
     private val min = 60_000L
 
     private fun row(position: Long, watched: Boolean = false, at: Long = 10, duration: Long? = 100 * min, key: String = "k") =
-        VodProgressEntity(VodKind.MOVIE, 1L, key, position, duration, watched, Instant.ofEpochSecond(at))
+        VodProgressEntity("main", VodKind.MOVIE, 1L, key, position, duration, watched, Instant.ofEpochSecond(at))
 
     @Test fun underThirtySecondsNotStarted() {
-        assertNull(progressAfter(null, ref, 20_000, 100 * min, now))
+        assertNull(progressAfter(ProfileId.MAIN, null, ref, 20_000, 100 * min, now))
     }
 
     @Test fun savesPosition() {
-        val p = progressAfter(null, ref, 42 * min + 10_000, 100 * min, now)!!
+        val p = progressAfter(ProfileId.MAIN, null, ref, 42 * min + 10_000, 100 * min, now)!!
         assertEquals(42 * min + 10_000, p.positionMs)
         assertFalse(p.watched)
         assertEquals(100 * min, p.durationMs)
@@ -29,32 +30,32 @@ class VodProgressTest {
     }
 
     @Test fun ninetyPercentMarksWatched() {
-        val p = progressAfter(null, ref, 90 * min, 100 * min, now)!!
+        val p = progressAfter(ProfileId.MAIN, null, ref, 90 * min, 100 * min, now)!!
         assertTrue(p.watched)
         assertEquals(0L, p.positionMs)
         assertEquals(now, p.lastWatchedAt)
     }
 
     @Test fun rewatchKeepsWatched() {
-        val p = progressAfter(row(0, watched = true), ref, 10 * min, 100 * min, now)!!
+        val p = progressAfter(ProfileId.MAIN, row(0, watched = true), ref, 10 * min, 100 * min, now)!!
         assertTrue(p.watched)
         assertEquals(10 * min, p.positionMs)
     }
 
     @Test fun unknownDurationNeverWatched() {
-        val p = progressAfter(null, ref, 180 * min, null, now)!!
+        val p = progressAfter(ProfileId.MAIN, null, ref, 180 * min, null, now)!!
         assertFalse(p.watched)
         assertEquals(180 * min, p.positionMs)
         assertNull(p.durationMs)
     }
 
     @Test fun unknownDurationKeepsOldDuration() {
-        val p = progressAfter(row(5 * min), ref, 6 * min, null, now)!!
+        val p = progressAfter(ProfileId.MAIN, row(5 * min), ref, 6 * min, null, now)!!
         assertEquals(100 * min, p.durationMs)
     }
 
     @Test fun backingUpUnderThresholdResetsPositionButKeepsTimestamp() {
-        val p = progressAfter(row(5 * min, at = 10), ref, 10_000, 100 * min, now)!!
+        val p = progressAfter(ProfileId.MAIN, row(5 * min, at = 10), ref, 10_000, 100 * min, now)!!
         assertEquals(0L, p.positionMs)
         assertEquals(Instant.ofEpochSecond(10), p.lastWatchedAt)
     }
@@ -67,7 +68,7 @@ class VodProgressTest {
 
     private fun ep(n: Int, p: VodProgressEntity? = null) = EpisodeView("e$n", 1, n, "E$n", p)
     private fun epRow(n: Int, position: Long, watched: Boolean, at: Long) =
-        VodProgressEntity(VodKind.EPISODE, 1L, "e$n", position, null, watched, Instant.ofEpochSecond(at))
+        VodProgressEntity("main", VodKind.EPISODE, 1L, "e$n", position, null, watched, Instant.ofEpochSecond(at))
 
     @Test fun continueTargetEmpty() {
         assertNull(continueTarget(emptyList()))
@@ -104,27 +105,27 @@ class VodProgressTest {
     }
 
     @Test fun naturalEndOfUnknownLengthResetsPosition() {
-        val p = progressAfterNaturalEnd(row(40 * min, duration = null), ref, 50 * min, null, now)!!
+        val p = progressAfterNaturalEnd(ProfileId.MAIN, row(40 * min, duration = null), ref, 50 * min, null, now)!!
         assertEquals(0L, p.positionMs)
         assertFalse(p.watched)
-        assertNull(progressAfterNaturalEnd(null, ref, 50 * min, null, now))
-        assertEquals(0L, progressAfterNaturalEnd(row(40 * min), ref, 50 * min, 0L, now)!!.positionMs)
+        assertNull(progressAfterNaturalEnd(ProfileId.MAIN, null, ref, 50 * min, null, now))
+        assertEquals(0L, progressAfterNaturalEnd(ProfileId.MAIN, row(40 * min), ref, 50 * min, 0L, now)!!.positionMs)
     }
 
     @Test fun naturalEndOfUnknownLengthKeepsWatched() {
-        assertTrue(progressAfterNaturalEnd(row(40 * min, watched = true), ref, 50 * min, null, now)!!.watched)
+        assertTrue(progressAfterNaturalEnd(ProfileId.MAIN, row(40 * min, watched = true), ref, 50 * min, null, now)!!.watched)
     }
 
     @Test fun naturalEndOfKnownLengthIsUnchanged() {
         val old = row(10 * min)
-        assertEquals(progressAfter(old, ref, 20 * min, 100 * min, now), progressAfterNaturalEnd(old, ref, 20 * min, 100 * min, now))
-        assertEquals(progressAfter(old, ref, 95 * min, 100 * min, now), progressAfterNaturalEnd(old, ref, 95 * min, 100 * min, now))
+        assertEquals(progressAfter(ProfileId.MAIN, old, ref, 20 * min, 100 * min, now), progressAfterNaturalEnd(ProfileId.MAIN, old, ref, 20 * min, 100 * min, now))
+        assertEquals(progressAfter(ProfileId.MAIN, old, ref, 95 * min, 100 * min, now), progressAfterNaturalEnd(ProfileId.MAIN, old, ref, 95 * min, 100 * min, now))
     }
 
     private fun sep(season: Int?, episode: Int?, p: VodProgressEntity? = null) =
         EpisodeView("s${season}e$episode", season, episode, "N", p)
     private fun sepRow(position: Long, watched: Boolean, at: Long, key: String) =
-        VodProgressEntity(VodKind.EPISODE, 1L, key, position, 40 * min, watched, Instant.ofEpochSecond(at))
+        VodProgressEntity("main", VodKind.EPISODE, 1L, key, position, 40 * min, watched, Instant.ofEpochSecond(at))
 
     @Test fun continueRowTargetNullWithoutHistory() {
         assertNull(continueRowTarget(listOf(ep(1), ep(2))))

@@ -5,13 +5,18 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import io.github.loopholetv.sync.MarkKey
 import io.github.loopholetv.sync.MarkMerge
 import io.github.loopholetv.sync.SyncKind
+import io.github.loopholetv.sync.key
 
 @Dao
 abstract class SyncMarkDao {
-    @Query("SELECT * FROM sync_marks WHERE kind = :kind AND tag = :tag AND itemKey = :itemKey")
-    abstract suspend fun get(kind: SyncKind, tag: String, itemKey: String): SyncMarkEntity?
+    @Query("SELECT * FROM sync_marks WHERE kind = :kind AND profileId = :profileId AND tag = :tag AND itemKey = :itemKey")
+    protected abstract suspend fun row(kind: SyncKind, profileId: String, tag: String, itemKey: String): SyncMarkEntity?
+
+    /** The mark for exactly this item and profile. */
+    open suspend fun get(key: MarkKey): SyncMarkEntity? = row(key.kind, key.profileId, key.tag, key.itemKey)
 
     @Upsert protected abstract suspend fun upsertRow(m: SyncMarkEntity)
 
@@ -32,7 +37,7 @@ abstract class SyncMarkDao {
     @Transaction
     open suspend fun putIfNewer(m: SyncMarkEntity, nowMs: Long): Boolean {
         if (!MarkMerge.admissible(m, nowMs)) return false
-        if (!MarkMerge.wins(m, get(m.kind, m.tag, m.itemKey))) return false
+        if (!MarkMerge.wins(m, get(m.key()))) return false
         put(m)
         return true
     }
@@ -51,11 +56,18 @@ abstract class SyncMarkDao {
     @Query(
         """UPDATE sync_marks SET name = COALESCE(name, :name), `group` = COALESCE(`group`, :group),
            guideId = COALESCE(guideId, :guideId), year = COALESCE(year, :year)
-           WHERE kind = :kind AND tag = :tag AND itemKey = :itemKey AND present = 1
+           WHERE kind = :kind AND profileId = :profileId AND tag = :tag AND itemKey = :itemKey AND present = 1
            AND ((name IS NULL AND :name IS NOT NULL) OR (`group` IS NULL AND :group IS NOT NULL)
                 OR (guideId IS NULL AND :guideId IS NOT NULL) OR (year IS NULL AND :year IS NOT NULL))""",
     )
-    abstract suspend fun fillHints(kind: SyncKind, tag: String, itemKey: String, name: String?, group: String?, guideId: String?, year: Int?)
+    protected abstract suspend fun fillHintsRow(
+        kind: SyncKind, profileId: String, tag: String, itemKey: String,
+        name: String?, group: String?, guideId: String?, year: Int?,
+    )
+
+    /** Fills the hints of the one mark [key] names; a different profile's mark for the same item is left alone. */
+    open suspend fun fillHints(key: MarkKey, name: String?, group: String?, guideId: String?, year: Int?) =
+        fillHintsRow(key.kind, key.profileId, key.tag, key.itemKey, name, group, guideId, year)
 
     @Query("SELECT MAX(stamp) FROM sync_marks")
     abstract suspend fun maxStamp(): Long?
@@ -72,6 +84,21 @@ abstract class SyncMarkDao {
 
     @Query("SELECT COUNT(*) FROM sync_marks")
     abstract suspend fun count(): Int
+
+    /** Every mark held for [profileId], waiting ones included, in arrival order. */
+    @Query("SELECT * FROM sync_marks WHERE profileId = :profileId ORDER BY seq")
+    abstract suspend fun marksOf(profileId: String): List<SyncMarkEntity>
+
+    /**
+     * Forgets the marks held for [profileId]. The row with the highest arrival sequence stays even then, so
+     * sequences are never reused and a peer's cursor stays valid; it names a profile that no longer exists here, so
+     * it is dropped wherever it goes.
+     */
+    @Query(
+        "DELETE FROM sync_marks WHERE profileId = :profileId " +
+            "AND seq < (SELECT MAX(seq) FROM sync_marks)",
+    )
+    abstract suspend fun deleteMarksOf(profileId: String): Int
 
     /** Every present mark, in arrival order. */
     @Query("SELECT * FROM sync_marks WHERE present = 1 ORDER BY seq")
@@ -90,6 +117,11 @@ abstract class SyncMarkDao {
     abstract fun unresolvedCount(): Flow<Int>
 
     /** Ends the waiting of one mark once it was applied. Its stamp and arrival number are left alone. */
-    @Query("UPDATE sync_marks SET unresolved = 0 WHERE kind = :kind AND tag = :tag AND itemKey = :itemKey AND unresolved = 1")
-    abstract suspend fun settle(kind: SyncKind, tag: String, itemKey: String)
+    @Query(
+        "UPDATE sync_marks SET unresolved = 0 WHERE kind = :kind AND profileId = :profileId AND tag = :tag " +
+            "AND itemKey = :itemKey AND unresolved = 1",
+    )
+    protected abstract suspend fun settleRow(kind: SyncKind, profileId: String, tag: String, itemKey: String)
+
+    open suspend fun settle(key: MarkKey) = settleRow(key.kind, key.profileId, key.tag, key.itemKey)
 }

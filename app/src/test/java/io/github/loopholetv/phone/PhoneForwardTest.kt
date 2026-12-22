@@ -378,6 +378,7 @@ class PhoneForwardTest {
         val refused = listOf(
             "backup/restore", "backup", "BACKUP/restore", "forget", "pair", "link", "link/start", "linkage", "tv/tv-c/echo", "tv",
             "%62ackup/restore", "%2562ackup/restore", "echo/../backup/restore", "/backup/restore", "backup%2Frestore", "echo//x",
+            "parental/forgot", "parental", "PARENTAL/forgot", "%70arental/forgot",
         )
         for (rest in refused) {
             val (code, body) = a.post("/api/tv/tv-b/$rest")
@@ -386,7 +387,7 @@ class PhoneForwardTest {
         }
         assertTrue(seen.isEmpty())
         // The other TV refuses them by itself, on the hand-made path that skips the first hop.
-        for (rest in listOf("backup/restore", "forget", "pair", "link", "tv/tv-c/echo", "%62ackup/restore")) {
+        for (rest in listOf("backup/restore", "forget", "pair", "link", "tv/tv-c/echo", "%62ackup/restore", "parental/forgot")) {
             val (status, body) = fwd(rest, method = "POST")!!
             assertEquals("target hop $rest", 403, status)
             assertEquals("""{"error":"not_forwarded"}""", body)

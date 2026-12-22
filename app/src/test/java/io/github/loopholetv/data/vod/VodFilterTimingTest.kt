@@ -10,6 +10,7 @@ import io.github.loopholetv.data.db.VodMatchEntity
 import io.github.loopholetv.data.db.addPlaylist
 import io.github.loopholetv.data.db.filterQuery
 import io.github.loopholetv.data.db.inMemoryDb
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.tmdb.TmdbKind
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertTrue
@@ -70,8 +71,8 @@ class VodFilterTimingTest {
             "genre + 7+" to VodFilter(genres = setOf(18), rating = RatingMin.SEVEN, sort = VodSort.YEAR),
         )
         for ((name, f) in cases) {
-            val page = filterQuery(TitleKind.FILM, f).sql
-            val count = filterQuery(TitleKind.FILM, f, countOnly = true).sql
+            val page = filterQuery(ProfileId.MAIN, TitleKind.FILM, f).sql
+            val count = filterQuery(ProfileId.MAIN, TitleKind.FILM, f, countOnly = true).sql
             val first = db.ms("$page LIMIT 72 OFFSET 0")
             val offset = db.ms("$page LIMIT 24 OFFSET 5000")
             val bar = db.ms(count)

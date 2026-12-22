@@ -313,12 +313,15 @@ abstract class ChannelDao {
      * `\` in it match themselves. Locked channels and channels of locked groups are always left out,
      * whether or not the PIN is entered on the TV.
      */
-    suspend fun phoneChannels(playlistId: Long, group: String?, query: String?, limit: Int, offset: Int): List<PhoneChannelRow> =
-        phoneChannelPage(playlistId, group, query?.let { "%" + likeEscaped(it) + "%" }, limit, offset)
+    suspend fun phoneChannels(
+        profileId: String, playlistId: Long, group: String?, query: String?, limit: Int, offset: Int,
+    ): List<PhoneChannelRow> =
+        phoneChannelPage(profileId, playlistId, group, query?.let { "%" + likeEscaped(it) + "%" }, limit, offset)
 
     @Query(
         """SELECT c.*, COALESCE(cp.hidden, 0) AS hidden, cp.customName AS prefName,
-                  EXISTS(SELECT 1 FROM favourites f WHERE f.playlistId = c.playlistId AND f.channelKey = c.`key`) AS favourite
+                  EXISTS(SELECT 1 FROM favourites f WHERE f.profileId = :profileId AND f.playlistId = c.playlistId
+                         AND f.channelKey = c.`key`) AS favourite
            FROM channels c
            LEFT JOIN channel_prefs cp ON cp.playlistId = c.playlistId AND cp.channelKey = c.`key`
            LEFT JOIN group_prefs gp ON gp.playlistId = c.playlistId AND gp.groupTitle = c.groupTitle
@@ -330,7 +333,7 @@ abstract class ChannelDao {
            LIMIT :limit OFFSET :offset""",
     )
     protected abstract suspend fun phoneChannelPage(
-        playlistId: Long, group: String?, pattern: String?, limit: Int, offset: Int,
+        profileId: String, playlistId: Long, group: String?, pattern: String?, limit: Int, offset: Int,
     ): List<PhoneChannelRow>
 
     /**
@@ -546,10 +549,15 @@ abstract class SetupDao {
     @Query("SELECT * FROM show_prefs WHERE locked = 1 ORDER BY playlistId, showKey")
     abstract suspend fun lockedShowPrefs(): List<ShowPrefsEntity>
 
-    /** In the user's order. */
-    @Query("SELECT * FROM favourites ORDER BY position")
+    /** The live profiles, oldest first. */
+    @Query("SELECT * FROM profiles WHERE deleted = 0 ORDER BY createdAt, id")
+    abstract suspend fun liveProfiles(): List<ProfileEntity>
+
+    /** Every profile's favourites, each in the user's order. */
+    @Query("SELECT * FROM favourites ORDER BY profileId, position")
     abstract suspend fun favourites(): List<FavouriteEntity>
 
+    /** Every profile's history, newest first. */
     @Query("SELECT * FROM history ORDER BY watchedAt DESC")
     abstract suspend fun history(): List<HistoryEntity>
 

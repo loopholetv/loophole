@@ -10,6 +10,7 @@ import io.github.loopholetv.data.db.channel
 import io.github.loopholetv.data.db.inMemoryDb
 import io.github.loopholetv.data.db.insertChannels
 import io.github.loopholetv.data.db.loadAll
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.repo.FavouritesRepository
 import io.github.loopholetv.data.repo.HistoryRepository
@@ -45,14 +46,14 @@ class DaoPickerSourceTest {
 
     @After fun tearDown() = db.close()
 
-    private fun source() = DaoPickerSource(db, ScopedChannels(db.channelDao(), db.favouriteDao()), HistoryRepository(db))
+    private fun source() = DaoPickerSource(db, ScopedChannels(db.channelDao(), db.favouriteDao()), HistoryRepository(db), ProfileId.MAIN)
 
     @Test fun lockedChannelsAndGroupsAreHiddenWhileLocked() = runTest {
         val source = source()
         val favourites = FavouritesRepository(db)
-        for (c in byKey.values) favourites.toggle(c)
+        for (c in byKey.values) favourites.toggle(ProfileId.MAIN, c)
         val history = HistoryRepository(db)
-        for (c in byKey.values) history.record(c)
+        for (c in byKey.values) history.record(ProfileId.MAIN, c)
 
         assertEquals(listOf("open"), source.channels(ChannelScope.All).loadAll().map { it.key })
         assertEquals(listOf("open"), source.channels(ChannelScope.Favourites).loadAll().map { it.key })

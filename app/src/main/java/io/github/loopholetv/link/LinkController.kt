@@ -7,6 +7,7 @@ import io.github.loopholetv.cast.PeerTable
 import io.github.loopholetv.cast.net.LocalHttpServer
 import io.github.loopholetv.cast.net.isLocalPeer
 import io.github.loopholetv.i18n.UiText
+import io.github.loopholetv.setup.HoldReasons
 import java.net.InetAddress
 import java.security.SecureRandom
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -107,6 +108,7 @@ class LinkController(
     /** How much longer than the request the TV that types the code waits. */
     private val senderGraceMs: Long = SENDER_GRACE_MS,
     newCode: () -> String = LinkRequest::newCode,
+    holds: HoldReasons = HoldReasons(),
 ) : LinkView {
     private val client = LinkCeremonyClient(http)
     private val listener = HostListener()
@@ -123,6 +125,7 @@ class LinkController(
         listener = listener,
         lifetimeMs = lifetimeMs,
         newCode = newCode,
+        holds = holds,
     )
     private val lock get() = host.lock
 
@@ -174,7 +177,7 @@ class LinkController(
         if (host.current() != null) return
         val mine = store.group.value?.let { groupTag(it.id) }
         if (mine != null && peer.grp == mine) return
-        if (peer.sync < CastAnnounce.SYNC_VERSION) {
+        if (peer.sync < CastAnnounce.MIN_LINK_SYNC) {
             _state.value = LinkState.Failed(LinkFailure.OLDER_VERSION)
             return
         }

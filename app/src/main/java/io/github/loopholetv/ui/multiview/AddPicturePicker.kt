@@ -129,7 +129,7 @@ fun AddPicturePicker(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(ui.title.resolve(), style = MaterialTheme.typography.headlineSmall.byContent(), color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        TabsRow(ui.tab, tabFocus, colors, onSelect = vm::select)
+        TabsRow(ui.tab, ui.tabs, tabFocus, colors, onSelect = vm::select)
         ui.notice?.let {
             Text(it.resolve(), style = MaterialTheme.typography.bodyMedium.byContent(), color = colors.muted)
         }
@@ -177,12 +177,13 @@ private fun PickerTab.label(): Int = when (this) {
 @Composable
 private fun TabsRow(
     selected: PickerTab,
+    tabs: List<PickerTab>,
     requesters: Map<PickerTab, FocusRequester>,
     colors: LoopholeColors,
     onSelect: (PickerTab) -> Unit,
 ) {
     Row(Modifier.focusRestorer(requesters.getValue(selected)).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (tab in PickerTab.entries) {
+        for (tab in tabs) {
             val interaction = remember { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
             Text(

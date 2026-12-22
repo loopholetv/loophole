@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.search
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ProgrammeEntity
@@ -39,13 +40,14 @@ class SearchViewModelTest {
     private var filmRows: suspend (String) -> List<FilmCard> = { emptyList() }
     private var showRows: suspend (String) -> List<ShowCard> = { emptyList() }
 
-    private fun vm() = main.keep(SearchViewModel(
+    private fun vm(profile: ProfileId = ProfileId.MAIN) = main.keep(SearchViewModel(
         searchFilms = { p -> filmRows(p) },
         searchShows = { p -> showRows(p) },
         searchChannels = { p -> channelCalls += p; channelRows(p) },
         searchProgrammes = { p, t -> programmeCalls += p to t; programmeRows(p) },
-        myListKeysOf = { kind -> myListFlows.getValue(kind) },
-        saveMyList = { kind, p, k, inList -> saved.add(listOf(kind, p, k, inList)) },
+        profile = profile,
+        myListKeysOf = { who, kind -> keysAsked += who; myListFlows.getValue(kind) },
+        saveMyList = { who, kind, p, k, inList -> saved.add(listOf(kind, p, k, inList)); savedFor += who },
         clock = { now },
         io = dispatcher,
         unlocked = unlocked,
@@ -58,6 +60,8 @@ class SearchViewModelTest {
         TitleKind.SHOW to MutableStateFlow(emptySet<KeyRef>()),
     )
     private val saved = mutableListOf<List<Any>>()
+    private val savedFor = mutableListOf<ProfileId>()
+    private val keysAsked = mutableListOf<ProfileId>()
 
     private fun channel(id: Long, name: String) = ChannelEntity(
         id = id, playlistId = 1, key = "k$id", number = id.toInt(), name = name, streamUrl = "http://x/$id",
@@ -253,6 +257,17 @@ class SearchViewModelTest {
         assertFalse(later.isOnNow(now))
         assertTrue(later.copy(shiftMinutes = -45).isOnNow(now)) // 19:45–20:15
         assertFalse(later.copy(shiftMinutes = -60).isOnNow(now)) // 19:30–20:00: the stop is exclusive
+    }
+
+    @Test fun myListToggleWritesTheScreensProfile() = runTest(dispatcher) {
+        val other = ProfileId.parse("0123456789abcdef")!!
+        val vm = vm(other)
+        vm.myListKeys.value
+        advanceUntilIdle()
+        vm.setInMyList(TitleKind.FILM, 1, "f1", true)
+        advanceUntilIdle()
+        assertEquals(listOf(other), savedFor)
+        assertEquals("the My list keys are read for the same profile", setOf(other), keysAsked.toSet())
     }
 
     @Test fun searchLongPressOffersMyList() = runTest(dispatcher) {

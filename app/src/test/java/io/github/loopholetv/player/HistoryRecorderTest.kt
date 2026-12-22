@@ -1,5 +1,6 @@
 package io.github.loopholetv.player
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.UiText
 import io.github.loopholetv.data.db.ChannelEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,8 +26,12 @@ class HistoryRecorderTest {
     private val state = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
     private val recorded = mutableListOf<Long>()
 
-    private fun TestScope.recorder(record: suspend (ChannelEntity) -> Unit = { recorded += it.id }): HistoryRecorder {
-        val r = HistoryRecorder(state, { id -> channel(id) }, record, clock = { testScheduler.currentTime })
+    private fun TestScope.recorder(
+        profile: () -> ProfileId = { ProfileId.MAIN },
+        channelById: suspend (Long) -> ChannelEntity? = { id -> channel(id) },
+        record: suspend (ProfileId, ChannelEntity) -> Unit = { _, c -> recorded += c.id },
+    ): HistoryRecorder {
+        val r = HistoryRecorder(state, channelById, record, profile, clock = { testScheduler.currentTime })
         assertNotNull(r.start(backgroundScope))
         runCurrent()
         return r
@@ -115,11 +120,45 @@ class HistoryRecorderTest {
 
     @Test fun recordFailureIsSwallowed() = runTest {
         var calls = 0
-        recorder(record = { calls++; error("disk full") })
+        recorder(record = { _, _ -> calls++; error("disk full") })
         emit(playing(1))
         wait(10_000)
         emit(playing(2))
         wait(10_000)
         assertEquals("keeps recording after a failure", 2, calls)
+    }
+
+    @Test fun aSaveInFlightAcrossASwitchLandsOnTheProfileThatWatched() = runTest {
+        val active = MutableStateFlow(ProfileId.MAIN)
+        val other = ProfileId.parse("0123456789abcdef")!!
+        val rows = mutableListOf<Pair<ProfileId, Long>>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        recorder(
+            profile = { active.value },
+            channelById = { id -> gate.await(); channel(id) },
+            record = { p, c -> rows += p to c.id },
+        )
+        emit(playing(1))
+        wait(HISTORY_MIN_PLAY_MS)
+        // The save is past its delay and waiting for the channel row when the profile changes.
+        active.value = other
+        emit(PlaybackState.Idle)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(ProfileId.MAIN to 1L), rows)
+    }
+
+    @Test fun aViewingBeganAfterASwitchIsRecordedForTheNewProfile() = runTest {
+        val active = MutableStateFlow(ProfileId.MAIN)
+        val other = ProfileId.parse("0123456789abcdef")!!
+        val rows = mutableListOf<Pair<ProfileId, Long>>()
+        recorder(profile = { active.value }, record = { p, c -> rows += p to c.id })
+        emit(playing(1))
+        wait(HISTORY_MIN_PLAY_MS)
+        active.value = other
+        emit(PlaybackState.Idle)
+        emit(playing(2))
+        wait(HISTORY_MIN_PLAY_MS)
+        assertEquals(listOf(ProfileId.MAIN to 1L, other to 2L), rows)
     }
 }

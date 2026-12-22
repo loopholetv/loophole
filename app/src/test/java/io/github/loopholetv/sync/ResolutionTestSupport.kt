@@ -33,6 +33,6 @@ internal fun mark(
     stampMs: Long = 1_699_000_000_000L,
     node: String = "tv-b",
 ) = SyncMarkEntity(
-    kind = kind, tag = tag, itemKey = key, present = present, stamp = stampAt(stampMs), stampNode = node,
+    kind = kind, profileId = "main", tag = tag, itemKey = key, present = present, stamp = stampAt(stampMs), stampNode = node,
     name = name, group = group, guideId = guide, year = year,
 )

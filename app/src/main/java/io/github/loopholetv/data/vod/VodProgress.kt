@@ -1,6 +1,7 @@
 package io.github.loopholetv.data.vod
 
 import io.github.loopholetv.data.db.VodProgressEntity
+import io.github.loopholetv.data.profile.ProfileId
 import java.time.Instant
 
 /**
@@ -9,6 +10,7 @@ import java.time.Instant
  * known duration marks the item watched and resets the position; watched stays set on a rewatch.
  */
 fun progressAfter(
+    profile: ProfileId,
     old: VodProgressEntity?,
     ref: VodRef,
     positionMs: Long,
@@ -20,6 +22,7 @@ fun progressAfter(
     val pos = if (reachedEnd || positionMs < NOT_STARTED_MS) 0L else positionMs
     if (old == null && !watched && pos == 0L) return null
     return VodProgressEntity(
+        profileId = profile.value,
         kind = ref.kind,
         playlistId = ref.playlistId,
         key = ref.key,
@@ -36,13 +39,14 @@ fun progressAfter(
  * resuming at the very end; a known duration behaves exactly as [progressAfter].
  */
 fun progressAfterNaturalEnd(
+    profile: ProfileId,
     old: VodProgressEntity?,
     ref: VodRef,
     positionMs: Long,
     durationMs: Long?,
     now: Instant,
 ): VodProgressEntity? {
-    if (durationMs != null && durationMs > 0) return progressAfter(old, ref, positionMs, durationMs, now)
+    if (durationMs != null && durationMs > 0) return progressAfter(profile, old, ref, positionMs, durationMs, now)
     return old?.copy(positionMs = 0L)
 }
 

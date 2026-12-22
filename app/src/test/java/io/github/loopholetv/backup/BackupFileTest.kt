@@ -3,8 +3,10 @@ package io.github.loopholetv.backup
 import com.squareup.moshi.JsonReader
 import io.github.loopholetv.data.db.PlaylistType
 import io.github.loopholetv.setup.SetupBundle
+import io.github.loopholetv.setup.SetupFavourite
 import io.github.loopholetv.setup.SetupFile
 import io.github.loopholetv.setup.SetupPlaylist
+import io.github.loopholetv.setup.SetupProfile
 import io.github.loopholetv.setup.sampleBundle
 import okio.Buffer
 import org.junit.Assert.assertEquals
@@ -77,7 +79,7 @@ class BackupFileTest {
         }
         assertEquals(listOf("format", "version", "createdAt", "tvName", "bundle"), keys)
         assertTrue(json, json.startsWith("{\"format\":\"loophole-backup\",\"version\":1,\"createdAt\":\"$createdText\","))
-        assertTrue(json.contains("\"tvName\":\"$tvName\",\"bundle\":{\"version\":2,"))
+        assertTrue(json.contains("\"tvName\":\"$tvName\",\"bundle\":{\"version\":3,"))
     }
 
     @Test
@@ -148,7 +150,7 @@ class BackupFileTest {
     @Test
     fun newerBundleVersionIsNewer() {
         val json = String(backup(), Charsets.UTF_8)
-        val newer = json.replace("\"bundle\":{\"version\":2,", "\"bundle\":{\"version\":3,").toByteArray()
+        val newer = json.replace("\"bundle\":{\"version\":3,", "\"bundle\":{\"version\":4,").toByteArray()
         assertEquals(BackupRead.Newer, read(newer))
         assertEquals(BackupRead.Newer, read(encrypt(newer), password))
         assertEquals(BackupRead.Newer, inspect(newer))
@@ -160,10 +162,44 @@ class BackupFileTest {
     @Test
     fun bundleVersion1IsNotABackup() {
         val json = String(backup(), Charsets.UTF_8)
-        val older = json.replace("\"bundle\":{\"version\":2,", "\"bundle\":{\"version\":1,").toByteArray()
+        val older = json.replace("\"bundle\":{\"version\":3,", "\"bundle\":{\"version\":1,").toByteArray()
         assertEquals(BackupRead.NotBackup, read(older))
         assertEquals(BackupRead.NotBackup, inspect(older))
         assertEquals(0, staged)
+    }
+
+    @Test
+    fun aVersionAboveThreeReadsAsNewer() {
+        val json = String(backup(), Charsets.UTF_8)
+        val newer = json.replace("\"bundle\":{\"version\":3,", "\"bundle\":{\"version\":4,").toByteArray()
+        assertEquals(BackupRead.Newer, read(newer))
+        assertEquals(BackupRead.Newer, inspect(newer))
+    }
+
+    @Test
+    fun aVersionBelowTwoReadsAsNotABackup() {
+        val json = String(backup(), Charsets.UTF_8)
+        val older = json.replace("\"bundle\":{\"version\":3,", "\"bundle\":{\"version\":1,").toByteArray()
+        assertEquals(BackupRead.NotBackup, read(older))
+        assertEquals(BackupRead.NotBackup, inspect(older))
+    }
+
+    @Test
+    fun aVersion2BundleInsideABackupStillReads() {
+        val json = String(backup(), Charsets.UTF_8)
+        val v2 = json.replace("\"bundle\":{\"version\":3,", "\"bundle\":{\"version\":2,")
+            .replace(",\"profile\":\"main\"", "").replace(",\"profiles\":[]", "").toByteArray()
+        assertTrue(read(v2) is BackupRead.Contents)
+        assertTrue(inspect(v2) is BackupRead.Info)
+    }
+
+    @Test
+    fun aVersion3BackupCarriesTheProfilesAndTheirFavourites() {
+        val bundle = sampleBundle().copy(
+            profiles = listOf(SetupProfile("main", null, 0, false), SetupProfile("0123456789abcdef", "Ann", 2, true)),
+            favourites = listOf(SetupFavourite(1, "42", 1_000, "0123456789abcdef"), SetupFavourite(0, "k", 2_000, "main")),
+        )
+        assertEquals(bundle, (read(backup(bundle)) as BackupRead.Contents).bundle)
     }
 
     @Test
@@ -176,7 +212,7 @@ class BackupFileTest {
         val expected = BackupInfo(Instant.parse(createdText), tvName, encrypted = false)
         assertEquals(BackupRead.Info(expected), inspect(bundleFirst.toByteArray()))
         assertEquals(sampleBundle(), (read(bundleFirst.toByteArray()) as BackupRead.Contents).bundle)
-        val newer = bundleFirst.replace("\"bundle\":{\"version\":2,", "\"bundle\":{\"version\":3,")
+        val newer = bundleFirst.replace("\"bundle\":{\"version\":3,", "\"bundle\":{\"version\":4,")
         assertEquals(BackupRead.Newer, inspect(newer.toByteArray()))
         val noVersion = "$head\"bundle\":{\"fromName\":\"x\"},$info}"
         assertEquals(BackupRead.NotBackup, inspect(noVersion.toByteArray()))

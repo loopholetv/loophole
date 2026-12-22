@@ -57,6 +57,7 @@ import io.github.loopholetv.ui.common.okPress
 import io.github.loopholetv.ui.onboarding.PillButton
 import io.github.loopholetv.ui.parental.LocalLockMarks
 import io.github.loopholetv.ui.parental.LocalPinPrompter
+import io.github.loopholetv.ui.profile.LocalProfileKids
 import io.github.loopholetv.ui.theme.Tokens
 
 /** The back-stack entry state where the player leaves the key of the episode it played last. */
@@ -96,6 +97,8 @@ fun ShowScreen(
     CloseWhenGone(present = ui != null, loaded = loaded, onBack = onBack)
     val marks = LocalLockMarks.current
     val prompter = LocalPinPrompter.current
+    // A Kids profile locks nothing: the lock is a house-level write.
+    val kids = LocalProfileKids.current
     ui?.let { show ->
         ShowContent(
             show,
@@ -103,9 +106,9 @@ fun ShowScreen(
             onToggleMyList = vm::toggleMyList,
             onWrongDetails = vm::rejectDetails,
             onRetryEpisodes = vm::retryEpisodes,
-            offerLock = marks.unlocked,
+            offerLock = lockPillOffered(marks.unlocked, kids),
             locked = marks.show(playlistId, key),
-            onToggleLock = { vm.setLocked(!marks.show(playlistId, key), prompter::ensurePinThen) },
+            onToggleLock = { if (!kids) vm.setLocked(!marks.show(playlistId, key), prompter::ensurePinThen) },
             restoreEpisodeKey = lastEpisode,
             onEpisodeUsed = { used ->
                 lastEpisode = used
@@ -222,7 +225,7 @@ internal fun ShowContent(
                             onClick = onToggleMyList,
                         )
                         if (offerLock) PillButton(label = showLockLabel(locked).resolve(), selected = false, onClick = onToggleLock)
-                        if (ui.details?.fromTmdb == true) {
+                        if (ui.details?.fromTmdb == true && !LocalProfileKids.current) {
                             // The button goes away with the details, so focus moves first to Continue, else the
                             // season tab, else the first episode, else My list.
                             WrongDetailsButton {

@@ -9,6 +9,7 @@ import io.github.loopholetv.data.db.ChannelScope
 import io.github.loopholetv.data.db.ProgrammeEntity
 import io.github.loopholetv.data.db.label
 import io.github.loopholetv.data.catchup.catchup
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.ScopedChannels
 import io.github.loopholetv.player.catchup.ProgrammeLookup
 import io.github.loopholetv.player.catchup.ProgrammeSpan
@@ -72,14 +73,20 @@ interface PlayerChannels {
     suspend fun label(scope: ChannelScope): UiText = scope.label()
 }
 
-internal class DaoPlayerChannels(private val dao: ChannelDao, private val scoped: ScopedChannels) : PlayerChannels {
+internal class DaoPlayerChannels(
+    private val dao: ChannelDao,
+    private val scoped: ScopedChannels,
+    /** Whose favourites the Favourites scope lists. */
+    private val profile: ProfileId,
+) : PlayerChannels {
     override suspend fun byId(id: Long) = dao.byId(id)
     override suspend fun byNumber(n: Int) = dao.byNumber(n)
     override suspend fun byRef(ref: ChannelRef) = dao.byKey(ref.playlistId, ref.key)
     override suspend fun neighbour(current: ChannelEntity, scope: ChannelScope, direction: Int) =
-        scoped.neighbour(current, scope, direction)
-    override suspend fun around(current: ChannelEntity, scope: ChannelScope, each: Int) = scoped.around(current, scope, each)
-    override suspend fun contains(channel: ChannelEntity, scope: ChannelScope) = scoped.contains(channel, scope)
+        scoped.neighbour(profile, current, scope, direction)
+    override suspend fun around(current: ChannelEntity, scope: ChannelScope, each: Int) =
+        scoped.around(profile, current, scope, each)
+    override suspend fun contains(channel: ChannelEntity, scope: ChannelScope) = scoped.contains(profile, channel, scope)
     override suspend fun label(scope: ChannelScope) = scoped.label(scope)
 }
 

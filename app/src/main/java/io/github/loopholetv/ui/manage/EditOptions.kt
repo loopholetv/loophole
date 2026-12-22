@@ -22,6 +22,7 @@ import io.github.loopholetv.i18n.rememberTexts
 import io.github.loopholetv.player.ExternalPlayers
 import io.github.loopholetv.ui.common.ChannelOption
 import io.github.loopholetv.ui.parental.LocalPinPrompter
+import io.github.loopholetv.ui.profile.LocalProfileKids
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +75,8 @@ sealed interface ChannelEdit {
  * offers "Hide channel". The guide and player pass false. "Move" only when [canMove]. [playback]
  * is the channel's observed playback overrides, shown in the decoder and external player rows.
  * The lock row follows the hide row: "Unlock channel" when [locked], else "Lock channel", and only
- * when [lockAvailable] (no PIN, or the PIN is entered).
+ * when [lockAvailable] (no PIN, or the PIN is entered). A [kids] profile gets none of these rows: every one is a
+ * write that every profile and every linked TV would see.
  */
 fun channelEditOptions(
     texts: Texts,
@@ -84,8 +86,10 @@ fun channelEditOptions(
     playback: ChannelPlaybackPrefs = ChannelPlaybackPrefs.NONE,
     locked: Boolean = false,
     lockAvailable: Boolean = false,
+    kids: Boolean = false,
     onPick: (ChannelEdit) -> Unit,
 ): List<ChannelOption> = buildList {
+    if (kids) return@buildList
     fun add(label: Int, edit: ChannelEdit, vararg args: Any) = add(ChannelOption(texts.get(label, *args)) { onPick(edit) })
     if (hidden) add(R.string.manage_show_channel_action, ChannelEdit.Show) else add(R.string.manage_hide_channel_action, ChannelEdit.Hide)
     if (lockAvailable) {
@@ -114,15 +118,17 @@ sealed interface GroupEdit {
     data object Sort : GroupEdit
 }
 
-/** A group's options; the lock row follows the hide row, as in [channelEditOptions]. */
+/** A group's options; the lock row follows the hide row, as in [channelEditOptions], and a [kids] profile gets none. */
 fun groupEditOptions(
     texts: Texts,
     hidden: Boolean,
     sort: GroupSort,
     locked: Boolean = false,
     lockAvailable: Boolean = false,
+    kids: Boolean = false,
     onPick: (GroupEdit) -> Unit,
 ): List<ChannelOption> = buildList {
+    if (kids) return@buildList
     fun add(label: Int, edit: GroupEdit, vararg args: Any) = add(ChannelOption(texts.get(label, *args)) { onPick(edit) })
     if (hidden) add(R.string.manage_show_group_action, GroupEdit.Show) else add(R.string.manage_hide_group_action, GroupEdit.Hide)
     if (lockAvailable) {
@@ -328,6 +334,11 @@ internal fun ChannelEditHost(
     onDone: () -> Unit,
 ) {
     val t = rememberTexts()
+    // Every channel edit is a house-level write: a Kids profile carries out none and closes at once.
+    if (LocalProfileKids.current) {
+        if (edit != null) LaunchedEffect(edit) { onDone() }
+        return
+    }
     if (!playbackEditReady(edit, playback)) return
     val saved = playback ?: ChannelPlaybackPrefs.NONE
     val prompter = if (edit == ChannelEdit.Lock || edit == ChannelEdit.Unlock) LocalPinPrompter.current else null
@@ -423,6 +434,11 @@ internal fun GroupEditHost(
     onDone: () -> Unit,
 ) {
     val t = rememberTexts()
+    // Every group edit is a house-level write: a Kids profile carries out none and closes at once.
+    if (LocalProfileKids.current) {
+        if (edit != null) LaunchedEffect(edit) { onDone() }
+        return
+    }
     val prompter = if (edit == GroupEdit.Lock || edit == GroupEdit.Unlock) LocalPinPrompter.current else null
     val ensurePin: suspend () -> Boolean = { prompter?.ensurePinThen() ?: false }
     when (edit) {

@@ -320,7 +320,7 @@ class PlaybackManagerVodTest {
         val recorded = mutableListOf<Long>()
         // As the channel table: only stored channels are found.
         val stored = mapOf(1L to channel(1))
-        val recorder = HistoryRecorder(state, { stored[it] }, { recorded += it.id }, clock = { testScheduler.currentTime })
+        val recorder = HistoryRecorder(state, { stored[it] }, { _, c -> recorded += c.id }, { io.github.loopholetv.data.profile.ProfileId.MAIN }, clock = { testScheduler.currentTime })
         recorder.start(backgroundScope)
         runCurrent()
 

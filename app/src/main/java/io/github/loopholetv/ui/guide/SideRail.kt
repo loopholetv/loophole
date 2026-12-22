@@ -54,6 +54,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.loopholetv.R
+import io.github.loopholetv.ui.profile.ProfileAvatar
 import io.github.loopholetv.ui.theme.Tokens
 
 val RAIL_WIDTH = 56.dp
@@ -104,6 +105,12 @@ enum class RailItem(@StringRes val labelRes: Int, val path: String) {
             "c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6" + // not UI text
             "c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z", // not UI text
     ),
+    // A person: the fallback for the avatar of the profile in use, which this item shows while a profile is known.
+    PROFILE(
+        R.string.profile_switch_action,
+        "M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM12,14c-2.67,0 -8,1.34 -8,4v2h16v-2" + // not UI text
+            "c0,-2.66 -5.33,-4 -8,-4z", // not UI text
+    ),
     SETTINGS(
         R.string.common_settings,
         "M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 " + // not UI text
@@ -125,9 +132,24 @@ enum class RailItem(@StringRes val labelRes: Int, val path: String) {
     }
 }
 
-/** The entries the side menu lists: Movies and Series only with [films] / [shows], the lock item only with a [pin]. */
-fun railItemsFor(films: Boolean, shows: Boolean, pin: Boolean): List<RailItem> =
-    RailItem.entries.filter { (it != RailItem.MOVIES || films) && (it != RailItem.SERIES || shows) && (it != RailItem.LOCK || pin) }
+/**
+ * The entries the side menu lists: Movies and Series only with [films] / [shows], the lock item only with a [pin],
+ * the profile switch only with two or more [profiles]. A [kids] profile has no lock item, Settings, TVs or
+ * Recordings; the profile switch stays.
+ */
+fun railItemsFor(films: Boolean, shows: Boolean, pin: Boolean, profiles: Boolean = false, kids: Boolean = false): List<RailItem> =
+    RailItem.entries.filter {
+        (it != RailItem.MOVIES || films) && (it != RailItem.SERIES || shows) && (it != RailItem.LOCK || pin) &&
+            (it != RailItem.PROFILE || profiles) && (!kids || it !in KIDS_HIDDEN_RAIL_ITEMS)
+    }
+
+/** The side menu entries a Kids profile does not get. */
+private val KIDS_HIDDEN_RAIL_ITEMS = setOf(RailItem.LOCK, RailItem.SETTINGS, RailItem.TVS, RailItem.RECORDINGS)
+
+/** The profile in use as the profile item shows it: its colour and the name its letter and description come from. */
+class RailProfile(val colour: Color, val name: String) {
+    override fun toString() = "RailProfile"
+}
 
 /**
  * Thin icon rail; while it holds focus it widens into a labelled menu drawn over the content.
@@ -146,6 +168,8 @@ fun SideRail(
     onRight: () -> Unit = {},
     /** On TV (the current screen): the guide's Back opens the rail through it. */
     entryFocus: FocusRequester = remember { FocusRequester() },
+    /** The profile item shows this avatar in place of its icon. */
+    profile: RailProfile? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val tv = entryFocus
@@ -177,6 +201,7 @@ fun SideRail(
                 item = item,
                 label = if (item == RailItem.LOCK) lockLabel ?: stringResource(item.labelRes) else stringResource(item.labelRes),
                 current = item == RailItem.TV,
+                avatar = profile.takeIf { item == RailItem.PROFILE },
                 expanded = expanded,
                 onClick = { onSelect(item) },
                 modifier = Modifier
@@ -240,7 +265,15 @@ private fun RailLogo(expanded: Boolean) {
 }
 
 @Composable
-private fun RailButton(item: RailItem, label: String, current: Boolean, expanded: Boolean, onClick: () -> Unit, modifier: Modifier) {
+internal fun RailButton(
+    item: RailItem,
+    label: String,
+    current: Boolean,
+    avatar: RailProfile?,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val tint = when {
@@ -257,7 +290,11 @@ private fun RailButton(item: RailItem, label: String, current: Boolean, expanded
             .background(if (focused) Tokens.SurfaceRaised else Color.Transparent, RoundedCornerShape(8.dp))
             .padding(horizontal = 10.dp),
     ) {
-        Icon(item.icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
+        if (avatar != null) {
+            ProfileAvatar(avatar.colour, avatar.name, 24.dp)
+        } else {
+            Icon(item.icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
+        }
         if (expanded) {
             Text(
                 text = label,

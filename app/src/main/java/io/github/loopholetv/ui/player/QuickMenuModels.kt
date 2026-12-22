@@ -100,7 +100,8 @@ fun audioDelayValue(ms: Int): UiText = audioDelayUiText(ms)
  * The tiles shown; picture-in-picture only where the device supports it, Watch from start only
  * while a channel with catch-up plays live ([startOver]), Previous channel only once there is
  * one to go back to ([previous]), Pause only while Pause live TV is on ([pause]), Multiview only
- * where the live player offers it ([multiview]), Cast only where a cast can be started ([cast]).
+ * where the live player offers it ([multiview]), Cast only where a cast can be started ([cast]). A [kids] profile
+ * has no Record and no Settings.
  */
 fun quickItems(
     pipSupported: Boolean,
@@ -109,10 +110,12 @@ fun quickItems(
     pause: Boolean = false,
     multiview: Boolean = false,
     cast: Boolean = true,
+    kids: Boolean = false,
 ): List<QuickItem> =
     QuickItem.entries.filter {
         when (it) {
             in GRID_ITEMS -> false
+            QuickItem.RECORD, QuickItem.SETTINGS -> !kids
             QuickItem.MULTIVIEW -> multiview
             QuickItem.CAST -> cast
             QuickItem.PAUSE -> pause

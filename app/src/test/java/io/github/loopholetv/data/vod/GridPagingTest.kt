@@ -14,6 +14,7 @@ import io.github.loopholetv.data.db.GridPagingSource
 import io.github.loopholetv.data.db.addPlaylist
 import io.github.loopholetv.data.db.filterQuery
 import io.github.loopholetv.data.db.matchTitle
+import io.github.loopholetv.data.profile.ProfileId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -54,7 +55,7 @@ class GridPagingTest {
         withContext(Dispatchers.IO) { load(params) } as PagingSource.LoadResult.Page<Int, T>
 
     @Test fun pagesInOrderWithoutACount() = runTest {
-        val source = repo.filmGridSource(byTitle)
+        val source = repo.filmGridSource(ProfileId.MAIN, byTitle)
         sql.clear()
 
         val first = source.page(PagingSource.LoadParams.Refresh(null, 20, false))
@@ -71,7 +72,7 @@ class GridPagingTest {
     }
 
     @Test fun aWriteInvalidatesTheGrid() = runTest {
-        val source = repo.filmGridSource(byTitle)
+        val source = repo.filmGridSource(ProfileId.MAIN, byTitle)
         source.page(PagingSource.LoadParams.Refresh(null, 20, false))
 
         db.matchTitle(p, TitleKind.FILM, "f07", 1, "Heat")
@@ -95,7 +96,7 @@ class GridPagingTest {
         PagingState(pages, anchor, config, leadingPlaceholderCount = 0)
 
     @Test fun refreshKeyAtTheTopCentresOnTheViewer() = runTest {
-        val source = repo.filmGridSource(byTitle)
+        val source = repo.filmGridSource(ProfileId.MAIN, byTitle)
         val first = source.page(PagingSource.LoadParams.Refresh(null, 60, false))
         assertEquals(10, source.getRefreshKey(state(listOf(first), anchor = 40)))
         assertEquals(0, source.getRefreshKey(state(listOf(first), anchor = 5)))
@@ -104,14 +105,14 @@ class GridPagingTest {
     @Test fun refreshKeyKeepsItsPlaceAfterRefreshesFurtherDown() = runTest {
         addFilms(50, 300)
         // The viewer scrolled to the card at row 210; the grid was reloaded from row 200 before.
-        val source = repo.filmGridSource(byTitle)
+        val source = repo.filmGridSource(ProfileId.MAIN, byTitle)
         val page = source.page(PagingSource.LoadParams.Refresh(200, 60, false))
         assertEquals(200, page.prevKey)
         val key = source.getRefreshKey(state(listOf(page), anchor = 10))
         assertEquals(180, key)
 
         // Details arrive: the grid is reloaded from that key, and again with the viewer still on row 210.
-        val again = repo.filmGridSource(byTitle)
+        val again = repo.filmGridSource(ProfileId.MAIN, byTitle)
         val reloaded = again.page(PagingSource.LoadParams.Refresh(key, 60, false))
         val row210 = again.page(PagingSource.LoadParams.Refresh(null, 300, false)).data[210]
         assertEquals(row210, reloaded.data[210 - 180])
@@ -123,7 +124,7 @@ class GridPagingTest {
     }
 
     @Test fun pagesKeepTheQueryArguments() = runTest {
-        val inner = filterQuery(TitleKind.FILM, byTitle).sql
+        val inner = filterQuery(ProfileId.MAIN, TitleKind.FILM, byTitle).sql
         val source = GridPagingSource(
             db, FILM_GRID_TABLES, SimpleSQLiteQuery("SELECT * FROM ($inner) WHERE name >= ? ORDER BY name", arrayOf("Film 40")),
         ) { db.vodFilterDao().films(it) }

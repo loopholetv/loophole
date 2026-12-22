@@ -1,6 +1,7 @@
 package io.github.loopholetv.data.db
 
 import io.github.loopholetv.sync.SyncClock
+import io.github.loopholetv.sync.MarkKey
 import io.github.loopholetv.sync.SyncKind
 import io.github.loopholetv.sync.TOMBSTONE_MS
 import io.github.loopholetv.sync.tombstoneCutoff
@@ -38,13 +39,13 @@ class SyncMarkDaoTest {
         stamp: Long = 10,
         node: String = "a",
         kind: SyncKind = SyncKind.FAVOURITE,
-    ) = SyncMarkEntity(kind, "tag", key, present, stamp, node, name = "N", group = "G", guideId = "g", year = 1999)
+    ) = SyncMarkEntity(kind, "main", "tag", key, present, stamp, node, name = "N", group = "G", guideId = "g", year = 1999)
 
     @Test fun putIfNewerKeepsTheLaterStamp() = runTest {
         assertTrue(dao.putIfNewer(mark("A", present = true, stamp = 10), NOW))
         assertTrue(dao.putIfNewer(mark("A", present = false, stamp = 20), NOW))
         assertFalse(dao.putIfNewer(mark("A", present = true, stamp = 15), NOW))
-        val stored = dao.get(SyncKind.FAVOURITE, "tag", "A")!!
+        val stored = dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "A"))!!
         assertFalse(stored.present)
         assertEquals(20, stored.stamp)
         assertEquals("N", stored.name)
@@ -61,21 +62,21 @@ class SyncMarkDaoTest {
         dao.putIfNewer(mark("A", present = true, stamp = 10, node = "a"), NOW)
         assertTrue(dao.putIfNewer(mark("A", present = false, stamp = 10, node = "a"), NOW))
         assertFalse(dao.putIfNewer(mark("A", present = true, stamp = 10, node = "a"), NOW))
-        assertFalse(dao.get(SyncKind.FAVOURITE, "tag", "A")!!.present)
+        assertFalse(dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "A"))!!.present)
     }
 
     @Test fun tieBrokenByNode() = runTest {
         dao.putIfNewer(mark("A", present = true, stamp = 10, node = "a"), NOW)
         assertTrue(dao.putIfNewer(mark("A", present = false, stamp = 10, node = "b"), NOW))
         assertFalse(dao.putIfNewer(mark("A", present = true, stamp = 10, node = "a"), NOW))
-        assertEquals("b", dao.get(SyncKind.FAVOURITE, "tag", "A")!!.stampNode)
+        assertEquals("b", dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "A"))!!.stampNode)
     }
 
     @Test fun kindsAreSeparateRows() = runTest {
         dao.put(mark("A", kind = SyncKind.FAVOURITE))
         dao.put(mark("A", kind = SyncKind.MY_FILM))
         assertEquals(2, dao.count())
-        assertNull(dao.get(SyncKind.MY_SHOW, "tag", "A"))
+        assertNull(dao.get(MarkKey(SyncKind.MY_SHOW, "main", "tag", "A")))
     }
 
     @Test fun aboveReturnsInArrivalOrderAndLimited() = runTest {
@@ -118,9 +119,9 @@ class SyncMarkDaoTest {
         dao.put(mark("oldRemoved", present = false, stamp = cutoff - 100))
         dao.put(mark("recentRemoved", present = false, stamp = cutoff + 100))
         assertEquals(1, dao.purgeRemovedBefore(cutoff))
-        assertNull(dao.get(SyncKind.FAVOURITE, "tag", "oldRemoved"))
-        assertTrue(dao.get(SyncKind.FAVOURITE, "tag", "oldPresent")!!.present)
-        assertFalse(dao.get(SyncKind.FAVOURITE, "tag", "recentRemoved")!!.present)
+        assertNull(dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "oldRemoved")))
+        assertTrue(dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "oldPresent"))!!.present)
+        assertFalse(dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "recentRemoved"))!!.present)
     }
 
     @Test fun tombstoneOlderThan90DaysIsForgotten() = runTest {
@@ -129,8 +130,8 @@ class SyncMarkDaoTest {
         dao.put(mark("ninetyOne", present = false, stamp = (now - 91 * day) shl 16))
         dao.put(mark("eightyNine", present = false, stamp = (now - 89 * day) shl 16))
         dao.purgeRemovedBefore(tombstoneCutoff(now))
-        assertNull(dao.get(SyncKind.FAVOURITE, "tag", "ninetyOne"))
-        assertEquals(false, dao.get(SyncKind.FAVOURITE, "tag", "eightyNine")!!.present)
+        assertNull(dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "ninetyOne")))
+        assertEquals(false, dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "eightyNine"))!!.present)
     }
 
     @Test fun anImplausibleStampIsNotStoredAndTheClockKeepsWorking() = runTest {
@@ -189,17 +190,49 @@ class SyncMarkDaoTest {
         assertEquals(listOf("a", "b"), firstPage.map { it.itemKey })
         assertEquals(listOf("c"), dao.unresolvedAfter(firstPage.last().seq, 2).map { it.itemKey })
 
-        val before = dao.get(SyncKind.FAVOURITE, "tag", "b")!!
-        dao.settle(SyncKind.FAVOURITE, "tag", "b")
-        val after = dao.get(SyncKind.FAVOURITE, "tag", "b")!!
+        val before = dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "b"))!!
+        dao.settle(MarkKey(SyncKind.FAVOURITE, "main", "tag", "b"))
+        val after = dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "b"))!!
         assertFalse(after.unresolved)
         assertEquals(before.copy(unresolved = false), after)
         assertEquals(2, dao.unresolvedCount().first())
     }
 
+    @Test fun marksDifferingOnlyInProfileAreDistinct() = runTest {
+        val other = "0123456789abcdef"
+        assertTrue(dao.putIfNewer(mark("A", present = true, stamp = 10), NOW))
+        assertTrue(dao.putIfNewer(mark("A", present = false, stamp = 10).copy(profileId = other), NOW))
+        assertEquals(2, dao.count())
+        assertTrue(dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "A"))!!.present)
+        assertFalse(dao.get(MarkKey(SyncKind.FAVOURITE, other, "tag", "A"))!!.present)
+        // An older mark of one profile never loses to the newer mark of the other.
+        assertFalse(dao.putIfNewer(mark("A", present = true, stamp = 5), NOW))
+        assertTrue(dao.putIfNewer(mark("A", present = true, stamp = 20).copy(profileId = other), NOW))
+        assertEquals(10L, dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "A"))!!.stamp)
+        assertEquals(20L, dao.get(MarkKey(SyncKind.FAVOURITE, other, "tag", "A"))!!.stamp)
+    }
+
+    @Test fun fillHintsAndSettleAreScopedToTheKey() = runTest {
+        val other = "0123456789abcdef"
+        val bare = mark("A").copy(name = null, group = null, guideId = null, year = null, unresolved = true)
+        dao.put(bare)
+        dao.put(bare.copy(profileId = other))
+
+        dao.fillHints(MarkKey(SyncKind.FAVOURITE, other, "tag", "A"), "Name", "Group", "gid", 2001)
+        val mine = dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "A"))!!
+        val theirs = dao.get(MarkKey(SyncKind.FAVOURITE, other, "tag", "A"))!!
+        assertNull(mine.name)
+        assertEquals(listOf("Name", "Group", "gid", 2001), listOf(theirs.name, theirs.group, theirs.guideId, theirs.year))
+
+        dao.settle(MarkKey(SyncKind.FAVOURITE, "main", "tag", "A"))
+        assertFalse(dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "A"))!!.unresolved)
+        assertTrue(dao.get(MarkKey(SyncKind.FAVOURITE, other, "tag", "A"))!!.unresolved)
+        assertEquals(1, dao.unresolvedCount().first())
+    }
+
     @Test fun aNewerMarkReplacesTheWaitingState() = runTest {
         dao.putIfNewer(mark("a", stamp = 10).copy(unresolved = true), NOW)
         dao.putIfNewer(mark("a", present = false, stamp = 20), NOW)
-        assertFalse(dao.get(SyncKind.FAVOURITE, "tag", "a")!!.unresolved)
+        assertFalse(dao.get(MarkKey(SyncKind.FAVOURITE, "main", "tag", "a"))!!.unresolved)
     }
 }

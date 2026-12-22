@@ -3,6 +3,7 @@ package io.github.loopholetv.sync
 import io.github.loopholetv.cast.CastAnnounce
 import io.github.loopholetv.cast.CastPeer
 import io.github.loopholetv.data.db.SyncMarkDao
+import io.github.loopholetv.data.profile.ProfilesSignal
 import io.github.loopholetv.link.LinkGroup
 import io.github.loopholetv.link.groupTag
 import kotlinx.coroutines.CancellationException
@@ -91,6 +92,10 @@ class SyncService(
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val tuning: SyncTuning = SyncTuning(),
+    /** Says that a profile changed here (or a record from another TV was stored), so the change is sent on. */
+    private val profilesSignal: ProfilesSignal = ProfilesSignal(),
+    /** The highest stamp held in the marks or the profiles: what the purge cut-off is bounded by. */
+    private val highestStamp: suspend () -> Long? = { marks.maxStamp() },
 ) {
     private class PeerState {
         val io = Mutex()
@@ -99,6 +104,15 @@ class SyncService(
 
         /** Set when everything must be offered again from the top (a lock changed, or the TV was gone); taken under [io]. */
         var resend = false
+
+        /** Set with [resend] when the other TV's protocol version changed: what it sent from before is fetched again too. */
+        var resetPull = false
+
+        /** The protocol version the other TV announced when it was last looked at; 0 before the first look. */
+        var peerSync = 0
+
+        /** The [ProfilesSignal.version] last sent to the other TV. */
+        var sentProfilesVersion = 0L
 
         // The fields below are guarded by the state itself.
         var synced = false
@@ -158,7 +172,7 @@ class SyncService(
                 seen.failing -> LinkedTvState.OFFLINE
                 else -> LinkedTvState.CHECKING
             }
-            LinkedTvStatus(member.id, peer?.name ?: member.name, state, seen.lastSyncedMs)
+            LinkedTvStatus(member.id, peer?.name ?: member.name, state, seen.lastSyncedMs, peer?.sync)
         }
     }
 
@@ -179,6 +193,12 @@ class SyncService(
                 flushAll()
             }
         }
+        own.launch {
+            profilesSignal.changes.collect {
+                delay(tuning.debounceMs)
+                flushAll()
+            }
+        }
     }
 
     @Synchronized fun stop() {
@@ -186,9 +206,10 @@ class SyncService(
         run = null
     }
 
-    /** Drops removal marks older than the tombstone window; returns how many were dropped. */
+    /** Drops removal marks and profile tombstones older than the tombstone window; returns how many marks were dropped. */
     suspend fun purge(): Int {
-        val cutoff = purgeCutoff(nowMs(), marks.maxStamp()) ?: return 0
+        exchange.purgeProfiles()
+        val cutoff = purgeCutoff(nowMs(), highestStamp()) ?: return 0
         return marks.purgeRemovedBefore(cutoff)
     }
 
@@ -210,7 +231,7 @@ class SyncService(
 
     private fun tag(): String? = group.value?.let { groupTag(it.id) }
 
-    private fun eligible(p: CastPeer, tag: String?) = tag != null && p.sync >= 1 && p.grp == tag
+    private fun eligible(p: CastPeer, tag: String?) = tag != null && p.sync >= CastAnnounce.MIN_LINK_SYNC && p.grp == tag
 
     private fun evaluate(list: List<CastPeer>) {
         val held = group.value
@@ -272,16 +293,35 @@ class SyncService(
         if (synchronized(st) { st.resend && st.synced && !st.running }) flushAll()
     }
 
-    /** Starts the send cursor over when a resend was asked for. Called with [PeerState.io] held. */
-    private fun takeResend(st: PeerState) {
-        val again = synchronized(st) { st.resend.also { st.resend = false } }
+    /**
+     * Notes the protocol version [sync] the other TV announces. A change after the first look means what was withheld
+     * from it (or by it) before may be sent now, so everything is offered and fetched again and an exchange is due.
+     * Returns whether it changed.
+     */
+    private fun noteVersion(st: PeerState, sync: Int): Boolean = synchronized(st) {
+        if (st.peerSync == sync) return false
+        if (st.peerSync != 0) {
+            st.resend = true
+            st.resetPull = true
+            st.synced = false
+        }
+        st.peerSync = sync
+        true
+    }
+
+    /** Starts the cursors over when a resend was asked for. Called with [PeerState.io] held. */
+    private fun takeResend(st: PeerState, peer: CastPeer) {
+        noteVersion(st, peer.sync)
+        val (again, pull) = synchronized(st) { Pair(st.resend, st.resetPull).also { st.resend = false; st.resetPull = false } }
         if (again) st.sendCursor = 0
+        if (pull) st.pullCursor = 0
     }
 
     private fun maybeReconcile(p: CastPeer) {
         val st = stateOf(p.id)
         val now = clockMs()
         synchronized(st) {
+            noteVersion(st, p.sync)
             val endpoint = "${p.host}:${p.port}"
             if (st.endpoint != endpoint) {
                 st.endpoint = endpoint
@@ -320,14 +360,17 @@ class SyncService(
     }
 
     private suspend fun exchangeRounds(peer: CastPeer, st: PeerState): SyncOutcome {
-        takeResend(st)
+        takeResend(st, peer)
         val version = minOf(CastAnnounce.SYNC_VERSION, peer.sync)
+        val profilesAt = profilesSignal.version
+        val records = if (version >= 2) exchange.profileRecords() else emptyList()
         repeat(MAX_ROUNDS) { round ->
             if (!enabled.value) return SyncOutcome.SYNC_OFF_HERE
-            val out = exchange.outgoing(st.sendCursor)
-            val sent = SyncWire.encode(version, st.pullCursor, out.marks)
+            val out = exchange.outgoing(st.sendCursor, mainOnly = version < 2)
+            val sent = SyncWire.encode(version, st.pullCursor, out.marks, records)
             val reply = caller.call(peer, SyncExchange.EXCHANGE_PATH, sent) ?: return SyncOutcome.UNREACHABLE
             refusal(reply)?.let { return it }
+            st.sentProfilesVersion = maxOf(st.sentProfilesVersion, profilesAt)
             val message = when (val decoded = SyncWire.decode(reply.body)) {
                 is SyncWire.Decoded.Ok -> decoded.message
                 is SyncWire.Decoded.Newer -> return SyncOutcome.PEER_NEEDS_UPDATE
@@ -336,6 +379,8 @@ class SyncService(
             // Switched off while the message was on its way: what came back is not applied.
             if (!enabled.value) return SyncOutcome.SYNC_OFF_HERE
             val caughtUp = out.cursor >= (marks.maxSeq() ?: 0L)
+            // Profiles first: a mark may name a profile that arrives in the same message.
+            exchange.applyProfiles(message.profiles)
             applier.apply(message.marks)
             // Marks just taken from this TV sit above the send cursor now: they are not sent back to it.
             val sentUpTo = if (caughtUp && message.marks.isNotEmpty()) {
@@ -439,16 +484,22 @@ class SyncService(
     }
 
     private suspend fun push(peer: CastPeer, st: PeerState): SyncOutcome {
-        takeResend(st)
+        takeResend(st, peer)
         val version = minOf(CastAnnounce.SYNC_VERSION, peer.sync)
+        // The version is read before the records, so a change made in between is sent again next time.
+        val profilesAt = profilesSignal.version
+        var profilesDue = version >= 2 && profilesAt > st.sentProfilesVersion
         repeat(MAX_ROUNDS) {
             if (!enabled.value) return SyncOutcome.SYNC_OFF_HERE
-            val out = exchange.outgoing(st.sendCursor)
-            if (out.cursor == st.sendCursor) return SyncOutcome.DONE
-            if (out.marks.isNotEmpty()) {
-                val sent = SyncWire.encode(version, 0, out.marks)
+            val out = exchange.outgoing(st.sendCursor, mainOnly = version < 2)
+            if (out.cursor == st.sendCursor && !profilesDue) return SyncOutcome.DONE
+            if (out.marks.isNotEmpty() || profilesDue) {
+                val records = if (version >= 2) exchange.profileRecords() else emptyList()
+                val sent = SyncWire.encode(version, 0, out.marks, records)
                 val reply = caller.call(peer, SyncExchange.PUSH_PATH, sent) ?: return SyncOutcome.UNREACHABLE
                 refusal(reply)?.let { return it }
+                if (version >= 2) st.sentProfilesVersion = maxOf(st.sentProfilesVersion, profilesAt)
+                profilesDue = false
             }
             st.sendCursor = out.cursor
             if (!out.full) return SyncOutcome.DONE

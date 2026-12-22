@@ -2,6 +2,7 @@ package io.github.loopholetv.ui.nav
 
 import io.github.loopholetv.data.db.ChannelEntity
 import io.github.loopholetv.data.db.ChannelScope
+import io.github.loopholetv.data.profile.ProfileId
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -67,4 +68,51 @@ class StartBehaviourTest {
     }
 
     @Test fun emptyStartSlotNeverNavigates() = assertNull(StartSlot(null).take(Routes.GUIDE))
+
+    private val other = ProfileId.parse("0123456789abcdef")!!
+    private val second = channel.copy(id = 8, key = "k2")
+
+    private fun startFor(
+        profile: ProfileId,
+        histories: Map<ProfileId, ChannelEntity?>,
+        asked: MutableList<ProfileId> = mutableListOf(),
+        isLocked: (ChannelEntity) -> Boolean = { false },
+    ) = runBlocking {
+        resolveStart(
+            profile, true,
+            latest = { asked += it; histories[it] },
+            lastScope = ChannelScope.All,
+            contains = { who, _, _ -> asked += who; true },
+            isLocked = isLocked,
+        )
+    }
+
+    @Test fun startOnTheLastChannelUsesTheGivenProfilesHistory() {
+        val histories = mapOf(ProfileId.MAIN to channel, other to second)
+        val asked = mutableListOf<ProfileId>()
+        assertEquals(StartPlayback(8, ChannelScope.All), startFor(other, histories, asked))
+        assertEquals("history and scope check name the same profile", setOf(other), asked.toSet())
+        assertEquals(StartPlayback(7, ChannelScope.All), startFor(ProfileId.MAIN, histories))
+        assertNull("a profile without history opens the guide", startFor(other, mapOf(ProfileId.MAIN to channel)))
+    }
+
+    @Test fun aLockedLastChannelIsNotOpened() {
+        val histories = mapOf(other to second)
+        assertNull(startFor(other, histories, isLocked = { it.id == 8L }))
+    }
+
+    @Test fun withOneProfileTheStartPathIsUnchanged() {
+        val plain = runBlocking { resolveStartPlayback(true, { channel }, ChannelScope.Favourites, { _, _ -> true }) }
+        val asked = mutableListOf<ProfileId>()
+        val named = runBlocking {
+            resolveStart(
+                ProfileId.MAIN, true,
+                latest = { asked += it; channel },
+                lastScope = ChannelScope.Favourites,
+                contains = { who, _, _ -> asked += who; true },
+            )
+        }
+        assertEquals(plain, named)
+        assertEquals(listOf(ProfileId.MAIN, ProfileId.MAIN), asked)
+    }
 }

@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.groupText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -137,6 +138,8 @@ class VodBrowseViewModel(
     private val kind: VodKind,
     private val repo: VodRepository,
     private val library: VodLibraryRepository,
+    /** Whose My list, Continue watching and progress the screen shows and changes. */
+    private val profile: ProfileId,
     private val edits: ChannelEdits,
     /** The reminders booked and not yet aired; they lead the My list row. */
     reminders: Flow<List<ReminderEntity>> = flowOf(emptyList()),
@@ -222,8 +225,8 @@ class VodBrowseViewModel(
     private val filteredPages: Flow<PagingData<PosterModel>> = applied.flatMapLatest { f ->
         when {
             f.isDefault -> flowOf(PagingData.empty<PosterModel>())
-            kind == VodKind.MOVIE -> repo.filteredFilms(f).map { page -> page.map { it.poster() } }
-            kind == VodKind.EPISODE -> repo.filteredShows(f).map { page -> page.map { it.poster() } }
+            kind == VodKind.MOVIE -> repo.filteredFilms(profile, f).map { page -> page.map { it.poster() } }
+            kind == VodKind.EPISODE -> repo.filteredShows(profile, f).map { page -> page.map { it.poster() } }
             else -> emptyFlow<PagingData<PosterModel>>()
         }
     }.cachedIn(viewModelScope)
@@ -233,7 +236,7 @@ class VodBrowseViewModel(
         if (f.isDefault) {
             combine(rowSource, showFilterButton) { r, button -> if (button) listOf(VodRowModel.FilterButton) + r else r }
         } else {
-            combine(repo.filteredCount(titleKind, f), genres) { count, g ->
+            combine(repo.filteredCount(profile, titleKind, f), genres) { count, g ->
                 listOf(
                     VodRowModel.FilterBar(f, g.associate { it.id to it.name }, count),
                     VodRowModel.Grid(FILTERED_GRID_ID, UiText.Res(R.string.vod_sort_filter_action), filteredPages),
@@ -271,11 +274,11 @@ class VodBrowseViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** The titles in My list, to mark cards in their menus. */
-    val myListKeys: StateFlow<Set<KeyRef>> = library.myListKeys(titleKind)
+    val myListKeys: StateFlow<Set<KeyRef>> = library.myListKeys(profile, titleKind)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     fun setInMyList(card: PosterModel, inList: Boolean) {
-        viewModelScope.launch { library.setInMyList(titleKind, card.playlistId, card.key, inList) }
+        viewModelScope.launch { library.setInMyList(profile, titleKind, card.playlistId, card.key, inList) }
     }
 
     fun cancelReminder(card: PosterModel) {
@@ -289,7 +292,7 @@ class VodBrowseViewModel(
     )
 
     fun dismissContinue(card: PosterModel) {
-        viewModelScope.launch { library.dismissContinue(titleKind, card.playlistId, card.key) }
+        viewModelScope.launch { library.dismissContinue(profile, titleKind, card.playlistId, card.key) }
     }
 
     /** Hides [title] in every playlist that has it. */
@@ -316,7 +319,7 @@ class VodBrowseViewModel(
 
     private fun filmRows(): Flow<List<VodRowModel>> =
         combine(
-            library.continueFilms(), library.myListFilms(), reminderCards, repo.recentFilms(), repo.filmCategories(),
+            library.continueFilms(profile), library.myListFilms(profile), reminderCards, repo.recentFilms(), repo.filmCategories(),
         ) { cont, mine, due, recent, categories ->
             continueRow(cont) + myListRow(due + mine.map { it.poster() }) + recentRow(recent.map { it.poster() }) +
                 categories.map { pagedRow(it) }
@@ -324,7 +327,7 @@ class VodBrowseViewModel(
 
     private fun showRows(): Flow<List<VodRowModel>> =
         combine(
-            library.continueShows(), library.myListShows(), reminderCards, repo.recentShows(), repo.showCount(null),
+            library.continueShows(profile), library.myListShows(profile), reminderCards, repo.recentShows(), repo.showCount(null),
             repo.showCategories(),
         ) { parts ->
             @Suppress("UNCHECKED_CAST")
@@ -373,8 +376,9 @@ class VodBrowseViewModel(
         override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
             val c = (extras[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as LoopholeApp).container
             val titleKind = if (kind == VodKind.MOVIE) TitleKind.FILM else TitleKind.SHOW
+            val profile = c.currentProfile()
             return VodBrowseViewModel(
-                kind, c.vod, c.vodLibrary, c.channelEdits,
+                kind, c.vod, c.vodLibrary, profile, c.channelEdits,
                 reminders = c.scheduleRepository.upcomingReminders(),
                 channelLogo = { playlistId, key -> c.db.channelDao().byKey(playlistId, key)?.logo },
                 cancelReminder = c.scheduleRepository::cancelReminder,

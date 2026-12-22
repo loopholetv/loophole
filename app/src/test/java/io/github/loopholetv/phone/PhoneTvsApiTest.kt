@@ -628,4 +628,20 @@ class PhoneTvsApiTest {
     private companion object {
         const val PIN = "1234"
     }
+
+    @Test fun linkingATvWithSync1IsAllowedAtAllFourSites() {
+        val link = FakeLink()
+        val side = fakeSide(listOf(peer("tv-one", "Den", sync = CastAnnounce.MIN_LINK_SYNC)), link = link)
+        val phone = Phone(side)
+        assertEquals(1, phone.json("GET", "/api/tvs").getJSONArray("unlinked").length())
+        assertEquals(202, phone.call("POST", "/api/tvs/link", """{"id":"tv-one"}""").first)
+        assertEquals(1, link.started.get())
+    }
+
+    @Test fun aTvBelowSync1IsStillTurnedAway() {
+        val link = FakeLink()
+        val side = fakeSide(listOf(peer("tv-old", "Old TV", sync = CastAnnounce.MIN_LINK_SYNC - 1)), link = link)
+        assertEquals(404, Phone(side).call("POST", "/api/tvs/link", """{"id":"tv-old"}""").first)
+        assertEquals(0, link.started.get())
+    }
 }

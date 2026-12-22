@@ -5,6 +5,7 @@ import androidx.room.Query
 import androidx.room.RawQuery
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteQuery
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.tmdb.Genre
 import io.github.loopholetv.data.vod.FilmCard
 import io.github.loopholetv.data.vod.RuntimeBand
@@ -29,19 +30,26 @@ private class FilterTable(
     val card: String,
     val join: String,
     val visible: String,
-    /** The latest watch progress of the row aliased by the argument (millis), or -1 when none. */
-    val progress: (String) -> String,
+    /**
+     * The latest watch progress, in millis or -1 when none, of the row aliased by the second argument, for the
+     * profile whose id (a validated literal) is the first.
+     */
+    val progress: (String, String) -> String,
 )
 
-private val FILMS = FilterTable(TitleKind.FILM, "vod_films", "f", FILM_CARD, FILM_MATCH_JOIN, FILM_VISIBLE) { x ->
+private val FILMS = FilterTable(TitleKind.FILM, "vod_films", "f", FILM_CARD, FILM_MATCH_JOIN, FILM_VISIBLE) { id, x ->
     """COALESCE((SELECT MAX(pr.lastWatchedAt) FROM vod_progress pr
-       WHERE pr.kind = 'MOVIE' AND pr.playlistId = $x.playlistId AND pr.`key` = $x.`key`), -1)"""
+       WHERE pr.profileId = '$id' AND pr.kind = 'MOVIE' AND pr.playlistId = $x.playlistId AND pr.`key` = $x.`key`), -1)"""
 }
 
-/** A show's progress is that of its latest watched episode. */
-private val SHOWS = FilterTable(TitleKind.SHOW, "vod_shows", "s", SHOW_CARD, SHOW_MATCH_JOIN, SHOW_VISIBLE) { x ->
+/**
+ * A show's progress is that of its latest watched episode. The cross join fixes the order (the show's episodes
+ * first, then each one's progress by key); left to itself the planner starts from the profile's progress rows.
+ */
+private val SHOWS = FilterTable(TitleKind.SHOW, "vod_shows", "s", SHOW_CARD, SHOW_MATCH_JOIN, SHOW_VISIBLE) { id, x ->
     """COALESCE((SELECT MAX(pr.lastWatchedAt) FROM vod_episodes pe
-       JOIN vod_progress pr ON pr.kind = 'EPISODE' AND pr.playlistId = pe.playlistId AND pr.`key` = pe.`key`
+       CROSS JOIN vod_progress pr ON pr.profileId = '$id' AND pr.kind = 'EPISODE' AND pr.playlistId = pe.playlistId
+            AND pr.`key` = pe.`key`
        WHERE pe.playlistId = $x.playlistId AND pe.showKey = $x.`key`), -1)"""
 }
 
@@ -51,10 +59,10 @@ private val SHOWS = FilterTable(TitleKind.SHOW, "vod_shows", "s", SHOW_CARD, SHO
  * no order of their own, so by id), position, then key. The key makes the order strict, so exactly
  * one copy is kept. Only called for a row with details: unmatched rows are never merged.
  */
-private fun FilterTable.noBetterCopy(): String {
+private fun FilterTable.noBetterCopy(profile: ProfileId): String {
     val x = alias
-    val po = progress("o")
-    val px = progress(x)
+    val po = progress(profile.value, "o")
+    val px = progress(profile.value, x)
     return """NOT EXISTS (SELECT 1 FROM vod_matches mo
        JOIN $table o ON o.playlistId = mo.playlistId AND o.`key` = mo.`key`
        WHERE mo.tmdbKind = m.tmdbKind AND mo.tmdbId = m.tmdbId AND mo.kind = '${kind.name}' AND mo.state = 'MATCHED'
@@ -107,20 +115,20 @@ private fun FilterTable.orderBy(f: VodFilter): String {
 }
 
 /**
- * The Sort & filter grid's query for [kind]: visible titles as cards (or their number, with
- * [countOnly]), one per TMDB title. With a filter only titles with details are included; with a
- * sort only, titles without details follow the others.
+ * The Sort & filter grid's query for [kind], using [profile]'s watch progress: visible titles as cards (or
+ * their number, with [countOnly]), one per TMDB title. With a filter only titles with details are included;
+ * with a sort only, titles without details follow the others.
  */
-fun filterQuery(kind: TitleKind, f: VodFilter, countOnly: Boolean = false): SimpleSQLiteQuery {
+fun filterQuery(profile: ProfileId, kind: TitleKind, f: VodFilter, countOnly: Boolean = false): SimpleSQLiteQuery {
     val t = if (kind == TitleKind.FILM) FILMS else SHOWS
     val where = buildList {
         add(t.visible)
         if (f.hasFilter) {
             add("t.tmdbId IS NOT NULL")
             addAll(t.filterClauses(f))
-            add(t.noBetterCopy())
+            add(t.noBetterCopy(profile))
         } else {
-            add("(t.tmdbId IS NULL OR ${t.noBetterCopy()})")
+            add("(t.tmdbId IS NULL OR ${t.noBetterCopy(profile)})")
         }
     }.joinToString("\n AND ")
     val from = "FROM ${t.table} ${t.alias} ${t.join} WHERE $where"
@@ -189,13 +197,13 @@ interface VodFilterDao {
 }
 
 /** The Sort & filter grid of films for [f], paged without a count. */
-internal fun AppDatabase.filmGrid(f: VodFilter): GridPagingSource<FilmCard> {
+internal fun AppDatabase.filmGrid(profile: ProfileId, f: VodFilter): GridPagingSource<FilmCard> {
     val dao = vodFilterDao()
-    return GridPagingSource(this, FILM_GRID_TABLES, filterQuery(TitleKind.FILM, f)) { dao.films(it) }
+    return GridPagingSource(this, FILM_GRID_TABLES, filterQuery(profile, TitleKind.FILM, f)) { dao.films(it) }
 }
 
 /** The Sort & filter grid of shows for [f], paged without a count. */
-internal fun AppDatabase.showGrid(f: VodFilter): GridPagingSource<ShowCard> {
+internal fun AppDatabase.showGrid(profile: ProfileId, f: VodFilter): GridPagingSource<ShowCard> {
     val dao = vodFilterDao()
-    return GridPagingSource(this, SHOW_GRID_TABLES, filterQuery(TitleKind.SHOW, f)) { dao.shows(it) }
+    return GridPagingSource(this, SHOW_GRID_TABLES, filterQuery(profile, TitleKind.SHOW, f)) { dao.shows(it) }
 }

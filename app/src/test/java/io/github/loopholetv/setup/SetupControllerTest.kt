@@ -645,4 +645,44 @@ class SetupControllerTest {
         assertTrue(b.awaitDone().copied)
         assertEquals(listOf("Main", "Film"), b.playlistNames())
     }
+
+    @Test fun setupAndLinkRequestsAreRefusedWhileThePickerIsUp() {
+        val (a, b) = pair()
+        b.holds.set(HoldReasons.Reason.PICKER, true)
+        a.controller.sendTo("b")
+        assertEquals(SetupState.Done(SetupController.busy("Bedroom"), copied = false), a.awaitDone())
+        assertEquals(SetupState.Idle, b.state)
+        a.controller.cancel()
+        // Only the picker's own owner lifts it: a return from picture-in-picture does not.
+        b.controller.setPaused(false)
+        assertTrue(b.holds.has(HoldReasons.Reason.PICKER))
+        b.holds.set(HoldReasons.Reason.PICKER, false)
+        a.controller.sendTo("b")
+        b.code()
+    }
+
+    @Test fun incomingSetupRequestsAreRefusedInKids() {
+        val (a, b) = pair()
+        b.holds.set(HoldReasons.Reason.KIDS, true)
+        a.controller.sendTo("b")
+        assertEquals(SetupState.Done(SetupController.busy("Bedroom"), copied = false), a.awaitDone())
+        assertEquals(SetupState.Idle, b.state)
+        a.controller.cancel()
+    }
+
+    @Test fun kidsPlusOnResumeStillRefusesSetup() {
+        val (a, b) = pair()
+        b.holds.set(HoldReasons.Reason.KIDS, true)
+        // Into picture-in-picture and back, as Home and return does: only the picture-in-picture reason is lifted.
+        b.controller.setPaused(true)
+        b.controller.setPaused(false)
+        assertTrue(b.holds.has(HoldReasons.Reason.KIDS))
+        a.controller.sendTo("b")
+        assertEquals(SetupState.Done(SetupController.busy("Bedroom"), copied = false), a.awaitDone())
+        assertEquals(SetupState.Idle, b.state)
+        a.controller.cancel()
+        b.holds.set(HoldReasons.Reason.KIDS, false)
+        a.controller.sendTo("b")
+        b.code()
+    }
 }

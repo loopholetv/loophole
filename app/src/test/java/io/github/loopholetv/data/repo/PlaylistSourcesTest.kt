@@ -10,6 +10,7 @@ import io.github.loopholetv.data.db.PlaylistType
 import io.github.loopholetv.data.db.ProgrammeEntity
 import io.github.loopholetv.data.db.displayName
 import io.github.loopholetv.data.db.rowCount
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.stalker.FakePortal
 import io.github.loopholetv.data.stalker.PortalConfig
 import io.github.loopholetv.data.stalker.StalkerClient
@@ -321,19 +322,19 @@ class PlaylistSourcesTest {
         serve("/u1.m3u", loginList("u1/p1"))
         val id = successOf(repo.addM3u("P", server.url("/u1.m3u").toString()) {}).playlistId
         val one = channels(id).single { it.name == "One" }
-        FavouritesRepository(db, marks).toggle(one)
+        FavouritesRepository(db, marks).toggle(ProfileId.MAIN, one)
         val oldTag = io.github.loopholetv.sync.syncTag(db.playlistDao().byId(id)!!)!!
-        val before = db.syncMarkDao().get(io.github.loopholetv.sync.SyncKind.FAVOURITE, oldTag, one.key)!!
+        val before = db.syncMarkDao().get(io.github.loopholetv.sync.MarkKey(io.github.loopholetv.sync.SyncKind.FAVOURITE, "main", oldTag, one.key))!!
 
         serve("/u2.m3u", loginList("u2/p2"))
         repo.updateSource(id, SourceEdit.M3uUrl(server.url("/u2.m3u").toString())) {}
 
         val newOne = channels(id).single { it.name == "One" }
         val newTag = io.github.loopholetv.sync.syncTag(db.playlistDao().byId(id)!!)!!
-        val moved = db.syncMarkDao().get(io.github.loopholetv.sync.SyncKind.FAVOURITE, newTag, newOne.key)!!
+        val moved = db.syncMarkDao().get(io.github.loopholetv.sync.MarkKey(io.github.loopholetv.sync.SyncKind.FAVOURITE, "main", newTag, newOne.key))!!
         assertTrue(moved.present)
         assertEquals("One", moved.name)
-        assertEquals(before, db.syncMarkDao().get(io.github.loopholetv.sync.SyncKind.FAVOURITE, oldTag, one.key))
+        assertEquals(before, db.syncMarkDao().get(io.github.loopholetv.sync.MarkKey(io.github.loopholetv.sync.SyncKind.FAVOURITE, "main", oldTag, one.key)))
     }
 
     @Test fun changingLoginCarriesFavouritesAndEdits() = runTest {
@@ -341,8 +342,8 @@ class PlaylistSourcesTest {
         val id = successOf(repo.addM3u("P", server.url("/u1.m3u").toString()) {}).playlistId
         val one = channels(id).single { it.name == "One" }
         val two = channels(id).single { it.name == "Two" }
-        FavouritesRepository(db).toggle(one)
-        HistoryRepository(db).record(one)
+        FavouritesRepository(db).toggle(ProfileId.MAIN, one)
+        HistoryRepository(db).record(ProfileId.MAIN, one)
         val edits = ChannelEdits(db, ChannelOverlay(db))
         edits.rename(ChannelRef(id, two.key), "Second")
         edits.setHidden(ChannelRef(id, channels(id).first { it.name == "Dup" }.key), true)
@@ -357,8 +358,8 @@ class PlaylistSourcesTest {
         val after = channels(id)
         val newOne = after.single { it.name == "One" }
         assertTrue(newOne.key.contains("/u2/p2/"))
-        assertTrue(FavouritesRepository(db).isFavourite(newOne))
-        assertEquals(newOne.key, HistoryRepository(db).latest()?.key)
+        assertTrue(FavouritesRepository(db).isFavourite(ProfileId.MAIN, newOne))
+        assertEquals(newOne.key, HistoryRepository(db).latest(ProfileId.MAIN)?.key)
         assertEquals("Second", after.single { it.name == "Two" }.displayName)
         // The guide match moves too: its programmes show at once, with no EPG refresh.
         assertEquals("one.epg", newOne.epgChannelId)
@@ -375,17 +376,17 @@ class PlaylistSourcesTest {
     @Test fun carryOverOnlyAfterSourceEdit() = runTest {
         serve("/list.m3u", loginList("u1/p1"))
         val id = successOf(repo.addM3u("P", server.url("/list.m3u").toString()) {}).playlistId
-        FavouritesRepository(db).toggle(channels(id).single { it.name == "One" })
+        FavouritesRepository(db).toggle(ProfileId.MAIN, channels(id).single { it.name == "One" })
 
         serve("/list.m3u", loginList("u2/p2")) // same address, new keys
         successOf(repo.refresh(id) {})
-        assertFalse(FavouritesRepository(db).isFavourite(channels(id).single { it.name == "One" }))
+        assertFalse(FavouritesRepository(db).isFavourite(ProfileId.MAIN, channels(id).single { it.name == "One" }))
     }
 
     @Test fun failedSourceEditKeepsNewValuesAndOldChannelsThenCarriesOverLater() = runTest {
         serve("/u1.m3u", loginList("u1/p1"))
         val id = successOf(repo.addM3u("P", server.url("/u1.m3u").toString()) {}).playlistId
-        FavouritesRepository(db).toggle(channels(id).single { it.name == "One" })
+        FavouritesRepository(db).toggle(ProfileId.MAIN, channels(id).single { it.name == "One" })
         val before = channels(id)
 
         val r = repo.updateSource(id, SourceEdit.M3uUrl(server.url("/u2.m3u").toString())) {} // 404 for now
@@ -399,7 +400,7 @@ class PlaylistSourcesTest {
         // The next successful update (e.g. a scheduled one) still carries the favourite over.
         serve("/u2.m3u", loginList("u2/p2"))
         successOf(repo.refresh(id) {})
-        assertTrue(FavouritesRepository(db).isFavourite(channels(id).single { it.name == "One" }))
+        assertTrue(FavouritesRepository(db).isFavourite(ProfileId.MAIN, channels(id).single { it.name == "One" }))
         assertFalse(playlist(id).rekeyPending)
     }
 

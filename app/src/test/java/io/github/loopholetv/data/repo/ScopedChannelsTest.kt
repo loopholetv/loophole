@@ -1,5 +1,6 @@
 package io.github.loopholetv.data.repo
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.i18n.EnglishTexts
 import io.github.loopholetv.data.db.AppDatabase
@@ -58,7 +59,7 @@ class ScopedChannelsTest {
     @After fun tearDown() = db.close()
 
     private fun c(key: String) = ch.getValue(key)
-    private suspend fun fav(vararg keys: String) = keys.forEach { db.favouriteDao().add(c(it).ref, Instant.ofEpochMilli(++t)) }
+    private suspend fun fav(vararg keys: String) = keys.forEach { db.favouriteDao().add("main", c(it).ref, Instant.ofEpochMilli(++t)) }
 
     private suspend fun setVisible(key: String, visible: Boolean) =
         db.channelDao().updateAll(listOf(db.channelDao().byId(c(key).id)!!.copy(visible = visible)))
@@ -119,15 +120,15 @@ class ScopedChannelsTest {
     }
 
     @Test fun favouritesPagesAreInvalidatedWhenFavouritesChange() = runTest {
-        val first = scoped.pages(ChannelScope.Favourites)
+        val first = scoped.pages(ProfileId.MAIN, ChannelScope.Favourites)
         assertEquals(emptyList<String>(), first.loadAll().map { it.key })
         fav("c")
         awaitInvalid(first)
-        val second = scoped.pages(ChannelScope.Favourites)
+        val second = scoped.pages(ProfileId.MAIN, ChannelScope.Favourites)
         assertEquals(listOf("c"), second.loadAll().map { it.key })
-        db.favouriteDao().remove(c("c").playlistId, "c")
+        db.favouriteDao().remove("main", c("c").playlistId, "c")
         awaitInvalid(second)
-        assertEquals(emptyList<String>(), scoped.pages(ChannelScope.Favourites).loadAll().map { it.key })
+        assertEquals(emptyList<String>(), scoped.pages(ProfileId.MAIN, ChannelScope.Favourites).loadAll().map { it.key })
     }
 
     /** Room invalidates on its own executor: wait in real time, not the test's virtual time. */
@@ -138,34 +139,34 @@ class ScopedChannelsTest {
     @Test fun favouritesScopeZapsInFavouriteOrder() = runTest {
         fav("d", "a", "e")
         val scope = ChannelScope.Favourites
-        assertEquals(listOf("d", "a", "e"), scoped.pages(scope).loadAll().map { it.key })
-        assertEquals(c("a"), scoped.neighbour(c("d"), scope, +1))
-        assertEquals(c("d"), scoped.neighbour(c("e"), scope, +1)) // wraps
-        assertEquals(c("e"), scoped.neighbour(c("d"), scope, -1))
-        assertEquals(listOf("d", "a", "e"), scoped.around(c("a"), scope, 5).map { it.key })
+        assertEquals(listOf("d", "a", "e"), scoped.pages(ProfileId.MAIN, scope).loadAll().map { it.key })
+        assertEquals(c("a"), scoped.neighbour(ProfileId.MAIN, c("d"), scope, +1))
+        assertEquals(c("d"), scoped.neighbour(ProfileId.MAIN, c("e"), scope, +1)) // wraps
+        assertEquals(c("e"), scoped.neighbour(ProfileId.MAIN, c("d"), scope, -1))
+        assertEquals(listOf("d", "a", "e"), scoped.around(ProfileId.MAIN, c("a"), scope, 5).map { it.key })
     }
 
     @Test fun groupScopeDelegatesToChannelDao() = runTest {
         val news = ChannelScope.Group(p, "News")
-        assertEquals(listOf("a", "c", "e"), scoped.pages(news).loadAll().map { it.key })
-        assertEquals(listOf("a", "b", "c", "d", "e"), scoped.pages(ChannelScope.All).loadAll().map { it.key })
-        assertEquals(c("c"), scoped.neighbour(c("a"), news, +1))
-        assertEquals(c("a"), scoped.neighbour(c("e"), news, +1))
-        assertEquals(c("b"), scoped.neighbour(c("a"), ChannelScope.All, +1))
-        assertEquals(listOf("a", "c", "e"), scoped.around(c("c"), news, 1).map { it.key })
-        assertEquals(listOf("b", "c", "d"), scoped.around(c("c"), ChannelScope.All, 1).map { it.key })
+        assertEquals(listOf("a", "c", "e"), scoped.pages(ProfileId.MAIN, news).loadAll().map { it.key })
+        assertEquals(listOf("a", "b", "c", "d", "e"), scoped.pages(ProfileId.MAIN, ChannelScope.All).loadAll().map { it.key })
+        assertEquals(c("c"), scoped.neighbour(ProfileId.MAIN, c("a"), news, +1))
+        assertEquals(c("a"), scoped.neighbour(ProfileId.MAIN, c("e"), news, +1))
+        assertEquals(c("b"), scoped.neighbour(ProfileId.MAIN, c("a"), ChannelScope.All, +1))
+        assertEquals(listOf("a", "c", "e"), scoped.around(ProfileId.MAIN, c("c"), news, 1).map { it.key })
+        assertEquals(listOf("b", "c", "d"), scoped.around(ProfileId.MAIN, c("c"), ChannelScope.All, 1).map { it.key })
         // A legacy scope zaps like its resolved group.
-        assertEquals(c("c"), scoped.neighbour(c("a"), ChannelScope.Group(0, "News"), +1))
+        assertEquals(c("c"), scoped.neighbour(ProfileId.MAIN, c("a"), ChannelScope.Group(0, "News"), +1))
     }
 
     @Test fun containsChecksFavouriteMembershipAndGroup() = runTest {
         fav("b")
-        assertTrue(scoped.contains(c("a"), ChannelScope.All))
-        assertTrue(scoped.contains(c("a"), ChannelScope.Group(p, "News")))
-        assertFalse(scoped.contains(c("a"), ChannelScope.Group(p + 1, "News")))
-        assertFalse(scoped.contains(c("b"), ChannelScope.Group(p, "News")))
-        assertTrue(scoped.contains(c("b"), ChannelScope.Favourites))
-        assertFalse(scoped.contains(c("a"), ChannelScope.Favourites))
+        assertTrue(scoped.contains(ProfileId.MAIN, c("a"), ChannelScope.All))
+        assertTrue(scoped.contains(ProfileId.MAIN, c("a"), ChannelScope.Group(p, "News")))
+        assertFalse(scoped.contains(ProfileId.MAIN, c("a"), ChannelScope.Group(p + 1, "News")))
+        assertFalse(scoped.contains(ProfileId.MAIN, c("b"), ChannelScope.Group(p, "News")))
+        assertTrue(scoped.contains(ProfileId.MAIN, c("b"), ChannelScope.Favourites))
+        assertFalse(scoped.contains(ProfileId.MAIN, c("a"), ChannelScope.Favourites))
     }
 
     @Test fun channelListChangesFireForChannelAndFavouriteWrites() = kotlinx.coroutines.runBlocking {

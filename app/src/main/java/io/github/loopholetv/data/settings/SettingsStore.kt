@@ -141,6 +141,9 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
             confirmExit = this[CONFIRM_EXIT] ?: d.confirmExit,
             checkForUpdates = this[CHECK_FOR_UPDATES] ?: d.checkForUpdates,
             lastGuideScope = this[LAST_GUIDE_SCOPE],
+            activeProfile = this[ACTIVE_PROFILE] ?: d.activeProfile,
+            kidsAtExit = this[KIDS_AT_EXIT] ?: d.kidsAtExit,
+            profilesHintShown = this[PROFILES_HINT_SHOWN] ?: d.profilesHintShown,
             userAgent = this[USER_AGENT]?.trim()?.takeIf { it.isNotEmpty() },
             udpProxy = this[UDP_PROXY]?.trim()?.takeIf { it.isNotEmpty() },
             castAllowJoin = this[CAST_ALLOW_JOIN] ?: d.castAllowJoin,
@@ -255,6 +258,9 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         this[CHECK_FOR_UPDATES] = s.checkForUpdates
         val scope = s.lastGuideScope
         if (scope == null) remove(LAST_GUIDE_SCOPE) else this[LAST_GUIDE_SCOPE] = scope
+        this[ACTIVE_PROFILE] = s.activeProfile
+        this[KIDS_AT_EXIT] = s.kidsAtExit
+        this[PROFILES_HINT_SHOWN] = s.profilesHintShown
         putOrRemove(USER_AGENT, s.userAgent)
         putOrRemove(UDP_PROXY, s.udpProxy)
         this[CAST_ALLOW_JOIN] = s.castAllowJoin
@@ -371,6 +377,9 @@ class SettingsStore(private val store: DataStore<Preferences>) : VodFillFlags, P
         val CONFIRM_EXIT = booleanPreferencesKey("confirm_exit")
         val CHECK_FOR_UPDATES = booleanPreferencesKey("check_for_updates")
         val LAST_GUIDE_SCOPE = stringPreferencesKey("last_guide_scope")
+        val ACTIVE_PROFILE = stringPreferencesKey("active_profile")
+        val KIDS_AT_EXIT = booleanPreferencesKey("kids_at_exit")
+        val PROFILES_HINT_SHOWN = booleanPreferencesKey("profiles_hint_shown")
         val USER_AGENT = stringPreferencesKey("user_agent")
         val UDP_PROXY = stringPreferencesKey("udp_proxy")
         val CAST_ALLOW_JOIN = booleanPreferencesKey("cast_allow_join")

@@ -3,6 +3,7 @@ package io.github.loopholetv.sync
 import io.github.loopholetv.data.db.AppDatabase
 import io.github.loopholetv.data.db.ChannelPrefsEntity
 import io.github.loopholetv.data.db.FilmEntity
+import io.github.loopholetv.data.db.ProfileEntity
 import io.github.loopholetv.data.db.ShowEntity
 import io.github.loopholetv.data.db.SyncMarkEntity
 import io.github.loopholetv.data.db.addXtreamPlaylist
@@ -11,6 +12,7 @@ import io.github.loopholetv.data.db.inMemoryDb
 import io.github.loopholetv.data.db.insertChannels
 import io.github.loopholetv.data.db.loadAll
 import io.github.loopholetv.data.db.rowCount
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.ChannelEdits
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.repo.FavouritesRepository
@@ -27,6 +29,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -67,16 +70,16 @@ class MarkApplierTest {
 
     private suspend fun tagOf(playlistId: Long) = syncTag(db.playlistDao().byId(playlistId)!!)!!
 
-    private suspend fun favouriteKeys(): List<String> = db.favouriteDao().refs().first().map { it.key }
+    private suspend fun favouriteKeys(): List<String> = db.favouriteDao().refs("main").first().map { it.key }
 
-    private suspend fun stored(kind: SyncKind, tag: String, key: String) = db.syncMarkDao().get(kind, tag, key)
+    private suspend fun stored(kind: SyncKind, tag: String, key: String) = db.syncMarkDao().get(MarkKey(kind, "main", tag, key))
 
     @Test fun presentMarkAddsAtTheEndOfFavourites() = runTest {
         val p = playlist("a")
         db.insertChannels(channel(p, "c1", 1, "One"), channel(p, "c2", 2, "Two"), channel(p, "c3", 3, "Three"))
         val tag = tagOf(p)
-        favourites.toggle(db.channelDao().byKey(p, "c2")!!)
-        favourites.toggle(db.channelDao().byKey(p, "c3")!!)
+        favourites.toggle(ProfileId.MAIN, db.channelDao().byKey(p, "c2")!!)
+        favourites.toggle(ProfileId.MAIN, db.channelDao().byKey(p, "c3")!!)
 
         val result = applier.apply(listOf(mark(tag = tag, key = "c1")))
 
@@ -197,7 +200,7 @@ class MarkApplierTest {
         val tag = tagOf(p)
         applier.apply(listOf(mark(tag = tag, key = "c1")))
         // A restore removes the favourite without stamping a removal: the mark stays as it was.
-        db.favouriteDao().remove(p, "c1")
+        db.favouriteDao().remove("main", p, "c1")
 
         assertEquals(0, applier.retryUnresolved())
 
@@ -209,8 +212,8 @@ class MarkApplierTest {
         val p = playlist("a")
         val c = db.insertChannels(channel(p, "local-1", 1, "BBC News")).getValue("local-1")
         // This TV removed the favourite just now; the other TV's older presence arrives under its own key.
-        favourites.toggle(c)
-        favourites.toggle(c)
+        favourites.toggle(ProfileId.MAIN, c)
+        favourites.toggle(ProfileId.MAIN, c)
         val older = mark(tag = "other-tag", key = "r-1", name = "BBC News", stampMs = 1_600_000_000_000L)
 
         val result = applier.apply(listOf(older))
@@ -236,7 +239,7 @@ class MarkApplierTest {
         applier.apply(listOf(mark(tag = tagOf(p), key = "c1")))
 
         assertEquals(listOf("c1"), favouriteKeys())
-        assertTrue(db.favouriteDao().channels().loadAll().isEmpty())
+        assertTrue(db.favouriteDao().channels("main").loadAll().isEmpty())
     }
 
     @Test fun hugeMarkSetIsBatched() = runTest {
@@ -265,15 +268,15 @@ class MarkApplierTest {
         val tag = tagOf(p)
 
         applier.apply(listOf(mark(SyncKind.MY_FILM, tag, "x-other", name = "Dune", year = 2021)))
-        assertTrue(db.vodLibraryDao().isInList(TitleKind.FILM, p, "f1"))
-        val addedAt = db.vodLibraryDao().myListRows().single().addedAt
+        assertTrue(db.vodLibraryDao().isInList("main", TitleKind.FILM, p, "f1"))
+        val addedAt = db.vodLibraryDao().myListRows("main").single().addedAt
 
         // The same fact again (a later mark, still present) does not move the entry.
         applier.apply(listOf(mark(SyncKind.MY_FILM, tag, "x-other", name = "Dune", year = 2021, stampMs = 1_699_000_009_000L)))
-        assertEquals(addedAt, db.vodLibraryDao().myListRows().single().addedAt)
+        assertEquals(addedAt, db.vodLibraryDao().myListRows("main").single().addedAt)
 
         applier.apply(listOf(mark(SyncKind.MY_FILM, tag, "x-other", present = false, name = "Dune", year = 2021, stampMs = 1_699_000_019_000L)))
-        assertFalse(db.vodLibraryDao().isInList(TitleKind.FILM, p, "f1"))
+        assertFalse(db.vodLibraryDao().isInList("main", TitleKind.FILM, p, "f1"))
     }
 
     @Test fun showOnMyListResolvesByTitle() = runTest {
@@ -283,7 +286,7 @@ class MarkApplierTest {
         val result = applier.apply(listOf(mark(SyncKind.MY_SHOW, "other", "r-s", name = "the show")))
 
         assertEquals(1, result.applied)
-        assertTrue(db.vodLibraryDao().isInList(TitleKind.SHOW, p, "s1"))
+        assertTrue(db.vodLibraryDao().isInList("main", TitleKind.SHOW, p, "s1"))
     }
 
     @Test fun ambiguousMarkIsKeptAndNeverGuessed() = runTest {
@@ -333,8 +336,8 @@ class MarkApplierTest {
     @Test fun ownOlderRemovalMetByARemotePresenceByFallbackIsNotRestamped() = runTest {
         val p = playlist("a")
         val c = db.insertChannels(channel(p, "local-1", 1, "BBC News")).getValue("local-1")
-        favourites.toggle(c)
-        favourites.toggle(c)
+        favourites.toggle(ProfileId.MAIN, c)
+        favourites.toggle(ProfileId.MAIN, c)
         val remote = mark(tag = "other-tag", key = "r-1", name = "BBC News", stampMs = wallMs + 1_000)
         applier.apply(listOf(remote))
         assertEquals(listOf("local-1"), favouriteKeys())
@@ -358,5 +361,138 @@ class MarkApplierTest {
 
         assertEquals(listOf("k"), favouriteKeys())
         assertEquals(0, db.syncMarkDao().unresolvedCount().first())
+    }
+
+    private val other = "0123456789abcdef"
+    private val winner = "fedcba9876543210"
+
+    private suspend fun profile(id: String, deleted: Boolean = false, mergedInto: String? = null) =
+        db.profileDao().upsert(ProfileEntity(id, "Name", 0, false, deleted, 1L, "tv-a", 1L, mergedInto))
+
+    private suspend fun favouriteKeysOf(profile: String): List<String> = db.favouriteDao().refs(profile).first().map { it.key }
+
+    private suspend fun storedFor(profile: String, tag: String, key: String) =
+        db.syncMarkDao().get(MarkKey(SyncKind.FAVOURITE, profile, tag, key))
+
+    @Test fun markApplierWritesUnderTheMarksProfileNotTheActiveOne() = runTest {
+        val p = playlist("a")
+        db.insertChannels(channel(p, "c1", 1, "One"))
+        profile(other)
+        val tag = tagOf(p)
+
+        val result = applier.apply(listOf(mark(tag = tag, key = "c1").copy(profileId = other)))
+
+        assertEquals(ApplyResult(applied = 1, unresolved = 0, ignored = 0), result)
+        assertEquals(listOf("c1"), favouriteKeysOf(other))
+        assertEquals(emptyList<String>(), favouriteKeys())
+        assertTrue(storedFor(other, tag, "c1")!!.present)
+        assertNull(stored(SyncKind.FAVOURITE, tag, "c1"))
+
+        // A removal for the profile removes its row only.
+        favourites.toggle(ProfileId.MAIN, db.channelDao().byKey(p, "c1")!!)
+        applier.apply(listOf(mark(tag = tag, key = "c1", present = false, stampMs = 1_699_000_001_000L).copy(profileId = other)))
+        assertEquals(emptyList<String>(), favouriteKeysOf(other))
+        assertEquals(listOf("c1"), favouriteKeys())
+    }
+
+    @Test fun markApplierWritesMyListUnderTheMarksProfile() = runTest {
+        val p = playlist("a")
+        db.vodWriteDao().upsertFilms(listOf(FilmEntity(p, "f1", "Dune", "C", null, "http://s.test/f1", null, null, null, 0, Instant.EPOCH, providerYear = 2021)))
+        profile(other)
+
+        applier.apply(listOf(mark(SyncKind.MY_FILM, tagOf(p), "f1", name = "Dune", year = 2021).copy(profileId = other)))
+
+        assertTrue(db.vodLibraryDao().isInList(other, TitleKind.FILM, p, "f1"))
+        assertFalse(db.vodLibraryDao().isInList("main", TitleKind.FILM, p, "f1"))
+    }
+
+    @Test fun aMarkForADeletedProfileIsDropped() = runTest {
+        val p = playlist("a")
+        db.insertChannels(channel(p, "c1", 1, "One"))
+        profile(other, deleted = true)
+
+        val result = applier.apply(listOf(mark(tag = tagOf(p), key = "c1").copy(profileId = other)))
+
+        assertEquals(ApplyResult(applied = 0, unresolved = 0, ignored = 1), result)
+        assertEquals(0, db.rowCount("sync_marks"))
+        assertEquals(0, db.rowCount("favourites"))
+    }
+
+    @Test fun aMarkForAnUnknownProfileIsDropped() = runTest {
+        val p = playlist("a")
+        db.insertChannels(channel(p, "c1", 1, "One"))
+
+        val result = applier.apply(listOf(mark(tag = tagOf(p), key = "c1").copy(profileId = other)))
+
+        assertEquals(1, result.ignored)
+        assertEquals(0, db.rowCount("sync_marks"))
+        assertEquals(0, db.rowCount("favourites"))
+    }
+
+    @Test fun aMarkForAMergedLoserGoesToTheWinnerWithItsOriginalStamp() = runTest {
+        val p = playlist("a")
+        db.insertChannels(channel(p, "c1", 1, "One"))
+        profile(winner)
+        profile(other, deleted = true, mergedInto = winner)
+        val tag = tagOf(p)
+        val incoming = mark(tag = tag, key = "c1", stampMs = 1_699_000_000_000L, node = "tv-b").copy(profileId = other)
+
+        val result = applier.apply(listOf(incoming))
+
+        assertEquals(1, result.applied)
+        assertEquals(listOf("c1"), favouriteKeysOf(winner))
+        assertEquals(emptyList<String>(), favouriteKeysOf(other))
+        val kept = storedFor(winner, tag, "c1")!!
+        assertEquals(incoming.stamp, kept.stamp)
+        assertEquals("tv-b", kept.stampNode)
+        assertNull(storedFor(other, tag, "c1"))
+    }
+
+    @Test fun waitingMarksSettleUnderTheirOwnProfile() = runTest {
+        val p = playlist("a")
+        val tag = tagOf(p)
+        profile(other)
+        applier.apply(
+            listOf(
+                mark(tag = tag, key = "late", name = "Late Show"),
+                mark(tag = tag, key = "late", name = "Late Show").copy(profileId = other, stamp = stampAt(1_699_000_001_000L)),
+            ),
+        )
+        assertEquals(2, db.syncMarkDao().unresolvedCount().first())
+
+        db.insertChannels(channel(p, "late", 1, "Late Show"))
+        assertEquals(2, applier.retryUnresolved())
+
+        assertEquals(listOf("late"), favouriteKeys())
+        assertEquals(listOf("late"), favouriteKeysOf(other))
+        assertEquals(0, db.syncMarkDao().unresolvedCount().first())
+    }
+
+    @Test fun aWaitingMarkOfAProfileThatIsGoneIsLeftAlone() = runTest {
+        val p = playlist("a")
+        val tag = tagOf(p)
+        profile(other)
+        applier.apply(listOf(mark(tag = tag, key = "late", name = "Late Show").copy(profileId = other)))
+        profile(other, deleted = true)
+
+        db.insertChannels(channel(p, "late", 1, "Late Show"))
+
+        assertEquals(0, applier.retryUnresolved())
+        assertEquals(emptyList<String>(), favouriteKeysOf(other))
+    }
+
+    @Test fun newerLocalMarkComparesWithinTheProfile() = runTest {
+        val p = playlist("a")
+        val c = db.insertChannels(channel(p, "local-1", 1, "BBC News")).getValue("local-1")
+        profile(other)
+        // The original profile removed the favourite just now; only its own marks can outrank an older fact.
+        favourites.toggle(ProfileId.MAIN, c)
+        favourites.toggle(ProfileId.MAIN, c)
+        val older = mark(tag = "other-tag", key = "r-1", name = "BBC News", stampMs = 1_600_000_000_000L)
+
+        applier.apply(listOf(older, older.copy(profileId = other)))
+
+        assertEquals("the profile's own newer removal still wins", emptyList<String>(), favouriteKeys())
+        assertEquals("another profile's newer removal does not", listOf("local-1"), favouriteKeysOf(other))
     }
 }

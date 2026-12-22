@@ -67,6 +67,12 @@ data class AppSettings(
     /** Look for a new Loophole release on app start (at most once a day). */
     val checkForUpdates: Boolean = true,
     val lastGuideScope: String? = null,
+    /** The profile in use on this TV, as its id; read through the profile session, which checks it. */
+    val activeProfile: String = "main",
+    /** Set when a Kids profile became active and cleared only by a successful leave; survives a restart. */
+    val kidsAtExit: Boolean = false,
+    /** Set once the note that everything so far is in the original profile was shown; this TV's own. */
+    val profilesHintShown: Boolean = false,
     /** General User-Agent; null means the built-in default. */
     val userAgent: String? = null,
     /** UDP proxy as `host:port`; null means off. */
@@ -115,7 +121,7 @@ data class AppSettings(
             "epgUpdateHours=$epgUpdateHours, epgUpdateOnStart=$epgUpdateOnStart, " + // not UI text
             "epgUpdateOnPlaylistChange=$epgUpdateOnPlaylistChange, epgPastDays=$epgPastDays, " + // not UI text
             "epgStoreDescriptions=$epgStoreDescriptions, lastChannelOnStart=$lastChannelOnStart, " + // not UI text
-            "confirmExit=$confirmExit, checkForUpdates=$checkForUpdates, lastGuideScope=$lastGuideScope, " + // not UI text
+            "confirmExit=$confirmExit, checkForUpdates=$checkForUpdates, lastGuideScope=$lastGuideScope, kidsAtExit=$kidsAtExit, " + // not UI text
             "userAgent=$userAgent, udpProxy=$udpProxy, castAllowJoin=$castAllowJoin, castTvName=$castTvName, syncEnabled=$syncEnabled, " + // not UI text
             "onboardingSkipped=$onboardingSkipped, playback=$playback, remote=$remote, " + // not UI text
             "recordStorage=$recordStorage, smbHost=$smbHost, smbShare=$smbShare, smbFolder=$smbFolder, " + // not UI text

@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -129,6 +132,23 @@ import io.github.loopholetv.ui.setup.PadKeys
 import io.github.loopholetv.ui.setup.padKeyTag
 import io.github.loopholetv.ui.theme.LocalLoopholeColors
 import io.github.loopholetv.ui.theme.LoopholeTheme
+import io.github.loopholetv.data.parental.KidsKit
+import io.github.loopholetv.data.profile.ProfileId
+import io.github.loopholetv.data.profile.ProfileName
+import io.github.loopholetv.ui.guide.RailButton
+import io.github.loopholetv.ui.guide.RailProfile
+import io.github.loopholetv.ui.parental.PIN_OVERLAY_TAG
+import io.github.loopholetv.ui.parental.PinPrompter
+import io.github.loopholetv.ui.parental.PinPromptHost
+import io.github.loopholetv.ui.parental.PinPurpose
+import io.github.loopholetv.ui.profile.KIDS_TAG
+import io.github.loopholetv.ui.profile.PickerEntry
+import io.github.loopholetv.ui.profile.ProfileColours
+import io.github.loopholetv.ui.profile.ProfilePickerBody
+import io.github.loopholetv.ui.settings.ProfilesPage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import org.junit.rules.TemporaryFolder
 import io.github.loopholetv.ui.theme.panelAlphas
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -149,6 +169,8 @@ import java.time.ZoneOffset
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RtlTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val main = io.github.loopholetv.ui.MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
 
     private fun appearance(language: AppLanguage, size: TextSize = TextSize.NORMAL) = AppearanceSettings(language = language, textSize = size)
 
@@ -790,5 +812,204 @@ class RtlTest {
         compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
         compose.waitForIdle()
         assertTileFocused(items[2])
+    }
+
+    // ---- Profiles ----
+
+    private val arabicProfile = "سارة"
+    private val random = java.security.SecureRandom()
+
+    private fun pickerEntry(name: String, kids: Boolean = false, main: Boolean = false) =
+        PickerEntry(if (main) ProfileId.MAIN else ProfileId.random(random), name, 1, kids, needsSuffix = false, isCurrent = main)
+
+    private fun showPicker(language: AppLanguage, entries: List<PickerEntry>) {
+        compose.setContent {
+            LoopholeTheme(appearance(language)) {
+                val focus = remember { FocusRequester() }
+                ProfilePickerBody(entries, entries.first().id, focus) {}
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun pickerRowMirrors() {
+        val entries = listOf(pickerEntry("Alpha", kids = true, main = true), pickerEntry("Bravo"), pickerEntry("Cedar"))
+        showPicker(AppLanguage.ARABIC, entries)
+        val names = listOf("Alpha", "Bravo", "Cedar").map { textBounds(it) }
+        assertTrue("the first profile is at the right and the rest follow to the left: $names", names.zipWithNext().all { (a, b) -> a.left > b.left })
+        val tag = textBounds(arabicText(R.string.profile_kids_label))
+        assertTrue("the Kids tag is under its name", tag.top >= names[0].bottom)
+        assertEquals("and centred on it", names[0].center.x, tag.center.x, 2f)
+        val avatar = compose.onNodeWithContentDescription(arabicProfileDescription("Alpha"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the name is under its avatar", names[0].top >= avatar.bottom)
+        assertEquals("and centred on it", avatar.center.x, names[0].center.x, 2f)
+    }
+
+    private fun arabicProfileDescription(name: String): String {
+        val base: Context = ApplicationProvider.getApplicationContext()
+        return base.localized(LocaleList.forLanguageTags("ar")).resources.getString(R.string.profile_avatar_description, name)
+    }
+
+    @Test fun pickerFocusMovesByPhysicalDirection() {
+        showPicker(AppLanguage.ARABIC, listOf(pickerEntry("Alpha", main = true), pickerEntry("Bravo"), pickerEntry("Cedar")))
+        compose.onNodeWithText("Alpha").requestFocus()
+        compose.onNodeWithText("Alpha").assertIsFocused()
+        // Bravo is drawn to the left of Alpha, so Left reaches it, and Right comes back.
+        compose.onNodeWithText("Alpha").performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Bravo").assertIsFocused()
+        compose.onNodeWithText("Bravo").performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Alpha").assertIsFocused()
+    }
+
+    private fun profilesVm(fixture: ProfileScreenFixture, vararg names: String): io.github.loopholetv.ui.settings.ProfilesViewModel {
+        names.forEach { fixture.make(it) }
+        val vm = fixture.viewModel()
+        compose.waitUntil(10_000) { vm.state.value.rows.size == names.size + 1 }
+        return vm
+    }
+
+    @Test fun profilesPageIsRightAligned() {
+        ProfileScreenFixture(main, tmp.root).use { fixture ->
+            val vm = profilesVm(fixture, "Anna")
+            compose.setContent {
+                LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                    Box(Modifier.width(336.dp).testTag("page")) { WithPins(fixture) { ProfilesPage(vm, null, {}, { _, _ -> }) } }
+                }
+            }
+            compose.waitForIdle()
+            val page = bounds("page")
+            val main = textBounds(arabicText(R.string.profile_main_name))
+            val add = textBounds(arabicText(R.string.profile_add_action))
+            assertTrue("the original's name is in the right half: $main in $page", main.center.x > page.center.x)
+            assertTrue("Add profile starts at the right: $add in $page", add.right > page.right - 48f)
+            val avatar = compose.onNodeWithContentDescription(arabicProfileDescription(arabicText(R.string.profile_main_name)), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("the avatar is at the right of the name: $avatar $main", avatar.left > main.left)
+        }
+    }
+
+    @Test fun avatarLetterOfAnArabicNameIsAWholeGrapheme() {
+        // A letter with its vowel mark is two code points and one character.
+        val name = "كَتَب"
+        val letter = ProfileName.initial(name)
+        assertEquals(2, letter.length)
+        showPicker(AppLanguage.ARABIC, listOf(pickerEntry(name, main = true)))
+        val shown = compose.onAllNodes(hasText(letter), useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals("the avatar draws the letter with its mark, whole", 1, shown.size)
+    }
+
+    @Test fun profileNamesUseContentDirection() {
+        ProfileScreenFixture(main, tmp.root).use { fixture ->
+            val vm = profilesVm(fixture, "Anna", arabicProfile)
+            language = AppLanguage.ARABIC
+            val entries = listOf(pickerEntry("Anna", main = true), pickerEntry(arabicProfile))
+            compose.setContent {
+                LoopholeTheme(appearance(language)) {
+                    Column {
+                        Box(Modifier.width(336.dp)) { WithPins(fixture) { ProfilesPage(vm, null, {}, { _, _ -> }) } }
+                        Box(Modifier.width(600.dp)) { ProfilePickerBody(entries, entries.first().id, remember { FocusRequester() }) {} }
+                    }
+                }
+            }
+            for (shown in listOf(AppLanguage.ARABIC, AppLanguage.ENGLISH)) {
+                language = shown
+                compose.waitForIdle()
+                // Each name is on the page and in the picker: both read in the name's own direction, in any language.
+                for (node in compose.onAllNodes(hasText("Anna"), useUnmergedTree = true).fetchSemanticsNodes()) {
+                    assertEquals("$shown: a Latin name reads left to right", ResolvedTextDirection.Ltr, directionOf(node))
+                }
+                for (node in compose.onAllNodes(hasText(arabicProfile), useUnmergedTree = true).fetchSemanticsNodes()) {
+                    assertEquals("$shown: an Arabic name reads right to left", ResolvedTextDirection.Rtl, directionOf(node))
+                }
+                assertEquals("$shown: two places show each name", 2, compose.onAllNodes(hasText("Anna"), useUnmergedTree = true).fetchSemanticsNodes().size)
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun WithPins(fixture: ProfileScreenFixture, content: @androidx.compose.runtime.Composable () -> Unit) =
+        androidx.compose.runtime.CompositionLocalProvider(io.github.loopholetv.ui.parental.LocalPinPrompter provides fixture.prompter, content = content)
+
+    private fun directionOf(node: SemanticsNode): ResolvedTextDirection {
+        val result = mutableListOf<TextLayoutResult>()
+        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(result)
+        return result.single().getParagraphDirection(0)
+    }
+
+    @Test fun kidsTagAndAvatarKeepTheirSize() {
+        val entries = listOf(pickerEntry("Alpha", kids = true, main = true))
+        val context: Context = ApplicationProvider.getApplicationContext()
+        language = AppLanguage.ENGLISH
+        compose.setContent {
+            LoopholeTheme(appearance(language)) { ProfilePickerBody(entries, entries.first().id, remember { FocusRequester() }) {} }
+        }
+        val sizes = listOf(AppLanguage.ENGLISH, AppLanguage.ARABIC).map { shown ->
+            language = shown
+            compose.waitForIdle()
+            val ar = shown == AppLanguage.ARABIC
+            val description = if (ar) arabicProfileDescription("Alpha") else context.getString(R.string.profile_avatar_description, "Alpha")
+            compose.onNodeWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNode().size to
+                compose.onNodeWithTag(KIDS_TAG, useUnmergedTree = true).fetchSemanticsNode().size
+        }
+        // The tag's width follows its text; its height and the avatar do not change with the direction.
+        assertEquals("the avatar is the same size", sizes[0].first, sizes[1].first)
+        assertEquals("the tag is as tall", sizes[0].second.height, sizes[1].second.height)
+    }
+
+    @Test fun switchItemAndLeaveKidsLineMirror() {
+        val kit = KidsKit(tmp.root)
+        try {
+            kit.withLockedPin()
+            kit.lock.kids = true
+            val prompter = PinPrompter(kit.lock)
+            compose.setContent {
+                LoopholeTheme(appearance(AppLanguage.ARABIC)) {
+                    Column {
+                        // The rail as it rests, at the start (right) of the screen.
+                        Box(Modifier.fillMaxWidth().height(200.dp)) {
+                            SideRail(
+                                items = railItemsFor(films = false, shows = false, pin = false, profiles = true),
+                                onSelect = {}, onFocused = {},
+                                profile = RailProfile(ProfileColours.of(1), "Alpha"),
+                                modifier = Modifier.testTag("rail"),
+                            )
+                        }
+                        // The item as it reads when the rail is open.
+                        Box(Modifier.width(198.dp).testTag("open")) {
+                            RailButton(
+                                RailItem.PROFILE, stringResource(R.string.profile_switch_action), current = false,
+                                avatar = RailProfile(ProfileColours.of(1), "Alpha"), expanded = true, onClick = {}, modifier = Modifier,
+                            )
+                        }
+                    }
+                    PinPromptHost(prompter)
+                }
+            }
+            compose.waitForIdle()
+            val rail = bounds("rail")
+            val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+            assertTrue("the rail docks at the right edge: $rail of $root", rail.right > root.right - 1f)
+            val open = bounds("open")
+            val label = textBounds(arabicText(R.string.profile_switch_action))
+            val avatar = compose.onAllNodes(hasContentDescription(arabicProfileDescription("Alpha")), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+            val openAvatar = avatar.single { it.top >= open.top && it.bottom <= open.bottom }
+            assertTrue("the avatar is at the item's right: $openAvatar of $open", openAvatar.right > open.right - 40f)
+            assertTrue("the label is to the left of the avatar: $label $openAvatar", label.right <= openAvatar.left)
+            assertEquals("the label reads right to left", ResolvedTextDirection.Rtl, paragraphDirection(arabicText(R.string.profile_switch_action)))
+
+            kit.scope.async { prompter.ask(PinPurpose.LEAVE_KIDS) }
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag(PIN_OVERLAY_TAG).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            val screen = compose.onNodeWithTag(PIN_OVERLAY_TAG).fetchSemanticsNode().boundsInRoot
+            val title = textBounds(arabicText(R.string.profile_leave_kids_prompt))
+            assertTrue("the line sits in the right half: $title of $screen", title.center.x > screen.center.x)
+            assertEquals(ResolvedTextDirection.Rtl, paragraphDirection(arabicText(R.string.profile_leave_kids_prompt)))
+            // The PIN boxes keep their order, as the other PIN screens do.
+            assertTrue("the first box is left of the second", bounds(io.github.loopholetv.ui.parental.pinBoxTag(0)).left < bounds(io.github.loopholetv.ui.parental.pinBoxTag(1)).left)
+        } finally {
+            kit.scope.cancel()
+            kit.db.close()
+        }
     }
 }

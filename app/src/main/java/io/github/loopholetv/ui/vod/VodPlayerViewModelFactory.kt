@@ -12,12 +12,14 @@ import io.github.loopholetv.data.vod.VodRef
 internal fun vodPlayerViewModelFactory(ref: VodRef, startMs: Long): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         val c = (this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as LoopholeApp).container
+        val profile = c.currentProfile()
         VodPlayerViewModel(
             ref = ref,
             startMs = startMs,
             playback = c.playback,
             items = c.vod::playable,
             progress = c.vodProgress,
+            profile = profile,
             next = c.vod::nextEpisode,
             label = { next -> c.vod.episodeInfo(next)?.let { countdownLabel(it.season, it.episode, it.name) } },
             autoPlay = { c.settingsSnapshot.current.playback.autoPlayNext },

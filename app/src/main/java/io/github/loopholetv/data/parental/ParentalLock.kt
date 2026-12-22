@@ -4,6 +4,7 @@ import io.github.loopholetv.data.repo.ChannelEdits
 import io.github.loopholetv.data.repo.ChannelOverlay
 import io.github.loopholetv.data.settings.SettingsLock
 import io.github.loopholetv.data.settings.SettingsStore
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +99,32 @@ class ParentalLock(
     val state: StateFlow<LockState> = _state
 
     /** The PIN is entered and locked things are showing. False with no PIN: nothing is locked then. */
-    val isUnlocked: Boolean get() = _state.value is LockState.Unlocked
+    val isUnlocked: Boolean get() = _state.value is LockState.Unlocked && !kids
+
+    /**
+     * A Kids profile is in use: locked things stay locked, whatever PIN is typed. Set by the profile session's
+     * binding before anything reads the lock, and read without suspending.
+     */
+    var kids: Boolean
+        get() = kidsFlow.value
+        set(value) {
+            kidsFlow.value = value
+            // Closed in memory before anything else can read it; the stored visibility follows through [relock].
+            if (value && _state.value is LockState.Unlocked) _state.value = LockState.Locked
+        }
+
+    private val kidsFlow = MutableStateFlow(false)
+
+    /** [kids] as it changes, for a PIN screen that is open when Kids begins. */
+    val kidsState: StateFlow<Boolean> get() = kidsFlow
+
+    /** The last profile in use was Kids and was not left with the PIN; only the pad's Forgot PIN reads it. */
+    @Volatile
+    var kidsAtExit: Boolean = false
+
+    /** Run after [removeAll] has cleared the PIN and every lock. */
+    @Volatile
+    var onForgot: suspend () -> Unit = {}
 
     private val tries = PinTries(clock)
     private val mutex = Mutex()
@@ -126,20 +152,52 @@ class ParentalLock(
         return tries.waitSeconds()?.let { PinCheck.Wait(it) } ?: PinCheck.Wrong
     }
 
-    /** Sets (or changes) the PIN, which must be 4 digits, and unlocks. */
-    suspend fun setPin(pin: String) {
+    /**
+     * Checks [pin] against the tries limit and never unlocks: for asking the PIN as proof (leaving a Kids profile),
+     * where a right PIN opens nothing. Shares the tries with [check].
+     */
+    suspend fun verify(pin: String): PinCheck {
+        tries.waitSeconds()?.let { return PinCheck.Wait(it) }
+        if (matches(pin)) {
+            tries.reset()
+            return PinCheck.Ok
+        }
+        tries.wrong()
+        return tries.waitSeconds()?.let { PinCheck.Wait(it) } ?: PinCheck.Wrong
+    }
+
+    /**
+     * Sets (or changes) the PIN, which must be 4 digits, and unlocks. False, with nothing changed, while a Kids
+     * profile is in use: that is decided under the lock, so a Kids start between a pad's check and this call
+     * still finds it refused.
+     */
+    suspend fun setPin(pin: String): Boolean {
         require(pin.length == PIN_LENGTH && pin.all { it in '0'..'9' }) { "A PIN is $PIN_LENGTH digits" }
         val salt = PinHasher.newSalt()
         val hash = withContext(Dispatchers.Default) { PinHasher.hash(pin, salt) }
-        mutex.withLock {
+        return mutex.withLock {
+            if (kids) return@withLock false
             settings.update { it.copy(parental = it.parental.copy(pinHash = hash, pinSalt = salt)) }
             tries.reset()
             unlockLocked()
+            true
         }
     }
 
     /** Clears the PIN and every lock, and turns the Settings lock off. */
-    suspend fun removeAll() = mutex.withLock {
+    suspend fun removeAll() {
+        mutex.withLock { removeAllLocked() }
+        // The PIN is gone either way; a failing hook must not turn the removal into an error.
+        try {
+            onForgot()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "forgot hook failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun removeAllLocked() {
         cancelTimer()
         edits.clearAllLocks()
         settings.update {
@@ -201,6 +259,12 @@ class ParentalLock(
     fun onLeftApp(): Job = scope.launch { relock() }
 
     private suspend fun unlockLocked() {
+        // The one place that opens locked things: a Kids profile keeps them closed, so every reader stays right.
+        if (kids) {
+            cancelTimer()
+            lockLocked()
+            return
+        }
         cancelTimer()
         val minutes = settings.current().parental.unlockMinutes
         val until = if (minutes == 0) null else clock() + minutes * MINUTE_MS
@@ -233,6 +297,7 @@ class ParentalLock(
     }
 
     private companion object {
+        const val TAG = "ParentalLock"
         const val PIN_LENGTH = 4
         const val MINUTE_MS = 60_000L
         const val START_ATTEMPTS = 3

@@ -16,6 +16,7 @@ import io.github.loopholetv.data.db.GroupSort
 import io.github.loopholetv.data.db.HistoryEntity
 import io.github.loopholetv.data.db.PlaylistEntity
 import io.github.loopholetv.data.db.PlaylistType
+import io.github.loopholetv.data.db.ProfileEntity
 import io.github.loopholetv.data.db.RecordingEntity
 import io.github.loopholetv.data.db.RecordingState
 import io.github.loopholetv.data.db.ReminderEntity
@@ -25,6 +26,11 @@ import io.github.loopholetv.data.db.channel
 import io.github.loopholetv.data.db.inMemoryDb
 import io.github.loopholetv.data.db.insertChannels
 import io.github.loopholetv.data.db.loadAll
+import io.github.loopholetv.data.db.highestStamp
+import io.github.loopholetv.data.profile.ProfileId
+import io.github.loopholetv.data.profile.ProfileMerger
+import io.github.loopholetv.data.profile.ProfileRepository
+import io.github.loopholetv.data.profile.ProfilesSignal
 import io.github.loopholetv.data.repo.ImportResult
 import io.github.loopholetv.data.repo.LocalM3uOpener
 import io.github.loopholetv.data.repo.PlaylistRepository
@@ -148,9 +154,9 @@ class SetupImportTest {
         source.channelPrefsDao().upsert(ChannelPrefsEntity(file, "f1", customName = "Film"))
         source.groupPrefsDao().upsert(GroupPrefsEntity(m3u, "News", hidden = true, customName = "Headlines", position = 1, sortMode = GroupSort.NAME))
         source.groupPrefsDao().upsert(GroupPrefsEntity(portal, "Sport", position = 0, sortMode = GroupSort.CUSTOM))
-        source.favouriteDao().add(ChannelRef(xtream, "7"), Instant.ofEpochMilli(10))
-        source.favouriteDao().add(ChannelRef(m3u, "k1"), Instant.ofEpochMilli(20))
-        source.favouriteDao().add(ChannelRef(file, "f1"), Instant.ofEpochMilli(30))
+        source.favouriteDao().add("main", ChannelRef(xtream, "7"), Instant.ofEpochMilli(10))
+        source.favouriteDao().add("main", ChannelRef(m3u, "k1"), Instant.ofEpochMilli(20))
+        source.favouriteDao().add("main", ChannelRef(file, "f1"), Instant.ofEpochMilli(30))
         return mapOf("m3u" to m3u, "xtream" to xtream, "portal" to portal, "file" to file)
     }
 
@@ -268,7 +274,7 @@ class SetupImportTest {
         val old = target.playlistDao().insert(playlist("Old", PlaylistType.M3U, "http://old.example.test/a.m3u"))
         target.epgSourceDao().add(old, "http://old.example.test/epg.xml")
         target.groupPrefsDao().upsert(GroupPrefsEntity(old, "Old group", hidden = true))
-        target.favouriteDao().add(ChannelRef(old, "x"), Instant.ofEpochMilli(1))
+        target.favouriteDao().add("main", ChannelRef(old, "x"), Instant.ofEpochMilli(1))
         val targetSettings = SettingsStore(dataStore(backgroundScope, "target"))
 
         val exported = SetupExporter(source, sourceSettings, files("source")).export("Living room")
@@ -310,7 +316,7 @@ class SetupImportTest {
         )
         target.channelPrefsDao().upsert(ChannelPrefsEntity(same, "k9", videoDecoder = DecoderChoice.SOFTWARE, customName = "Mine"))
         target.setupDao().insertHistory(
-            listOf(HistoryEntity(same, "k1", Instant.ofEpochMilli(100)), HistoryEntity(other, "o", Instant.ofEpochMilli(200))),
+            listOf(HistoryEntity(same, "k1", "main", Instant.ofEpochMilli(100)), HistoryEntity(other, "o", "main", Instant.ofEpochMilli(200))),
         )
 
         val bundle = SetupExporter(source, sourceSettings, files("source")).export("Living room").bundle
@@ -331,7 +337,7 @@ class SetupImportTest {
         assertEquals(selfId, targetSettings.castSelfId())
 
         val newId = target.setupDao().playlists().single { it.url == "http://m3u.example.test/list.m3u" }.id
-        assertEquals(listOf(HistoryEntity(newId, "k1", Instant.ofEpochMilli(100))), target.setupDao().history())
+        assertEquals(listOf(HistoryEntity(newId, "k1", "main", Instant.ofEpochMilli(100))), target.setupDao().history())
         val prefs = target.setupDao().channelPrefs().filter { it.playlistId == newId }.associateBy { it.channelKey }
         assertEquals(
             ChannelPrefsEntity(
@@ -359,8 +365,8 @@ class SetupImportTest {
             val sourceRepo = PlaylistRepository(source, http, XtreamClient(http))
             val id = (sourceRepo.addM3u("P", url) {} as ImportResult.Success).playlistId
             val byName = source.channelDao().channelsOf(id).associateBy { it.name }
-            source.favouriteDao().add(ChannelRef(id, byName.getValue("c").key), Instant.ofEpochMilli(1))
-            source.favouriteDao().add(ChannelRef(id, byName.getValue("a").key), Instant.ofEpochMilli(2))
+            source.favouriteDao().add("main", ChannelRef(id, byName.getValue("c").key), Instant.ofEpochMilli(1))
+            source.favouriteDao().add("main", ChannelRef(id, byName.getValue("a").key), Instant.ofEpochMilli(2))
             source.channelPrefsDao().upsert(ChannelPrefsEntity(id, byName.getValue("b").key, customName = "Bee"))
             val sourceSettings = SettingsStore(dataStore(backgroundScope, "source"))
             val targetSettings = SettingsStore(dataStore(backgroundScope, "target"))
@@ -371,7 +377,7 @@ class SetupImportTest {
             server.enqueue(MockResponse().setBody(body))
             assertTrue(PlaylistRepository(target, http, XtreamClient(http)).refresh(newId) {} is ImportResult.Success)
 
-            assertEquals(listOf("c", "a"), target.favouriteDao().channels().loadAll().map { it.name })
+            assertEquals(listOf("c", "a"), target.favouriteDao().channels("main").loadAll().map { it.name })
             assertEquals("Bee", target.channelDao().channelsOf(newId).single { it.name == "b" }.customName)
         } finally {
             server.shutdown()
@@ -398,7 +404,7 @@ class SetupImportTest {
             val db = inMemoryDb()
             try {
                 val old = db.playlistDao().insert(playlist("Old", PlaylistType.M3U, "http://old.example.test/a.m3u"))
-                db.favouriteDao().add(ChannelRef(old, "x"), Instant.ofEpochMilli(1))
+                db.favouriteDao().add("main", ChannelRef(old, "x"), Instant.ofEpochMilli(1))
                 db.channelPrefsDao().upsert(ChannelPrefsEntity(old, "x", customName = "X"))
                 val before = db.copied()
                 val files = if (failure == Failure.STAGE) {
@@ -442,7 +448,7 @@ class SetupImportTest {
             val db = inMemoryDb()
             try {
                 val old = db.playlistDao().insert(playlist("Old", PlaylistType.M3U, "http://old.example.test/a.m3u"))
-                db.favouriteDao().add(ChannelRef(old, "x"), Instant.ofEpochMilli(1))
+                db.favouriteDao().add("main", ChannelRef(old, "x"), Instant.ofEpochMilli(1))
                 val before = db.copied()
                 var opened = 0
                 val files = LocalM3uOpener(resolver, sources(name), copyOutput = { f ->
@@ -513,7 +519,7 @@ class SetupImportTest {
         source.channelPrefsDao().upsert(ChannelPrefsEntity(big, "b1", customName = "Big one"))
         source.groupPrefsDao().upsert(GroupPrefsEntity(big, "Big group", hidden = true))
         source.epgSourceDao().add(big, "http://epg.example.test/big.xml")
-        source.favouriteDao().add(ChannelRef(big, "b1"), Instant.ofEpochMilli(99))
+        source.favouriteDao().add("main", ChannelRef(big, "b1"), Instant.ofEpochMilli(99))
         // A file at the cap still travels.
         source.playlistDao().update(
             source.playlistDao().byId(ids.getValue("file"))!!.copy(
@@ -632,14 +638,14 @@ class SetupImportTest {
     private suspend fun tagOf(db: AppDatabase, id: Long) = io.github.loopholetv.sync.syncTag(db.playlistDao().byId(id)!!)!!
 
     private suspend fun favouriteMark(tag: String, key: String) =
-        target.syncMarkDao().get(io.github.loopholetv.sync.SyncKind.FAVOURITE, tag, key)
+        target.syncMarkDao().get(io.github.loopholetv.sync.MarkKey(io.github.loopholetv.sync.SyncKind.FAVOURITE, "main", tag, key))
 
     /** A target holding the sender's M3U playlist with favourites [keys], each already marked present. */
     private suspend fun targetWithMarkedFavourites(vararg keys: String): Long {
         val id = target.playlistDao().insert(playlist("Main", PlaylistType.M3U, "http://m3u.example.test/list.m3u"))
         val channels = target.insertChannels(*keys.mapIndexed { i, k -> channel(id, k, i + 1) }.toTypedArray())
         val repo = io.github.loopholetv.data.repo.FavouritesRepository(target, writer()) { Instant.ofEpochMilli(5) }
-        keys.forEach { repo.toggle(channels.getValue(it)) }
+        keys.forEach { repo.toggle(ProfileId.MAIN, channels.getValue(it)) }
         return id
     }
 
@@ -689,7 +695,7 @@ class SetupImportTest {
         val old = targetWithMarkedFavourites("k1")
         val tag = tagOf(target, old)
         val repo = io.github.loopholetv.data.repo.FavouritesRepository(target, writer()) { Instant.ofEpochMilli(6) }
-        repo.toggle(target.channelDao().byKey(old, "k1")!!)
+        repo.toggle(ProfileId.MAIN, target.channelDao().byKey(old, "k1")!!)
         val removed = favouriteMark(tag, "k1")!!
         assertFalse(removed.present)
 
@@ -722,6 +728,392 @@ class SetupImportTest {
         assertEquals(sent, tags(target))
         assertNull(sent.getValue(PlaylistType.M3U_FILE))
         assertTrue(sent.filterKeys { it != PlaylistType.M3U_FILE }.values.all { it != null })
+    }
+
+    // --- Profiles ---
+
+    private val ann = ProfileId.parse("0123456789abcdef")!!
+    private val bob = ProfileId.parse("fedcba9876543210")!!
+    private val cat = ProfileId.parse("aaaaaaaaaaaaaaaa")!!
+    private val oldStamp = (NOW_MS - 10_000) shl 16
+
+    private fun profileRepo(hasPin: Boolean = true) = ProfileRepository(
+        target,
+        io.github.loopholetv.sync.SyncClock({ "tv-b" }, { NOW_MS }, { target.highestStamp() }),
+        { hasPin }, ProfilesSignal(), java.security.SecureRandom(), now = { NOW_MS },
+    )
+
+    private suspend fun seedProfile(id: ProfileId, name: String, kids: Boolean = false, colour: Int = 1) {
+        target.profileDao().upsert(ProfileEntity(id.value, name, colour, kids, false, oldStamp, "tv-a", 1L, null))
+    }
+
+    private fun m3u(url: String) = SetupPlaylist(name = "List", type = PlaylistType.M3U, url = url)
+
+    private fun bundleOf(
+        playlists: List<SetupPlaylist>,
+        favourites: List<SetupFavourite> = emptyList(),
+        profiles: List<SetupProfile> = emptyList(),
+    ) = SetupBundle(
+        fromName = "Den", playlists = playlists, favourites = favourites, settings = SetupSettings.from(AppSettings()),
+        profiles = profiles,
+    )
+
+    private fun main(name: String? = null, colour: Int = 0, kids: Boolean = false) = SetupProfile("main", name, colour, kids)
+
+    private fun fav(profile: ProfileId, key: String, playlist: Int = 0) =
+        SetupFavourite(playlist, key, addedAtMs = 5, profile = profile.value)
+
+    private suspend fun targetPlaylist(url: String) = target.playlistDao().insert(playlist("List", PlaylistType.M3U, url))
+
+    private suspend fun favouriteKeys(profile: ProfileId): List<String> =
+        target.setupDao().favourites().filter { it.profileId == profile.value }.sortedBy { it.position }.map { it.channelKey }
+
+    private suspend fun positions(profile: ProfileId): List<Long> =
+        target.setupDao().favourites().filter { it.profileId == profile.value }.map { it.position }.sorted()
+
+    private val profileSettings by lazy { SettingsStore(dataStore(CoroutineScope(Dispatchers.Unconfined), "profiles-target")) }
+
+    private suspend fun importBundle(
+        b: SetupBundle,
+        repo: ProfileRepository? = profileRepo(),
+        active: () -> ProfileId = { ProfileId.MAIN },
+        isKids: () -> Boolean = { false },
+        kidsAtExit: () -> Boolean = { false },
+        onMissing: suspend () -> Unit = {},
+    ): SetupImportResult {
+        val merger = repo?.let { ProfileMerger(target, it, { NOW_MS }, active = active) }
+        return SetupImporter(
+            target, profileSettings, files("target"), marks = writer(), profiles = repo, merger = merger,
+            activeProfile = active, isKids = isKids, kidsAtExit = kidsAtExit, leaveMissingProfile = onMissing, nowMs = { NOW_MS },
+        ).import(b)
+    }
+
+    @Test
+    fun importKeepsTheFavouritesAndHistoryOfProfilesTheBundleDoesNotName() = runTest {
+        seedProfile(ann, "Ann")
+        val old = targetPlaylist("http://m3u.example.test/a.m3u")
+        target.favouriteDao().add(ann.value, ChannelRef(old, "a1"), Instant.ofEpochMilli(1))
+        target.favouriteDao().add(ann.value, ChannelRef(old, "a2"), Instant.ofEpochMilli(2))
+        target.favouriteDao().add("main", ChannelRef(old, "m1"), Instant.ofEpochMilli(3))
+        target.historyDao().record(ann.value, ChannelRef(old, "a1"), Instant.ofEpochMilli(4), 30)
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), listOf(fav(ProfileId.MAIN, "b1")), listOf(main()))))
+
+        val now = target.setupDao().playlists().single()
+        assertTrue("the playlist is a new row", now.id != old)
+        assertEquals(listOf("a1", "a2"), favouriteKeys(ann))
+        assertEquals(listOf(1L, 2L), positions(ann))
+        assertEquals(listOf("b1"), favouriteKeys(ProfileId.MAIN))
+        assertTrue(target.setupDao().favourites().all { it.playlistId == now.id })
+        assertEquals(listOf(ann.value to "a1"), target.setupDao().history().map { it.profileId to it.channelKey })
+        assertEquals(listOf("main", ann.value), target.setupDao().liveProfiles().map { it.id })
+    }
+
+    @Test
+    fun aCarriedProfileLosesOnlyTheFavouritesOfPlaylistsThatWent() = runTest {
+        seedProfile(ann, "Ann")
+        val kept = targetPlaylist("http://m3u.example.test/a.m3u")
+        val gone = targetPlaylist("http://m3u.example.test/gone.m3u")
+        target.favouriteDao().add(ann.value, ChannelRef(gone, "g"), Instant.ofEpochMilli(1))
+        target.favouriteDao().add(ann.value, ChannelRef(kept, "k1"), Instant.ofEpochMilli(2))
+        target.favouriteDao().add(ann.value, ChannelRef(kept, "k2"), Instant.ofEpochMilli(3))
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main()))))
+
+        assertEquals(listOf("k1", "k2"), favouriteKeys(ann))
+        assertEquals("numbered again without the gap", listOf(1L, 2L), positions(ann))
+    }
+
+    @Test
+    fun theBundlesFavouritesReplaceOnlyTheNamedProfilesWithPerProfilePositions() = runTest {
+        seedProfile(ann, "Ann")
+        seedProfile(bob, "Bob")
+        val old = targetPlaylist("http://m3u.example.test/a.m3u")
+        target.favouriteDao().add(ann.value, ChannelRef(old, "old-ann"), Instant.ofEpochMilli(1))
+        target.favouriteDao().add(bob.value, ChannelRef(old, "old-bob"), Instant.ofEpochMilli(2))
+        val bundle = bundleOf(
+            listOf(m3u("http://m3u.example.test/a.m3u")),
+            listOf(fav(ProfileId.MAIN, "m1"), fav(ann, "a1"), fav(ProfileId.MAIN, "m2"), fav(ann, "a2"), fav(ann, "a3")),
+            listOf(main(), SetupProfile(ann.value, "Ann", 1, false)),
+        )
+
+        ok(importBundle(bundle))
+
+        assertEquals(listOf("m1", "m2"), favouriteKeys(ProfileId.MAIN))
+        assertEquals(listOf(1L, 2L), positions(ProfileId.MAIN))
+        assertEquals(listOf("a1", "a2", "a3"), favouriteKeys(ann))
+        assertEquals(listOf(1L, 2L, 3L), positions(ann))
+        assertEquals("a profile the bundle does not name keeps its own", listOf("old-bob"), favouriteKeys(bob))
+    }
+
+    @Test
+    fun aFavouriteHeldByAnotherProfileStillGetsItsMark() = runTest {
+        seedProfile(ann, "Ann")
+        val old = target.playlistDao().insert(playlist("Main", PlaylistType.M3U, "http://m3u.example.test/list.m3u"))
+        val channels = target.insertChannels(channel(old, "k1", 1))
+        val tag = tagOf(target, old)
+        io.github.loopholetv.data.repo.FavouritesRepository(target, writer()) { Instant.ofEpochMilli(5) }
+            .toggle(ann, channels.getValue("k1"))
+        assertTrue(target.syncMarkDao().get(io.github.loopholetv.sync.MarkKey(io.github.loopholetv.sync.SyncKind.FAVOURITE, ann.value, tag, "k1"))!!.present)
+        assertEquals(null, favouriteMark(tag, "k1"))
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/list.m3u")), listOf(fav(ProfileId.MAIN, "k1")), listOf(main()))))
+
+        val mark = favouriteMark(tag, "k1")!!
+        assertTrue("main holds it now and is marked although Ann held it already", mark.present)
+        assertTrue(mark.stamp >= NOW_MS shl 16)
+        assertEquals("Ann's own favourite is carried", listOf("k1"), favouriteKeys(ann))
+    }
+
+    @Test
+    fun importAddsAndUpdatesProfilesStampedNow() = runTest {
+        seedProfile(ann, "Ann", colour = 1)
+        val bundle = bundleOf(
+            listOf(m3u("http://m3u.example.test/a.m3u")),
+            profiles = listOf(main("Dad", colour = 3), SetupProfile(ann.value, "Annie", 2, false), SetupProfile(bob.value, "Bob", 4, false)),
+        )
+
+        ok(importBundle(bundle))
+
+        val rows = target.profileDao().allOnce().associateBy { it.id }
+        assertEquals("Dad", rows.getValue("main").name)
+        assertEquals(3, rows.getValue("main").colour)
+        assertEquals("Annie", rows.getValue(ann.value).name)
+        assertEquals(2, rows.getValue(ann.value).colour)
+        assertEquals("Bob", rows.getValue(bob.value).name)
+        assertEquals(4, rows.getValue(bob.value).colour)
+        for (id in listOf("main", ann.value, bob.value)) {
+            assertTrue("$id is stamped now", rows.getValue(id).stamp >= NOW_MS shl 16)
+            assertEquals("tv-b", rows.getValue(id).stampNode)
+        }
+    }
+
+    @Test
+    fun anUnnamedOriginalInTheBundleKeepsThisTvsName() = runTest {
+        target.profileDao().upsert(ProfileEntity("main", "Mum", 2, false, false, oldStamp, "tv-a", 0L, null))
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main(null, colour = 5)))))
+
+        val row = target.profileDao().get("main")!!
+        assertEquals("Mum", row.name)
+        assertEquals(5, row.colour)
+    }
+
+    @Test
+    fun anUnchangedProfileIsNotStampedAgain() = runTest {
+        seedProfile(ann, "Ann", colour = 1)
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main(), SetupProfile(ann.value, "Ann", 1, false)))))
+
+        assertEquals(oldStamp, target.profileDao().get(ann.value)!!.stamp)
+    }
+
+    @Test
+    fun importNeverClearsAKidsFlag() = runTest {
+        seedProfile(ann, "Ann", kids = true)
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main(), SetupProfile(ann.value, "Ann", 1, false)))))
+
+        assertTrue(target.profileDao().get(ann.value)!!.kids)
+    }
+
+    @Test
+    fun aKidsFlagFromTheBundleIsStoredWithOrWithoutAPin() = runTest {
+        ok(importBundle(
+            bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main(), SetupProfile(bob.value, "Bob", 4, true))),
+            repo = profileRepo(hasPin = false),
+        ))
+
+        assertTrue(target.profileDao().get(bob.value)!!.kids)
+    }
+
+    @Test
+    fun aProfileDeletedHereIsNotRevivedByAnImport() = runTest {
+        target.profileDao().upsert(ProfileEntity(ann.value, "Ann", 1, false, true, oldStamp, "tv-a", 1L, null))
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main(), SetupProfile(ann.value, "Ann", 1, false)))))
+
+        assertTrue(target.profileDao().get(ann.value)!!.deleted)
+    }
+
+    @Test
+    fun importNeverDeletesAProfileAndAcceptsAtMostSixteenLive() = runTest {
+        seedProfile(cat, "Cat")
+        val many = (1..20).map { SetupProfile("%016x".format(it + 0x100000), "P$it", 1, false) }
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main()) + many)))
+
+        val live = target.setupDao().liveProfiles()
+        assertEquals(16, live.size)
+        assertTrue(live.any { it.id == cat.value })
+        assertTrue(live.any { it.id == "main" })
+    }
+
+    @Test
+    fun importRunsTheMergeAndEnsuresMain() = runTest {
+        target.openHelper.writableDatabase.execSQL("DELETE FROM profiles WHERE id = 'main'")
+        seedProfile(bob, "Sam")
+        val bundle = bundleOf(
+            listOf(m3u("http://m3u.example.test/a.m3u")),
+            profiles = listOf(SetupProfile(ann.value, "sam", 2, false), SetupProfile(cat.value, "Sam", 2, true)),
+        )
+
+        ok(importBundle(bundle))
+
+        val rows = target.profileDao().allOnce().associateBy { it.id }
+        assertFalse("the original profile exists again", rows.getValue("main").deleted)
+        // Same name and Kids flag: the smaller id wins and the other is a tombstone pointing at it.
+        assertFalse(rows.getValue(ann.value).deleted)
+        assertTrue(rows.getValue(bob.value).deleted)
+        assertEquals(ann.value, rows.getValue(bob.value).mergedInto)
+        // A different Kids flag never merges.
+        assertFalse(rows.getValue(cat.value).deleted)
+    }
+
+    @Test
+    fun aMissingActiveProfileFallsBackToMainAndLocks() = runTest {
+        var left = 0
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main())), active = { bob }, onMissing = { left++ }))
+        assertEquals(1, left)
+
+        seedProfile(ann, "Ann")
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main())), active = { ann }, onMissing = { left++ }))
+        assertEquals("a profile that is still here stays", 1, left)
+    }
+
+    @Test
+    fun aMergeOfTheActiveProfileByImportKeepsTheTvOnIt() = runTest {
+        seedProfile(bob, "Sam")
+        var left = 0
+        // A smaller id with the same name and flag wins the merge; the active profile becomes a tombstone.
+        val bundle = bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main(), SetupProfile(ann.value, "Sam", 2, false)))
+
+        ok(importBundle(bundle, active = { bob }, onMissing = { left++ }))
+
+        assertTrue(target.profileDao().get(bob.value)!!.deleted)
+        assertEquals("the TV stays where it is", 0, left)
+    }
+
+    @Test
+    fun anImportNeverTakesTheTvOutOfAKidsProfile() = runTest {
+        seedProfile(bob, "Sam", kids = true)
+        profileSettings.update { it.copy(activeProfile = bob.value, kidsAtExit = true) }
+        var left = 0
+        val bundle = bundleOf(
+            listOf(m3u("http://m3u.example.test/a.m3u")),
+            profiles = listOf(main(), SetupProfile(ann.value, "Sam", 2, true)),
+        )
+
+        ok(importBundle(bundle, active = { bob }, isKids = { false }, kidsAtExit = { true }, onMissing = { left++ }))
+        // Even a profile that resolves to nothing is not left while Kids is on or not yet left.
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main())), active = { cat }, kidsAtExit = { true }, onMissing = { left++ }))
+
+        assertEquals(0, left)
+        val stored = profileSettings.current()
+        assertEquals(bob.value, stored.activeProfile)
+        assertTrue(stored.kidsAtExit)
+    }
+
+    @Test
+    fun aMissingActiveProfileWhileKidsIsOnStaysPut() = runTest {
+        var left = 0
+
+        val result = importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main())), active = { cat }, isKids = { true }, onMissing = { left++ })
+
+        assertEquals(SetupImportResult.Failed, result)
+        assertEquals("a Kids TV is never taken out of its profile", 0, left)
+    }
+
+    @Test
+    fun aKidsProfileThatBecameActiveDuringTheImportRefusesIt() = runTest {
+        val old = targetPlaylist("http://old.example.test/a.m3u")
+        var reads = 0
+
+        val result = importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main())), isKids = { ++reads > 1 })
+
+        assertEquals(SetupImportResult.Failed, result)
+        assertEquals(listOf(old), target.setupDao().playlists().map { it.id })
+    }
+
+    @Test
+    fun aNameThatIsTooLongOrBlankIsSkippedByApplyBundle() = runTest {
+        val bundle = bundleOf(
+            listOf(m3u("http://m3u.example.test/a.m3u")),
+            profiles = listOf(
+                main(),
+                SetupProfile(ann.value, "x".repeat(21), 1, false),
+                SetupProfile(bob.value, "   ", 1, false),
+                SetupProfile(cat.value, "Cat", 1, false),
+            ),
+        )
+
+        ok(importBundle(bundle))
+
+        assertEquals(setOf("main", cat.value), target.setupDao().liveProfiles().map { it.id }.toSet())
+    }
+
+    @Test
+    fun historyIsKeptPerProfileForMatchingPlaylists() = runTest {
+        seedProfile(ann, "Ann")
+        val kept = targetPlaylist("http://m3u.example.test/a.m3u")
+        val gone = targetPlaylist("http://m3u.example.test/gone.m3u")
+        target.historyDao().record("main", ChannelRef(kept, "k"), Instant.ofEpochMilli(1), 30)
+        target.historyDao().record(ann.value, ChannelRef(kept, "k"), Instant.ofEpochMilli(2), 30)
+        target.historyDao().record(ann.value, ChannelRef(gone, "g"), Instant.ofEpochMilli(3), 30)
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main()))))
+
+        val now = target.setupDao().playlists().single().id
+        assertEquals(
+            setOf(Triple("main", now, "k"), Triple(ann.value, now, "k")),
+            target.setupDao().history().map { Triple(it.profileId, it.playlistId, it.channelKey) }.toSet(),
+        )
+    }
+
+    @Test
+    fun importIsRefusedWhileAKidsProfileIsActive() = runTest {
+        val old = targetPlaylist("http://old.example.test/a.m3u")
+
+        val result = importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), profiles = listOf(main())), isKids = { true })
+
+        assertEquals(SetupImportResult.Failed, result)
+        assertEquals(listOf(old), target.setupDao().playlists().map { it.id })
+    }
+
+    @Test
+    fun aVersion2BundleImportsIntoMainAndTouchesNoProfileRecord() = runTest {
+        seedProfile(ann, "Ann")
+        val old = targetPlaylist("http://m3u.example.test/a.m3u")
+        target.favouriteDao().add(ann.value, ChannelRef(old, "a1"), Instant.ofEpochMilli(1))
+        target.favouriteDao().add("main", ChannelRef(old, "m-old"), Instant.ofEpochMilli(2))
+        val before = target.profileDao().allOnce()
+
+        ok(importBundle(bundleOf(listOf(m3u("http://m3u.example.test/a.m3u")), listOf(fav(ProfileId.MAIN, "m-new")))))
+
+        assertEquals(before, target.profileDao().allOnce())
+        assertEquals(listOf("m-new"), favouriteKeys(ProfileId.MAIN))
+        assertEquals(listOf("a1"), favouriteKeys(ann))
+    }
+
+    @Test
+    fun exportWritesEachProfilesFavouritesInOrder() = runTest {
+        source.profileDao().upsert(ProfileEntity(ann.value, "Ann", 3, true, false, oldStamp, "tv-a", 1L, null))
+        source.profileDao().upsert(ProfileEntity(bob.value, "Bob", 4, false, true, oldStamp, "tv-a", 2L, null))
+        val p = source.playlistDao().insert(playlist("List", PlaylistType.M3U, "http://m3u.example.test/a.m3u"))
+        source.favouriteDao().add(ann.value, ChannelRef(p, "a1"), Instant.ofEpochMilli(1))
+        source.favouriteDao().add("main", ChannelRef(p, "m1"), Instant.ofEpochMilli(2))
+        source.favouriteDao().add(ann.value, ChannelRef(p, "a2"), Instant.ofEpochMilli(3))
+        source.favouriteDao().add(bob.value, ChannelRef(p, "b1"), Instant.ofEpochMilli(4))
+        val settings = SettingsStore(dataStore(backgroundScope, "export-source"))
+
+        val bundle = SetupExporter(source, settings, files("source")).export("Den").bundle
+
+        assertEquals(listOf("main", ann.value), bundle.profiles.map { it.id })
+        assertEquals(SetupProfile(ann.value, "Ann", 3, true), bundle.profiles.last())
+        // Bob is deleted: nothing of his travels. Each profile's favourites keep that profile's order.
+        assertEquals(listOf("m1"), bundle.favourites.filter { it.profile == "main" }.map { it.key })
+        assertEquals(listOf("a1", "a2"), bundle.favourites.filter { it.profile == ann.value }.map { it.key })
+        assertEquals(3, bundle.favourites.size)
     }
 
     private companion object {

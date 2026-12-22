@@ -15,6 +15,10 @@ class PhoneParental(
     val settings: suspend () -> ParentalSettings = { ParentalSettings() },
     /** A raw check with no side effects. Only called with exactly four ASCII digits. */
     val matches: suspend (pin: String) -> Boolean = { false },
+    /** False while a Kids profile is in use: no phone may unlock then, whatever PIN it types. */
+    val allowUnlock: () -> Boolean = { true },
+    /** Removes the PIN and every lock, as the TV's own Forgot PIN does. */
+    val forgot: suspend () -> Unit = { },
     /** Milliseconds. */
     val clock: () -> Long = System::currentTimeMillis,
 )
@@ -24,6 +28,9 @@ internal sealed interface PhonePin {
     data object Ok : PhonePin
 
     data object Wrong : PhonePin
+
+    /** A Kids profile is in use: nothing is checked and nothing unlocks. */
+    data object Kids : PhonePin
 
     data class Wait(val seconds: Int) : PhonePin
 }
@@ -45,6 +52,9 @@ internal class PhoneSessions(private val parental: PhoneParental) {
 
     /** Every phone's wrong tries together, so several paired phones can't multiply the rate. */
     private val allTries = PinTries(parental.clock)
+
+    /** Forgot PIN requests from every phone together, limited like wrong tries. */
+    private val forgotTries = PinTries(parental.clock)
 
     /** One PIN check at a time: parallel requests can't outrun the limits. */
     private val checking = Mutex()
@@ -108,6 +118,8 @@ internal class PhoneSessions(private val parental: PhoneParental) {
 
     /** Checks [pin]; one try at a time per phone, so parallel requests can't outrun the limit. */
     suspend fun enter(token: String, pin: String?): PhonePin {
+        // Kids is decided before anything is read or counted: a right PIN opens nothing there.
+        if (!parental.allowUnlock()) return PhonePin.Kids
         val session = session(token)
         return checking.withLock {
             val settings = settings()
@@ -126,6 +138,17 @@ internal class PhoneSessions(private val parental: PhoneParental) {
             allTries.wrong()
             waitSeconds(session)?.let { PhonePin.Wait(it) } ?: PhonePin.Wrong
         }
+    }
+
+    /**
+     * Runs the TV's Forgot PIN, at most five times in a row before a 30 second wait (every call counts, so the
+     * route cannot be hammered). Returns the seconds to wait when refused, or null when it ran.
+     */
+    suspend fun forgot(): Int? = checking.withLock {
+        forgotTries.waitSeconds()?.let { return@withLock it }
+        forgotTries.wrong()
+        parental.forgot()
+        null
     }
 
     /** The longer refusal of this phone's and the all-phones count, or null when a try is allowed. */

@@ -5,12 +5,7 @@ import io.github.loopholetv.R
 import io.github.loopholetv.i18n.rememberTexts
 import java.net.URLEncoder
 import java.time.Instant
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.os.SystemClock
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
@@ -35,12 +30,15 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.first
 import io.github.loopholetv.cast.CastState
 import io.github.loopholetv.ui.cast.CastFollowScreen
 import io.github.loopholetv.data.db.ChannelRef
 import io.github.loopholetv.record.PromptChoice
 import io.github.loopholetv.record.RecordPrompt
 import io.github.loopholetv.ui.recordings.HoldsStreamDialog
+import io.github.loopholetv.ui.recordings.forKids
 import io.github.loopholetv.ui.recordings.RecordWarningCard
 import io.github.loopholetv.ui.recordings.ReminderCard
 import io.github.loopholetv.ui.cast.CastInviteCard
@@ -66,12 +64,17 @@ import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.NavOptions
+import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.navOptions
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import io.github.loopholetv.setup.HoldReasons
 import io.github.loopholetv.ui.guide.GuideAt
+import io.github.loopholetv.ui.profile.LocalProfileKids
+import io.github.loopholetv.ui.profile.ProfilePickerScreen
+import io.github.loopholetv.ui.profile.ProfilePickerViewModel
 import io.github.loopholetv.ui.guide.GuideScreen
 import io.github.loopholetv.phone.PhoneJob
 import io.github.loopholetv.phone.PhoneJobKind
@@ -96,6 +99,7 @@ import io.github.loopholetv.ui.parental.LockMarks
 import io.github.loopholetv.ui.parental.lockMarksFlow
 import io.github.loopholetv.ui.parental.PinPromptHost
 import io.github.loopholetv.ui.parental.PinPrompter
+import io.github.loopholetv.ui.parental.PinPurpose
 import io.github.loopholetv.ui.link.LinkOverlay
 import io.github.loopholetv.ui.setup.SetupOverlay
 import io.github.loopholetv.ui.backup.BackupRoute
@@ -118,6 +122,8 @@ import io.github.loopholetv.i18n.resolve
 object Routes {
     const val ONBOARDING = "onboarding"
     const val GUIDE = "guide"
+    /** "Who's watching?": the first screen when two or more profiles exist, or opened from the side menu. */
+    const val PROFILE_PICKER = "profile-picker"
     /** The settings panel; `page` is a [io.github.loopholetv.ui.settings.SettingsPage] key to open on. */
     const val SETTINGS = "settings?page={page}"
     const val SEARCH = "search"
@@ -317,6 +323,66 @@ fun isOverlayRoute(route: String?): Boolean =
     route == Routes.SETTINGS || route == Routes.TVS || route == Routes.PHONE_SETUP || route == Routes.PLAYLIST_FORM ||
         route == Routes.BACKUP || route == Routes.RESTORE
 
+/**
+ * The destinations a Kids profile cannot reach: Settings and what opens from it, the TVs panel, every way of adding
+ * or copying a setup, and Recordings with their player. One list for every way in.
+ */
+private val KIDS_BLOCKED_ROUTES = setOf(
+    Routes.SETTINGS, Routes.TVS, Routes.PHONE_SETUP, Routes.BACKUP, Routes.RESTORE, Routes.PLAYLIST_FORM,
+    Routes.SETUP_COPY_FROM, Routes.SETUP_PHONE, Routes.ONBOARDING, Routes.RECORDINGS, Routes.RECORDING_PLAYER,
+)
+
+/** Whether a Kids profile may not be on [route] (a destination's route pattern; null is nothing yet). */
+fun kidsBlocked(route: String?): Boolean = route != null && route in KIDS_BLOCKED_ROUTES
+
+/**
+ * Closes a screen a Kids profile may not be on: back to the guide, or with no guide underneath (first start) the
+ * guide replacing the back stack. Does nothing on any other screen.
+ */
+fun NavController.leaveKidsBlockedRoute() {
+    if (!kidsBlocked(currentDestination?.route)) return
+    if (popBackStack(Routes.GUIDE, inclusive = false)) return
+    navigate(Routes.GUIDE) { popUpTo(graph.id) { inclusive = true } }
+}
+
+/**
+ * While [kids] is on, a screen a Kids profile may not be on closes at once, however it was reached, and when Kids
+ * starts under it.
+ */
+@Composable
+internal fun KidsRouteGuard(navController: NavController, kids: Boolean) {
+    LaunchedEffect(navController, kids) {
+        if (!kids) return@LaunchedEffect
+        navController.currentBackStackEntryFlow.collect { navController.leaveKidsBlockedRoute() }
+    }
+}
+
+/** Navigates to [route] unless [kids] is on, where the screens it names are not reachable. */
+internal fun NavController.navigateUnlessKids(kids: Boolean, route: String, builder: NavOptionsBuilder.() -> Unit = {}) {
+    if (!kids) navigate(route, builder)
+}
+
+/**
+ * After the profile was changed while the app ran: the guide of the new profile on a back stack with nothing else on
+ * it (no player, grid, Movies, Series, Search or film page of the old profile). Only from the profile page.
+ */
+fun NavController.landOnGuideAfterSwitch() {
+    if (currentDestination?.route != Routes.PROFILE_PICKER) return
+    navigate(Routes.GUIDE) { popUpTo(graph.id) { inclusive = true } }
+}
+
+/**
+ * After the profile in use was changed without the profile page (a held removal finished by an import): the same
+ * guide-only back stack as after a switch. The profile page does its own landing, so it is left alone.
+ */
+fun NavController.landOnGuideAfterProfileChange() {
+    if (currentDestination == null || currentDestination?.route == Routes.PROFILE_PICKER) return
+    navigate(Routes.GUIDE) { popUpTo(graph.id) { inclusive = true } }
+}
+
+/** Whether the profile page is open over the running guide (the side menu), not the first screen. */
+fun NavController.pickerIsOverGuide(): Boolean = previousBackStackEntry?.destination?.route == Routes.GUIDE
+
 /** The live channel replaces the recording that just finished under the viewer. */
 fun recordingToLiveOptions(): NavOptions = navOptions {
     popUpTo(Routes.RECORDING_PLAYER) { inclusive = true }
@@ -365,8 +431,13 @@ private fun NavHostController.leaveFollow() {
  * Every playlist counts, turned on or off: with all of them off the guide stays and says so,
  * so [hasPlaylist] comes from all playlists, never only the enabled ones.
  */
-fun startDestination(hasPlaylist: Boolean, skipped: Boolean): String =
-    if (hasPlaylist || skipped) Routes.GUIDE else Routes.ONBOARDING
+fun startDestination(hasPlaylist: Boolean, skipped: Boolean, pick: Boolean = false, kids: Boolean = false): String = when {
+    // The profile is chosen first; the guide or onboarding follows the choice.
+    pick -> Routes.PROFILE_PICKER
+    // A Kids profile has no first-start screens: with no playlist it sees the guide's empty state.
+    hasPlaylist || skipped || kids -> Routes.GUIDE
+    else -> Routes.ONBOARDING
+}
 
 /**
  * App-level rule: with no playlist left, only onboarding makes sense, unless setup was [skipped]
@@ -374,8 +445,15 @@ fun startDestination(hasPlaylist: Boolean, skipped: Boolean): String =
  * [currentRoute] null means no destination yet (the graph is still being set up), which never
  * navigates.
  */
-fun shouldGoToOnboarding(playlistCount: Int, currentRoute: String?, skipped: Boolean = false, copying: Boolean = false): Boolean =
-    !skipped && !copying && playlistCount == 0 && currentRoute != null && currentRoute != Routes.ONBOARDING
+fun shouldGoToOnboarding(
+    playlistCount: Int,
+    currentRoute: String?,
+    skipped: Boolean = false,
+    copying: Boolean = false,
+    kids: Boolean = false,
+): Boolean =
+    !skipped && !copying && !kids && playlistCount == 0 && currentRoute != null && currentRoute != Routes.ONBOARDING &&
+        currentRoute != Routes.PROFILE_PICKER
 
 /**
  * The first-start screens, where this TV must not join a cast on its own. No destination yet
@@ -421,10 +499,14 @@ class PhoneHandoffOnce {
  * playing (a stream from the provider is never shared, and following a cast would cut it off).
  */
 fun holdsAutoJoin(route: String?): Boolean =
-    isFirstStartRoute(route) || route == Routes.VOD_PLAYER || route == Routes.RECORDING_PLAYER || route == Routes.MULTIVIEW
+    isFirstStartRoute(route) || route == Routes.PROFILE_PICKER || route == Routes.VOD_PLAYER ||
+        route == Routes.RECORDING_PLAYER || route == Routes.MULTIVIEW
 
-/** Whether a cast invitation may show on [route]: not over the grid, where it could not be answered without leaving it. */
-fun invitesShowOn(route: String?): Boolean = route != Routes.MULTIVIEW
+/**
+ * Whether a cast invitation may show on [route]: not over the grid, where it could not be answered without leaving
+ * it, and not over the profile page, where nothing may start before a profile is chosen.
+ */
+fun invitesShowOn(route: String?): Boolean = route != Routes.MULTIVIEW && route != Routes.PROFILE_PICKER
 
 /**
  * Holds joining a cast on its own ([hold] true) while [routes] is on a screen [holdsOn] names, or
@@ -450,13 +532,16 @@ fun AppNav(
     /** A channel a reminder asked to open; [onPlayChannelHandled] clears it once taken. */
     playChannel: ChannelRef? = null,
     onPlayChannelHandled: () -> Unit = {},
+    /** Where the profile page leads when [startDestination] is that page: the guide, or onboarding with no playlist. */
+    afterPick: String = Routes.GUIDE,
 ) {
     val container = (LocalContext.current.applicationContext as LoopholeApp).container
     val pinPrompter = remember(container) { PinPrompter(container.parentalLock) }
     val lockMarks by remember(container) { lockMarksFlow(container.parentalLock.state, container.db.lockDao()) }
         .collectAsState(LockMarks.NONE)
-    CompositionLocalProvider(LocalPinPrompter provides pinPrompter, LocalLockMarks provides lockMarks) {
-        AppNavContent(navController, startDestination, startPlayback, confirmExit, playChannel, onPlayChannelHandled)
+    val kids by container.profiles.isKids.collectAsState()
+    CompositionLocalProvider(LocalPinPrompter provides pinPrompter, LocalLockMarks provides lockMarks, LocalProfileKids provides kids) {
+        AppNavContent(navController, startDestination, startPlayback, confirmExit, playChannel, onPlayChannelHandled, afterPick)
     }
 }
 
@@ -468,13 +553,18 @@ private fun AppNavContent(
     confirmExit: Boolean,
     playChannel: ChannelRef?,
     onPlayChannelHandled: () -> Unit,
+    afterPick: String,
 ) {
     val container = (LocalContext.current.applicationContext as LoopholeApp).container
+    val kids = LocalProfileKids.current
+    // Read at the moment of use: a screen opened before the profile changed must not open what Kids may not.
+    val kidsNow by rememberUpdatedState(kids)
+    KidsRouteGuard(navController, kids)
     LaunchedEffect(navController, container) {
         container.playlistRepository.playlists().map { it.size }.distinctUntilChanged().collect { count ->
             val skipped = runCatching { container.settingsStore.current().onboardingSkipped }.getOrDefault(false)
             val copying = container.setup.state.value !is SetupState.Idle
-            if (shouldGoToOnboarding(count, navController.currentDestination?.route, skipped, copying)) {
+            if (shouldGoToOnboarding(count, navController.currentDestination?.route, skipped, copying, container.profiles.isKids.value)) {
                 container.playback.stop()
                 navController.navigate(Routes.ONBOARDING) { popUpTo(navController.graph.id) { inclusive = true } }
             }
@@ -498,6 +588,8 @@ private fun AppNavContent(
         coordinator.handover.filterNotNull().collect {
             // A stale one (left while away, or its recording already ended) is dropped.
             val h = coordinator.consumeHandover() ?: return@collect
+            // A recording does not open in a Kids profile; the handover is dropped.
+            if (kidsNow) return@collect
             while (isOverlayRoute(navController.currentDestination?.route) && navController.popBackStack()) Unit
             navController.navigate(Routes.recordingPlayer(h.recordingId, live = true), handoverToRecordingOptions())
         }
@@ -510,12 +602,29 @@ private fun AppNavContent(
             if (channel != null) navController.openChannelOverEverything(channel.id)
         }
     }
+    // While the profile page is up nothing opens: the request waits there and is taken after the choice.
+    val onPicker = remember(navController) { navController.currentBackStackEntryFlow.map { it.destination.route == Routes.PROFILE_PICKER } }
     LaunchedEffect(playChannel) {
         val ref = playChannel ?: return@LaunchedEffect
+        onPicker.first { !it }
         onPlayChannelHandled()
         openChannel(ref)
     }
     LaunchedEffect(container) { container.reminders.watch.collect { openChannel(it) } }
+    // A profile change that did not come from the profile page leaves nothing of the old profile on the back stack.
+    LaunchedEffect(navController, container) {
+        container.profiles.changedProfile.collect { navController.landOnGuideAfterProfileChange() }
+    }
+    // The profile page is a hold of its own, so setup and link requests wait, and a reminder that fires there is kept.
+    LaunchedEffect(navController, container) {
+        onPicker.distinctUntilChanged().collect { picking ->
+            container.holds.set(HoldReasons.Reason.PICKER, picking)
+            if (!picking) {
+                container.reminders.releaseHeld()
+                container.reminders.takePending()?.let { openChannel(it) }
+            }
+        }
+    }
     val toastContext = LocalContext.current
     val currentTexts by rememberUpdatedState(rememberTexts())
     // The recording took the stream and then could not record: say so, and bring the channel back.
@@ -545,7 +654,7 @@ private fun AppNavContent(
             once.next(route, job)
         }.collect { step ->
             when (step) {
-                PhoneHandoff.OPEN_PHONE_SCREEN -> navController.navigate(Routes.SETUP_PHONE) { launchSingleTop = true }
+                PhoneHandoff.OPEN_PHONE_SCREEN -> navController.navigateUnlessKids(kidsNow, Routes.SETUP_PHONE) { launchSingleTop = true }
                 PhoneHandoff.GO_TO_GUIDE -> navController.returnToGuide()
                 PhoneHandoff.NONE -> Unit
             }
@@ -606,6 +715,37 @@ private fun AppNavContent(
             startDestination = startDestination,
             modifier = Modifier.fillMaxSize().background(Tokens.Background),
         ) {
+            composable(Routes.PROFILE_PICKER) {
+                // Read at the moment of use: the view model outlives the composition that made it.
+                val prompter by rememberUpdatedState(LocalPinPrompter.current)
+                val slot by rememberUpdatedState(startPlayback)
+                // Opened over the running guide (side menu) rather than as the first screen.
+                val switching = remember { navController.pickerIsOverGuide() }
+                // Leaving Kids needs the PIN itself, typed on a pad that opens nothing and offers no Forgot PIN.
+                val vm: ProfilePickerViewModel = viewModel(
+                    factory = ProfilePickerViewModel.factory(
+                        startSlot = { slot },
+                        leaveKids = { container.kidsBinding.leaveKids { prompter.ask(PinPurpose.LEAVE_KIDS) } },
+                        switching = switching,
+                    ),
+                )
+                ProfilePickerScreen(
+                    vm = vm,
+                    confirmExit = confirmExit,
+                    onPicked = {
+                        if (switching) {
+                            navController.landOnGuideAfterSwitch()
+                        } else if (navController.currentDestination?.route == Routes.PROFILE_PICKER) {
+                            // A Kids profile has no first-start screens.
+                            val next = if (container.profiles.isKids.value) Routes.GUIDE else afterPick
+                            navController.navigate(next) { popUpTo(Routes.PROFILE_PICKER) { inclusive = true } }
+                        }
+                    },
+                    // Back returns to where the person was; so does choosing the profile already in use.
+                    onBack = if (switching) dropUnlessResumed { navController.popBackStack() } else null,
+                    onStayed = { if (navController.currentDestination?.route == Routes.PROFILE_PICKER) navController.popBackStack() },
+                )
+            }
             composable(Routes.ONBOARDING) {
                 val scope = rememberCoroutineScope()
                 AddPlaylistScreen(
@@ -620,7 +760,7 @@ private fun AppNavContent(
                         }
                     },
                     onCopyFromAnotherTv = { navController.openCopyFrom() },
-                    onSetUpFromPhone = { navController.navigate(Routes.SETUP_PHONE) { launchSingleTop = true } },
+                    onSetUpFromPhone = { navController.navigateUnlessKids(kidsNow, Routes.SETUP_PHONE) { launchSingleTop = true } },
                 )
             }
             // Done and Back return to the first-start screen; a playlist the phone adds opens the guide.
@@ -641,28 +781,20 @@ private fun AppNavContent(
                 }
                 // Composed before GuideScreen so the guide's own Back handlers (shifted window, move
                 // mode) win while enabled (guide only).
-                val context = LocalContext.current
-                val texts = rememberTexts()
-                val exit = remember { ExitConfirm(clock = SystemClock::uptimeMillis) }
-                BackHandler(enabled = confirmExit) {
-                    when (exit.onBack()) {
-                        ExitDecision.SHOW_HINT ->
-                            Toast.makeText(context, texts.get(R.string.common_press_back_again), Toast.LENGTH_SHORT).show()
-                        ExitDecision.EXIT -> context.findActivity()?.finish()
-                    }
-                }
+                ConfirmExitBackHandler(enabled = confirmExit)
                 GuideScreen(
                     onPlay = { id, scope -> navController.navigate(Routes.player(id, scope)) },
                     onPlayArchive = { id, scope, from -> navController.navigate(Routes.player(id, scope, from)) },
-                    onSettings = { navController.navigate(Routes.settings()) },
+                    onSettings = { navController.navigateUnlessKids(kidsNow, Routes.settings()) },
                     onSearch = { navController.navigate(Routes.SEARCH) { launchSingleTop = true } },
-                    onTvs = { navController.navigate(Routes.TVS) { launchSingleTop = true } },
+                    onTvs = { navController.navigateUnlessKids(kidsNow, Routes.TVS) { launchSingleTop = true } },
                     onMovies = { navController.navigate(Routes.MOVIES) { launchSingleTop = true } },
                     onSeries = { navController.navigate(Routes.SERIES) { launchSingleTop = true } },
-                    onRecordings = { navController.navigate(Routes.RECORDINGS) { launchSingleTop = true } },
+                    onRecordings = { navController.navigateUnlessKids(kidsNow, Routes.RECORDINGS) { launchSingleTop = true } },
+                    onSwitchProfile = { navController.navigate(Routes.PROFILE_PICKER) { launchSingleTop = true } },
                     openAt = GuideAt.parse(openAt),
                     onOpenAtHandled = { guideEntry.savedStateHandle[GUIDE_OPEN_AT] = null },
-                    onCopyFromAnotherTv = { navController.openCopyFrom() },
+                    onCopyFromAnotherTv = { if (!kidsNow) navController.openCopyFrom() },
                 )
             }
             // Only Back does anything here; the cast plays through the shared player.
@@ -730,7 +862,7 @@ private fun AppNavContent(
                     onOpenGuide = { at ->
                         if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openInGuide(at)
                     },
-                    onSetUpStorage = { navController.navigate(Routes.settings(SettingsPage.Recordings.key)) { launchSingleTop = true } },
+                    onSetUpStorage = { navController.navigateUnlessKids(kidsNow, Routes.settings(SettingsPage.Recordings.key)) { launchSingleTop = true } },
                 )
             }
             composable(Routes.FILM, arguments = Routes.vodPageArguments) { entry ->
@@ -774,7 +906,7 @@ private fun AppNavContent(
                     onExit = dropUnlessResumed { navController.popBackStack() },
                     onSearch = dropUnlessResumed { navController.navigate(Routes.SEARCH, searchFromPlayerOptions()) },
                     // A dialog destination: the video keeps playing underneath.
-                    onSettings = dropUnlessResumed { navController.navigate(Routes.settings()) { launchSingleTop = true } },
+                    onSettings = dropUnlessResumed { navController.navigateUnlessKids(kidsNow, Routes.settings()) { launchSingleTop = true } },
                     // Only while this entry is the one showing: a second press of the tile must not stack a second grid.
                     onMultiview = { id ->
                         if (navController.currentDestination?.route == Routes.PLAYER) navController.openMultiview(id, playerScope)
@@ -793,7 +925,7 @@ private fun AppNavContent(
                     onExitToGuide = { if (onGrid()) navController.returnToGuide() },
                     picker = remember(scope, container) { pickerHost(scope, container.multiview.ui) },
                     onSearch = dropUnlessResumed { navController.navigate(Routes.SEARCH, searchFromPlayerOptions()) },
-                    onSettings = dropUnlessResumed { navController.navigate(Routes.settings()) { launchSingleTop = true } },
+                    onSettings = dropUnlessResumed { navController.navigateUnlessKids(kidsNow, Routes.settings()) { launchSingleTop = true } },
                 )
             }
             composable(Routes.VOD_PLAYER, arguments = Routes.vodPlayerArguments) { entry ->
@@ -939,13 +1071,17 @@ private fun AppNavContent(
         when (question) {
             is RecordPrompt.Warning -> RecordWarningCard(
                 question,
-                onKeep = { coordinator.answer(question.id, PromptChoice.KEEP_WATCHING) },
+                onKeep = { coordinator.answer(question.id, PromptChoice.KEEP_WATCHING.let { if (kids) it.forKids() else it }) },
                 onSwitch = { coordinator.answer(question.id, PromptChoice.SWITCH_NOW) },
+                // What is booked goes ahead for a Kids profile: the booking is not its to skip.
+                canSkip = !kids,
             )
             is RecordPrompt.HoldsStream -> HoldsStreamDialog(
                 question,
-                onStop = { coordinator.answer(question.id, PromptChoice.STOP_RECORDING) },
+                onStop = { coordinator.answer(question.id, PromptChoice.STOP_RECORDING.let { if (kids) it.forKids() else it }) },
                 onCancel = { coordinator.answer(question.id, PromptChoice.CANCEL) },
+                // A running recording is not a Kids profile's to stop: it can only cancel the play.
+                canStop = !kids,
             )
             null -> reminder?.let { r ->
                 ReminderCard(
@@ -974,12 +1110,6 @@ private fun AppNavContent(
     PinPromptHost(screenHasFocus = { screenFocused.value })
 }
 
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
 
 /** Right-side panel (about 35% width, SurfaceRaised) over a dimmed backdrop. Back is handled by the dialog. */
 @Composable

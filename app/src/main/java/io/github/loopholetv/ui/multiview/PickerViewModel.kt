@@ -25,6 +25,7 @@ import io.github.loopholetv.data.db.displayName
 import io.github.loopholetv.data.db.failClosed
 import io.github.loopholetv.data.db.isChannelLocked
 import io.github.loopholetv.data.parental.LockState
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.data.repo.HistoryRepository
 import io.github.loopholetv.data.repo.ScopedChannels
 import io.github.loopholetv.i18n.UiText
@@ -99,6 +100,8 @@ data class PickerUi(
     val groups: List<PickerGroup>,
     /** The scope the Channels tab lists now. */
     val group: ChannelScope,
+    /** The tabs offered, in order: every tab but Recordings in a Kids profile. */
+    val tabs: List<PickerTab>,
     /** Whether a row can be chosen: false when the grid is full or the device's picture cap is reached. */
     val addOffered: Boolean,
     /** Why nothing can be added, when the device's cap (not the count) is the reason. */
@@ -130,14 +133,16 @@ class DaoPickerSource(
     private val db: AppDatabase,
     private val scoped: ScopedChannels,
     private val history: HistoryRepository,
+    /** Whose Favourites and history the picker lists. */
+    private val profile: ProfileId,
 ) : PickerSource {
     override suspend fun resolve(scope: ChannelScope): ChannelScope = scoped.resolve(scope)
 
-    override fun channels(scope: ChannelScope): PagingSource<Int, ChannelEntity> = scoped.pages(scope)
+    override fun channels(scope: ChannelScope): PagingSource<Int, ChannelEntity> = scoped.pages(profile, scope)
 
     override fun groups(): Flow<List<GroupRow>> = db.channelDao().groups()
 
-    override fun history(): Flow<List<ChannelEntity>> = history.recent()
+    override fun history(): Flow<List<ChannelEntity>> = history.recent(profile)
 
     override fun recordings(): Flow<List<RecordingEntity>> = db.recordDao().observeRecordings()
 }
@@ -179,6 +184,8 @@ class PickerViewModel(
     private val channelLocked: suspend (playlistId: Long, key: String) -> Boolean = { _, _ -> false },
     private val clock: () -> Instant = Instant::now,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    /** Whether the profile in use is a Kids profile: no Recordings tab and no recording rows. */
+    private val isKids: StateFlow<Boolean> = MutableStateFlow(false),
 ) : ViewModel() {
     private val tab = MutableStateFlow(PickerTab.CHANNELS)
     private val narrowed = MutableStateFlow<ChannelScope?>(null)
@@ -187,6 +194,10 @@ class PickerViewModel(
     private val inGrid: Flow<Set<TileSource>> = gridUi.map { g -> g.tiles.mapTo(HashSet()) { it.source } }.distinctUntilChanged()
 
     init {
+        // Kids turning on while the Recordings tab is open moves the picker to the first tab left.
+        viewModelScope.launch {
+            isKids.collect { kids -> if (kids && tab.value == PickerTab.RECORDINGS) tab.value = PickerTab.CHANNELS }
+        }
         viewModelScope.launch {
             // A lookup that fails leaves the scope as given; the list then shows its own empty or error state.
             resolved.value = try {
@@ -216,6 +227,7 @@ class PickerViewModel(
         .cachedIn(viewModelScope)
 
     fun select(tab: PickerTab) {
+        if (tab == PickerTab.RECORDINGS && isKids.value) return
         this.tab.value = tab
     }
 
@@ -243,6 +255,7 @@ class PickerViewModel(
             title = UiText.Res(if (mode is PickerMode.Add) R.string.multiview_add_title else R.string.multiview_change_picture_action),
             groups = groups,
             group = group,
+            tabs = if (isKids.value) PickerTab.entries - PickerTab.RECORDINGS else PickerTab.entries,
             addOffered = offered,
             notice = if (offered) null else grid.addNotice,
         )
@@ -258,8 +271,9 @@ class PickerViewModel(
         PickerTab.CHANNELS -> pagedRows(scope)
         PickerTab.FAVOURITES -> pagedRows(ChannelScope.Favourites)
         PickerTab.HISTORY -> combine(source.history(), inGrid) { list, grid -> settled(list.map { channelRow(it, grid) }) }
-        PickerTab.RECORDINGS -> combine(source.recordings(), lockedNow, inGrid) { all, locked, grid ->
-            settled(recordingRows(all, locked, grid))
+        PickerTab.RECORDINGS -> combine(source.recordings(), lockedNow, inGrid, isKids) { all, locked, grid, kids ->
+            // A Kids profile lists no recording, whatever tab was asked for.
+            settled(if (kids) emptyList() else recordingRows(all, locked, grid))
         }
     }
 
@@ -312,13 +326,15 @@ class PickerViewModel(
             viewModelFactory {
                 initializer {
                     val db = container.db
+                    val profile = container.currentProfile()
                     PickerViewModel(
                         scope = scope,
-                        source = DaoPickerSource(db, container.scopedChannels, container.history),
+                        source = DaoPickerSource(db, container.scopedChannels, container.history, profile),
                         grid = grid,
                         mode = mode,
                         lockedNow = container.parentalLock.state.map { it !is LockState.Unlocked },
                         channelLocked = { playlistId, key -> failClosed { db.lockDao().isChannelLocked(playlistId, key) } },
+                        isKids = container.profiles.isKids,
                     )
                 }
             }

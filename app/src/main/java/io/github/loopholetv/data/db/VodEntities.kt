@@ -120,10 +120,11 @@ data class ProviderDetailsEntity(
 /** Watch progress for a film or episode. No foreign key: progress outlives a refresh that drops the item. */
 @Entity(
     tableName = "vod_progress",
-    primaryKeys = ["kind", "playlistId", "key"],
-    indices = [Index("lastWatchedAt")],
+    primaryKeys = ["profileId", "kind", "playlistId", "key"],
+    indices = [Index("profileId", "lastWatchedAt")],
 )
 data class VodProgressEntity(
+    val profileId: String,
     val kind: VodKind,
     val playlistId: Long,
     val key: String,
@@ -136,10 +137,11 @@ data class VodProgressEntity(
 /** A film or show on My list; [key] is the film key or the show key. No foreign key, like progress. */
 @Entity(
     tableName = "vod_my_list",
-    primaryKeys = ["kind", "playlistId", "key"],
-    indices = [Index("addedAt")],
+    primaryKeys = ["profileId", "kind", "playlistId", "key"],
+    indices = [Index("profileId", "addedAt")],
 )
 data class MyListEntity(
+    val profileId: String,
     val kind: TitleKind,
     val playlistId: Long,
     val key: String,
@@ -149,9 +151,10 @@ data class MyListEntity(
 /** A film or show hidden from Continue watching until it is watched again. No foreign key, like progress. */
 @Entity(
     tableName = "vod_continue_dismissed",
-    primaryKeys = ["kind", "playlistId", "key"],
+    primaryKeys = ["profileId", "kind", "playlistId", "key"],
 )
 data class ContinueDismissalEntity(
+    val profileId: String,
     val kind: TitleKind,
     val playlistId: Long,
     val key: String,

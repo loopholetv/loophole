@@ -1,5 +1,6 @@
 package io.github.loopholetv.ui.vod
 
+import io.github.loopholetv.data.profile.ProfileId
 import io.github.loopholetv.i18n.resolve
 import io.github.loopholetv.i18n.EnglishTexts
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,6 +26,7 @@ import io.github.loopholetv.data.vod.VodRepository
 import io.github.loopholetv.ui.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -65,7 +67,7 @@ class FilmViewModelTest {
         )
         val repo = VodRepository(db) { now }
         library = VodLibraryRepository(db, repo) { now }
-        vm = main.keep(FilmViewModel(playlist, "f1", repo, VodProgressRepository(db.vodProgressDao()) { now }, library))
+        vm = main.keep(FilmViewModel(playlist, "f1", repo, VodProgressRepository(db.vodProgressDao()) { now }, library, ProfileId.MAIN))
     }
 
     @After fun tearDown() {
@@ -75,7 +77,7 @@ class FilmViewModelTest {
     }
 
     private suspend fun saveProgress(positionMs: Long, durationMs: Long? = null) = db.vodProgressDao().upsert(
-        VodProgressEntity(VodKind.MOVIE, playlist, "f1", positionMs, durationMs, false, now),
+        VodProgressEntity("main", VodKind.MOVIE, playlist, "f1", positionMs, durationMs, false, now),
     )
 
     @Test fun notStartedShowsPlay() = runTest {
@@ -117,7 +119,7 @@ class FilmViewModelTest {
     @Test fun filmUiReflectsMyList() = runTest {
         assertFalse(vm.ui.first { it != null }!!.inMyList)
 
-        library.setInMyList(TitleKind.FILM, playlist, "f1", true)
+        library.setInMyList(ProfileId.MAIN, TitleKind.FILM, playlist, "f1", true)
 
         assertTrue(vm.ui.first { it?.inMyList == true }!!.inMyList)
     }
@@ -127,11 +129,22 @@ class FilmViewModelTest {
 
         vm.toggleMyList()
         vm.ui.first { it?.inMyList == true }
-        assertTrue(library.inMyList(TitleKind.FILM, playlist, "f1").first())
+        assertTrue(library.inMyList(ProfileId.MAIN, TitleKind.FILM, playlist, "f1").first())
 
         vm.toggleMyList()
         vm.ui.first { it?.inMyList == false }
-        assertFalse(library.inMyList(TitleKind.FILM, playlist, "f1").first())
+        assertFalse(library.inMyList(ProfileId.MAIN, TitleKind.FILM, playlist, "f1").first())
+    }
+
+    @Test fun myListToggleWritesTheScreensProfile() = runTest {
+        val other = ProfileId.parse("0123456789abcdef")!!
+        val repo = VodRepository(db) { now }
+        val screen = main.keep(FilmViewModel(playlist, "f1", repo, VodProgressRepository(db.vodProgressDao()) { now }, library, other))
+        screen.ui.first { it != null }
+        screen.toggleMyList()
+        screen.ui.first { it?.inMyList == true }
+        assertTrue(library.inMyList(other, TitleKind.FILM, playlist, "f1").first())
+        assertFalse(library.inMyList(ProfileId.MAIN, TitleKind.FILM, playlist, "f1").first())
     }
 
     @Test fun myListLabelShowsTheState() {
@@ -200,6 +213,22 @@ class FilmViewModelTest {
         assertEquals(now, m.lookedUpAt)
     }
 
+    @Test fun aKidsProfileCannotRejectTheDetails() = runTest {
+        matchHeat()
+        val repo = VodRepository(db) { now }
+        val kids = main.keep(
+            FilmViewModel(
+                playlist, "f1", repo, VodProgressRepository(db.vodProgressDao()) { now }, library, ProfileId.MAIN,
+                isKids = kotlinx.coroutines.flow.MutableStateFlow(true),
+            ),
+        )
+        kids.ui.first { it?.details != null }
+        kids.rejectDetails()
+        advanceUntilIdle()
+        assertNotNull(kids.ui.first { it != null }!!.details)
+        assertEquals(MatchState.MATCHED, db.tmdbDao().match(playlist, TitleKind.FILM, "f1")!!.state)
+    }
+
     // Xtream films: the provider's details, fetched when the page opens.
 
     private var server: MockWebServer? = null
@@ -230,7 +259,7 @@ class FilmViewModelTest {
         val repo = VodRepository(db) { now }
         val info = XtreamFilmDetails(db, XtreamClient(OkHttpClient()), userAgent = { "UA/1" }, clock = { now })
         return main.keep(
-            FilmViewModel(p, key, repo, VodProgressRepository(db.vodProgressDao()) { now }, VodLibraryRepository(db, repo) { now }, info),
+            FilmViewModel(p, key, repo, VodProgressRepository(db.vodProgressDao()) { now }, VodLibraryRepository(db, repo) { now }, ProfileId.MAIN, info),
         )
     }
 
